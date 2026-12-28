@@ -52,6 +52,25 @@ impl Setup {
         Ok(lines(&self.state.join("theme"))?.into_iter().next())
     }
 
+    /// Gives this machine a theme of its own, or none.
+    pub fn set_own_theme(&self, theme: Option<&str>) -> io::Result<()> {
+        let file = self.state.join("theme");
+        let done = match theme {
+            Some(theme) => fs::create_dir_all(&self.state)
+                .and_then(|()| fs::write(&file, format!("{theme}\n"))),
+            None => match fs::remove_file(&file) {
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+                done => done,
+            },
+        };
+        done.map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("can't write {}: {error}", file.display()),
+            )
+        })
+    }
+
     /// The tools that belong on every machine: those of `one`, then the person's own.
     pub fn tools(&self) -> io::Result<Vec<String>> {
         let mut tools: Vec<String> = BASE_TOOLS.iter().map(|tool| tool.to_string()).collect();

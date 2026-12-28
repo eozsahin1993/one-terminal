@@ -3,6 +3,7 @@
 mod git;
 mod setup;
 mod status;
+mod theme;
 
 use std::io;
 use std::process::{Command, ExitStatus};
@@ -11,6 +12,7 @@ use std::time::Duration;
 pub use git::Fetched;
 pub use setup::Setup;
 pub use status::{Status, Sync, Version, status};
+pub use theme::{App, Color, Switched, Theme, Took, list, switch};
 
 /// What the core needs from an operating system.
 pub trait System {

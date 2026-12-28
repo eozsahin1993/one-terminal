@@ -1,7 +1,8 @@
-//! A throwaway home with a stand-in setup repo and a stand-in Homebrew. Nothing here touches the real ones.
+//! A throwaway home with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal. Nothing here touches the real ones.
 #![allow(dead_code)] // each test file uses its own part of this
 
 use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,6 +20,38 @@ const HOMEBREW: &[&str] = &[
     "Caskroom/font-jetbrains-mono-nerd-font",
 ];
 
+/// Programs that must never be the real ones: each notes its call in the file `calls`.
+/// `defaults` and `open` keep Terminal's settings in a file. All others are looked for only in the
+/// folders of macOS itself.
+const STAND_INS: &[(&str, &str)] = &[
+    ("herdr", "[ ! -e \"$ROOT/herdr-is-off\" ]"),
+    ("coh", "exit 9"),
+    ("osascript", "[ ! -e \"$ROOT/osascript-fails\" ]"),
+    (
+        "defaults",
+        r#"[ "$2" = com.apple.Terminal ] || exit 9
+        case $1 in
+          export) plutil -convert xml1 -o - "$ROOT/terminal.plist" ;;
+          write) plutil -replace "$3" -string "$4" "$ROOT/terminal.plist" ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
+    (
+        "open",
+        r#"[ "$1 $2" = "-a Terminal" ] || exit 9
+        profile=":Window Settings:$(plutil -extract name raw "$3")"
+        /usr/libexec/PlistBuddy -c "Add '$profile' dict" -c "Merge '$3' '$profile'" "$ROOT/terminal.plist""#,
+    ),
+];
+
+/// Terminal on a new Mac.
+const TERMINAL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Default Window Settings</key><string>Basic</string>
+<key>Startup Window Settings</key><string>Basic</string>
+<key>Window Settings</key><dict/>
+</dict></plist>"#;
+
 pub struct Machine {
     root: PathBuf,
     pub setup: Setup,
@@ -35,6 +68,24 @@ impl Machine {
         for tool in HOMEBREW {
             fs::create_dir_all(root.join("homebrew").join(tool)).unwrap();
         }
+        for (name, script) in STAND_INS {
+            let file = root.join("bin").join(name);
+            let note = format!(
+                "#!/bin/sh\nROOT='{}'\necho \"{name} $*\" >>\"$ROOT/calls\"\n",
+                root.display()
+            );
+            write(&file, &(note + script + "\n"));
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // The git that the tests are run with. The rest of that PATH stays out: herdr may be in it.
+        let path = std::env::var_os("PATH").unwrap();
+        let git = std::env::split_paths(&path).map(|folder| folder.join("git"));
+        symlink(
+            git.into_iter().find(|git| git.is_file()).unwrap(),
+            root.join("bin/git"),
+        )
+        .unwrap();
+        write(&root.join("terminal.plist"), TERMINAL);
         let setup = Setup::in_home(&root.join("home"));
         fs::create_dir_all(root.join("home")).unwrap();
         Machine { root, setup }
@@ -68,9 +119,27 @@ impl Machine {
         self.root.join("server")
     }
 
+    /// A file outside the home folder: of the stand-ins, for one.
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    pub fn home(&self, name: &str) -> PathBuf {
+        self.root.join("home").join(name)
+    }
+
+    /// The calls of the stand-ins since the last time.
+    pub fn calls(&self) -> Vec<String> {
+        let file = self.root.join("calls");
+        let calls = fs::read_to_string(&file).unwrap_or_default();
+        let _ = fs::remove_file(file);
+        calls.lines().map(String::from).collect()
+    }
+
     /// Takes one of the tools of `one` away.
     pub fn uninstall(&self, tool: &str) {
         fs::remove_dir(self.root.join("homebrew/opt").join(tool)).unwrap();
+        let _ = fs::remove_file(self.root.join("bin").join(tool));
     }
 
     pub fn install(&self, tool: &str) {
@@ -128,7 +197,13 @@ impl Machine {
     fn clean<'a>(&self, command: &'a mut Command) -> &'a mut Command {
         command
             .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env(
+                "PATH",
+                format!(
+                    "{}:/usr/bin:/bin:/usr/sbin:/sbin",
+                    self.root.join("bin").display()
+                ),
+            )
             .env("HOME", self.root.join("home"))
             .env("HOMEBREW_PREFIX", self.root.join("homebrew"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

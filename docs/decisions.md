@@ -53,7 +53,8 @@ As git's, where git has a word for it.
 
 - One theme is one set of colors, from which each app's theme is written: herdr, the terminal app, Claude Code's message colors (through co-herdr), Neovim, and more later. Command line tools take the terminal's colors.
 - Dark themes only.
-- The theme data needs a source with an open license before this is public. terminalcolors.com, the bash model's source, states none; mbadolato/iTerm2-Color-Schemes is MIT.
+- People may keep their own dotfiles beside `one`, so each file has one owner: where an app can load a second file, the colors go into one of our own. Where it can't, `one` changes only its own part.
+- The colors come from mbadolato/iTerm2-Color-Schemes, which is MIT. terminalcolors.com, the bash model's source, states no license. Each theme in it is still under its own author's license, so only those with an open one are taken.
 - Font: JetBrains Mono Nerd Font.
 
 ## Layers

@@ -6,9 +6,10 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 |---|---|
 | `src/main.rs` | the commands: one line in `run` and one in `HELP` for each |
 | `src/core/` | the setup, and one file per command or topic. `System` is all it asks of an operating system |
-| `src/apps/` | how each app takes a theme, one file per app |
+| `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
 | `src/system/` | one file per operating system |
-| `tests/common/` | a throwaway home, with a stand-in setup repo and Homebrew |
+| `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
+| `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
 
 ## On a machine
 
@@ -16,15 +17,29 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 |---|---|
 | `~/.config/one/` | the setup, a git repo after `one init`. `theme` has the theme's name, `tools` one tool on a line |
 | `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own |
+| `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal |
 
 A machine's own theme isn't in the setup folder, so what git calls changed there is what `one push` would send.
+
+## Themes
+
+`themes/themes.txt` has one set of 20 colors per theme, and is built into the program. An app is a `core::App`: it gets the colors, and says what it did and what is left for the person to do. A new one, such as Neovim, is a file in `src/apps/` and a place in the list in `src/main.rs`.
+
+Each file has one owner. `one` writes files of its own and has the app load them, where the app can:
+
+| App | What `one` changes |
+|---|---|
+| Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
+| herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one` |
+| Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
+
+To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass the colors on: the collection's own license doesn't cover the single themes.
 
 ## What comes next
 
 Each of these has files of its own, and shares only its lines in `src/main.rs`, `src/core/mod.rs` and the `System` trait:
 
 - **sync**: pull, diff, push and back in `src/core/sync.rs`, with what they need of git in `src/core/git.rs`. Its `fetch_for_status` gives up after 10 seconds and never asks for a login: sync needs a fetch of its own
-- **themes**: `src/core/theme.rs`, `src/apps/`, and the terminal app in `src/system/`
 - **init and installing**: `src/core/init.rs`, and packages in `src/system/`
 
 ## Checks

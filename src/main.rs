@@ -3,11 +3,15 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use one_terminal::core::{Setup, status};
-use one_terminal::system::Mac;
+use one_terminal::apps::{Claude, Herdr};
+use one_terminal::core::{Setup, list, status, switch};
+use one_terminal::system::{Mac, Terminal};
 
 const HELP: &str = "\
 one status          is this machine the same as the others?
+one theme           lists the themes
+one theme <theme>   switches to it, on this machine only
+one theme shared    goes back to the theme of all your machines
 one --version       which version of one this is
 ";
 
@@ -31,6 +35,8 @@ fn main() -> ExitCode {
 fn run(args: &[&str]) -> io::Result<ExitCode> {
     match args {
         ["status"] => print(&status(&setup()?, &Mac::here())?.to_string())?,
+        ["theme"] => print(&list(&setup()?)?)?,
+        ["theme", name] => return switch_theme(name),
 
         [] | ["help" | "-h" | "--help"] => print(HELP)?,
         ["-V" | "--version"] => print(concat!("one ", env!("CARGO_PKG_VERSION"), "\n"))?,
@@ -42,13 +48,30 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn switch_theme(name: &str) -> io::Result<ExitCode> {
+    let (home, setup) = (home()?, setup()?);
+    let terminal = Terminal::here(&setup);
+    let (herdr, claude) = (Herdr::in_home(&home), Claude::in_home(&home));
+    let switched = switch(&setup, &Mac::here(), &[&herdr, &terminal, &claude], name)?;
+    print(&switched.to_string())?;
+    Ok(if switched.all_well() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
 fn print(text: &str) -> io::Result<()> {
     io::stdout().write_all(text.as_bytes())
 }
 
 fn setup() -> io::Result<Setup> {
-    match env::var_os("HOME").filter(|home| !home.is_empty()) {
-        Some(home) => Ok(Setup::in_home(&PathBuf::from(home))),
-        None => Err(io::Error::other("HOME isn't set")),
-    }
+    Ok(Setup::in_home(&home()?))
+}
+
+fn home() -> io::Result<PathBuf> {
+    env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("HOME isn't set"))
 }

@@ -10,7 +10,7 @@ use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
 use common::{Machine, write};
-use one_terminal::core::{Fetched, Sync, System, Version, status};
+use one_terminal::core::{App, Fetched, Sync, System, Theme, Took, Version, status, switch};
 
 /// A system where every tool has another name, and only some are installed.
 struct Pretend {
@@ -71,6 +71,33 @@ fn syncing_on_a_pretend_system() {
                 to_get: 0
             },
         }
+    );
+}
+
+/// An app that only that system has.
+struct PretendApp;
+
+impl App for PretendApp {
+    fn name(&self) -> &'static str {
+        "pretend"
+    }
+
+    fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+        assert!(system.has("git"));
+        Ok(Took::new(format!("text is {}", theme.text)))
+    }
+}
+
+#[test]
+fn a_theme_on_a_pretend_system() {
+    let machine = Machine::new();
+    let system = Pretend {
+        installed: vec!["pretend-git"],
+    };
+    let switched = switch(&machine.setup, &system, &[&PretendApp], "nord").unwrap();
+    assert_eq!(
+        switched.to_string(),
+        "nord, on this machine only\npretend      text is #d8dee9\n"
     );
 }
 
