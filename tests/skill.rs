@@ -2,8 +2,10 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::thread;
 
 use common::{Machine, write};
 
@@ -63,17 +65,29 @@ fn every_command_is_in_the_skill() {
 
 #[test]
 fn every_command_in_the_skill_works() {
+    // Each once, with the first file that names it, and a few side by side.
+    let mut all = BTreeMap::new();
     for (file, text) in skill() {
         for command in commands(&text) {
-            let args: Vec<&str> = command.split(' ').skip(1).collect();
-            let output = Machine::synced().one(&args);
-            // 2 is for a command that there isn't. `<theme>` is no theme, but `one theme` is there.
-            assert_ne!(output.status.code(), Some(2), "{file}: `{command}`");
-            // `one theme` takes any word for a theme, and fails with 1 if there is none.
-            if args[0] == "theme" && !command.contains('<') {
-                assert!(output.status.success(), "{file}: `{command}`");
-            }
+            all.entry(command).or_insert(file.clone());
         }
+    }
+    let all: Vec<(String, String)> = all.into_iter().collect();
+    thread::scope(|scope| {
+        for some in all.chunks(all.len().div_ceil(4)) {
+            scope.spawn(move || some.iter().for_each(|(command, file)| works(command, file)));
+        }
+    });
+}
+
+fn works(command: &str, file: &str) {
+    let args: Vec<&str> = command.split(' ').skip(1).collect();
+    let output = Machine::synced().one(&args);
+    // 2 is for a command that there isn't. `<theme>` is no theme, but `one theme` is there.
+    assert_ne!(output.status.code(), Some(2), "{file}: `{command}`");
+    // `one theme` takes any word for a theme, and fails with 1 if there is none.
+    if args[0] == "theme" && !command.contains('<') {
+        assert!(output.status.success(), "{file}: `{command}`");
     }
 }
 
