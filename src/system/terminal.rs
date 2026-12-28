@@ -7,7 +7,7 @@
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -74,6 +74,11 @@ impl App for Terminal {
     }
 
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+        if reaches_past_home() {
+            return Ok(Took::new(
+                "left as it is: HOME isn't your own home folder, and Terminal's settings don't go by it",
+            ));
+        }
         let profile = profile_name(theme);
         let mut settings = settings()?;
         let is_new = !has(&settings, &profile);
@@ -154,6 +159,33 @@ impl App for Terminal {
         }
         Ok(took)
     }
+}
+
+/// Would this change the settings of someone who only tries `one` in another home folder? macOS's
+/// programs go by the account, whatever HOME says. Stand-ins for all of them are fine.
+fn reaches_past_home() -> bool {
+    let is_macos_own = |program: &&str| {
+        let path = env::var_os("PATH").unwrap_or_default();
+        env::split_paths(&path)
+            .map(|folder| folder.join(program))
+            .find(|file| file.is_file())
+            .and_then(|file| file.canonicalize().ok())
+            // Not only /usr/bin itself, so that a test can try this with stand-ins.
+            .is_some_and(|file| file.ends_with(Path::new("usr/bin").join(program)))
+    };
+    if !["defaults", "open", "osascript"].iter().any(is_macos_own) {
+        return false;
+    }
+    let real = |home: PathBuf| home.canonicalize().ok();
+    let home = env::var_os("HOME").map(PathBuf::from).and_then(real);
+    home.is_none() || home != account_home().and_then(real)
+}
+
+/// The home folder that macOS has for this account.
+fn account_home() -> Option<PathBuf> {
+    // name:password:user:group:class:change:expire:full name:home:shell
+    let about = run(Command::new("/usr/bin/id").arg("-P")).ok()?;
+    about.trim().rsplit(':').nth(1).map(PathBuf::from)
 }
 
 /// The command that sets a choice to what it is now. None if that is a profile of ours.

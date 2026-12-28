@@ -3,7 +3,7 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::{Command, Output};
 
 use common::{Machine, write};
@@ -322,6 +322,36 @@ fn an_app_that_fails_does_not_stop_the_others() {
     );
     assert_eq!(fs::read_to_string(machine.home(CONFIG)).unwrap(), "[ui\n");
     assert_eq!(terminal(&machine, "Default Window Settings"), "One Nord");
+}
+
+/// `defaults` and the others don't go by HOME, so a throwaway home alone doesn't keep the real
+/// Terminal out of it. The stand-ins are in a folder that is called as macOS's own.
+#[test]
+fn terminal_is_left_alone_in_a_home_that_is_not_the_accounts() {
+    let machine = Machine::new();
+    let before = fs::read(machine.path("terminal.plist")).unwrap();
+    let path = format!(
+        "{}:{}:/usr/bin:/bin",
+        machine.path("usr/bin").display(),
+        machine.path("bin").display()
+    );
+    for real in ["defaults", "open", "osascript"] {
+        let program = machine.path("usr/bin").join(real);
+        write(&program, "#!/bin/sh\necho \"$0\" >>\"$ROOT/reached\"\n");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut command = machine.command(&["theme", "nord"]);
+        command.env("TERM_PROGRAM", "Apple_Terminal");
+        let outcome = said(command.env("PATH", &path).output().unwrap());
+        assert!(
+            outcome.contains("Terminal     left as it is: HOME isn't your own home folder"),
+            "{real}: {outcome}"
+        );
+        assert!(outcome.contains("Neovim       "), "{outcome}");
+        fs::remove_file(&program).unwrap();
+    }
+    assert!(!machine.path("reached").exists());
+    assert_eq!(fs::read(machine.path("terminal.plist")).unwrap(), before);
 }
 
 #[test]

@@ -61,6 +61,7 @@ try {
 
   const one = join(prefix, "bin/one");
   assert.equal((await run(one, "--version")).stdout, `one ${main.version}\n`);
+  // Only commands that change nothing: with a theme's name, `one theme` would reach the real Terminal.
   for (const command of ["status", "theme"]) {
     const { stdout } = await run(one, command);
     assert.notEqual(stdout, "");
