@@ -4,6 +4,7 @@ mod chezmoi;
 mod diff;
 mod files;
 mod git;
+mod json;
 mod keys;
 mod merge;
 mod setup;
@@ -21,7 +22,7 @@ pub use git::Fetched;
 pub use setup::Setup;
 pub use status::{Status, Sync, Version, status};
 pub use sync::{Person, Syncing, Yes};
-pub use theme::{App, Color, Switched, Theme, Took, list, switch};
+pub use theme::{App, Color, Switched, Theme, Took, list, switch, themes_json};
 
 /// What the core needs from an operating system.
 pub trait System {

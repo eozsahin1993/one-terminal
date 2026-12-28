@@ -1,0 +1,761 @@
+//! `one diff`, `one push`, `one pull`, `one back` and `one add`, between two pretend machines with
+//! a bare repo as their server. Above all: whatever goes wrong, no file is lost.
+
+mod common;
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::{Machine, ended, wait_for_question, write};
+
+const TOOLS: &str = ".config/one/tools";
+const SHELL: &str = ".config/one/shell.zsh";
+
+/// Two machines that have the same setup, or None if there is no chezmoi to test with.
+fn two() -> Option<(Machine, Machine)> {
+    let first = Machine::synced();
+    let second = first.next();
+    if !first.use_chezmoi() || !second.use_chezmoi() {
+        return None;
+    }
+    pull(&second);
+    Some((first, second))
+}
+
+fn read(machine: &Machine, file: &str) -> String {
+    fs::read_to_string(machine.home(file)).unwrap()
+}
+
+/// What it shows, if all goes well.
+fn typed(machine: &Machine, args: &[&str], answers: &str) -> String {
+    let (shown, code) = machine.typed(args, answers);
+    assert_eq!(code, 0, "{args:?}: {shown}");
+    shown
+}
+
+fn stopped(machine: &Machine, args: &[&str], answers: &str) -> String {
+    let (shown, code) = machine.typed(args, answers);
+    assert_eq!(code, 1, "{args:?}: {shown}");
+    shown
+}
+
+fn pull(machine: &Machine) -> String {
+    typed(machine, &["pull"], "y\n")
+}
+
+fn push(machine: &Machine) -> String {
+    typed(machine, &["push"], "y\ny\n")
+}
+
+/// Every copy that `one` kept: its path without the folder's number, and its text.
+fn kept(machine: &Machine) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut folders = vec![machine.setup.state.join("kept")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let short = path.strip_prefix(machine.setup.state.join("kept")).unwrap();
+                let short: std::path::PathBuf = short.iter().skip(1).collect();
+                found.push((
+                    short.to_str().unwrap().into(),
+                    fs::read_to_string(&path).unwrap(),
+                ));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn has_kept(machine: &Machine, file: &str, text: &str) -> bool {
+    kept(machine).contains(&(file.to_string(), text.to_string()))
+}
+
+#[test]
+fn a_change_goes_around() {
+    let Some((first, second)) = two() else { return };
+    assert_eq!(read(&second, ".config/one/theme"), "tokyo-night\n");
+    assert!(read(&second, ".config/herdr/config.toml").contains("tokyo-night"));
+
+    write(&first.home(SHELL), "alias g=git\n");
+    write(&first.home(".ssh/config"), "Host x\n");
+    write(&first.home("bin/go now"), "#!/bin/sh\n");
+    write(&first.home(".config/one/empty"), "");
+    let mode = |mode| fs::Permissions::from_mode(mode);
+    fs::set_permissions(first.home(".ssh/config"), mode(0o600)).unwrap();
+    fs::set_permissions(first.home("bin/go now"), mode(0o755)).unwrap();
+    for file in [".ssh/config", "bin/go now"] {
+        typed(&first, &["add", first.home(file).to_str().unwrap()], "");
+    }
+    let shown = push(&first);
+    assert!(shown.contains("+ alias g=git"), "{shown}");
+    assert!(shown.contains("~/bin/go now  (new, can be run)"), "{shown}");
+    assert_eq!(typed(&first, &["diff"], ""), "nothing was changed here\n");
+
+    fs::create_dir(second.home(".ssh")).unwrap();
+    fs::set_permissions(second.home(".ssh"), mode(0o700)).unwrap();
+    let shown = pull(&second);
+    assert!(shown.contains("+ alias g=git"), "{shown}");
+    assert_eq!(read(&second, SHELL), "alias g=git\n");
+    assert_eq!(read(&second, ".config/one/empty"), "");
+    let has = |file: &str| {
+        fs::metadata(second.home(file))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    assert_eq!(has(".ssh/config"), 0o600);
+    assert_eq!(has(".ssh"), 0o700, "the folder is left as it was");
+    assert_eq!(has("bin/go now"), 0o755);
+    assert!(kept(&second).is_empty());
+    assert!(second.status().ends_with("version  up to date\n"));
+    assert!(pull(&second).ends_with("up to date\n"));
+
+    // And gone again.
+    fs::remove_file(second.home(SHELL)).unwrap();
+    assert!(push(&second).contains("shell.zsh  (deleted)"));
+    pull(&first);
+    assert!(!first.home(SHELL).exists());
+}
+
+#[test]
+fn no_commit_says_whose_it_is() {
+    let machine = Machine::synced();
+    write(&machine.home(TOOLS), "fd\n");
+    push(&machine);
+    let log = Command::new("git")
+        .arg("--git-dir")
+        .arg(machine.server())
+        .args(["log", "-1", "--format=%an|%ae|%cn|%ce|%s"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&log.stdout),
+        "one||one||Change tools\n"
+    );
+}
+
+/// The trap: chezmoi's `re-add` after a `git pull` puts the old file back over the change of
+/// another machine.
+#[test]
+fn both_changed_something() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "# my own\nbat # a better cat\nfd\n");
+    write(&first.home(SHELL), "one\n");
+    push(&first);
+    write(&second.home(TOOLS), "jq\n# my own\nbat # a better cat\n");
+    write(&second.home(".config/one/mine"), "two\n");
+    // Whether it pulls first or only pushes.
+    let shown = push(&second);
+    assert!(shown.contains("New from your other machines"), "{shown}");
+    let both = "jq\n# my own\nbat # a better cat\nfd\n";
+    assert_eq!(read(&second, TOOLS), both);
+    pull(&first);
+    for machine in [&first, &second] {
+        assert_eq!(read(machine, TOOLS), both);
+        assert_eq!(read(machine, SHELL), "one\n");
+        assert_eq!(read(machine, ".config/one/mine"), "two\n");
+        assert!(kept(machine).is_empty());
+    }
+}
+
+#[test]
+fn both_changed_the_same_line() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "theirs\n");
+    push(&first);
+    write(&second.home(TOOLS), "mine\n");
+    let shown = pull(&second);
+    assert!(shown.contains("the shared version wins"), "{shown}");
+    assert_eq!(read(&second, TOOLS), "theirs\n");
+    assert!(has_kept(&second, TOOLS, "mine\n"));
+    assert!(typed(&second, &["diff"], "").contains("nothing was changed"));
+}
+
+/// The trap: the first `apply` overwrites a file without asking.
+#[test]
+fn a_machine_that_has_its_own_version() {
+    let first = Machine::synced();
+    let second = first.next();
+    if !second.use_chezmoi() {
+        return;
+    }
+    write(&first.home(".gitconfig"), "[theirs]\n");
+    typed(
+        &first,
+        &["add", first.home(".gitconfig").to_str().unwrap()],
+        "",
+    );
+    push(&first);
+    write(&second.home(".gitconfig"), "[mine]\n");
+    write(&second.home(TOOLS), "mine\n");
+
+    assert!(stopped(&second, &["push"], "y\ny\n").contains("First: one pull"));
+    assert!(typed(&second, &["pull"], "n\n").contains("nothing was changed"));
+    assert_eq!(read(&second, ".gitconfig"), "[mine]\n");
+    assert_eq!(read(&second, TOOLS), "mine\n");
+
+    let shown = pull(&second);
+    assert!(shown.contains("- [mine]"), "{shown}");
+    assert_eq!(read(&second, ".gitconfig"), "[theirs]\n");
+    assert!(has_kept(&second, ".gitconfig", "[mine]\n"));
+    assert!(has_kept(&second, TOOLS, "mine\n"));
+}
+
+/// The trap: templates and scripts of chezmoi's run programs, even when it only looks.
+#[test]
+fn nothing_of_chezmois_runs() {
+    let Some((first, second)) = two() else { return };
+    let ran = second.path("ran");
+    let run = format!("touch '{}'", ran.display());
+    for (name, text) in [
+        ("run_x.sh", format!("#!/bin/sh\n{run}\n")),
+        ("modify_dot_x", format!("#!/bin/sh\n{run}\n")),
+        (
+            "dot_x.tmpl",
+            format!("{{{{ output \"sh\" \"-c\" \"{run}\" }}}}"),
+        ),
+        (".chezmoiremove", ".config/one/tools\n".to_string()),
+        (".chezmoiscripts/run_x.sh", run.clone()),
+    ] {
+        let file = first.path("other").join(name);
+        write(&file, &text);
+        first.send_from_other();
+        assert!(
+            stopped(&second, &["pull"], "y\n").contains("didn't make"),
+            "{name}"
+        );
+        assert!(
+            stopped(&second, &["push"], "y\n").contains("didn't make"),
+            "{name}"
+        );
+        second.status();
+        assert!(!ran.exists(), "{name} ran");
+        assert!(second.home(TOOLS).exists());
+        fs::remove_file(file).unwrap();
+        first.send_from_other();
+    }
+    for name in [
+        "dot_zshrc",
+        "dot_local/state/one/theme",
+        "dot_config/herdr/config.toml",
+    ] {
+        let file = first.path("other").join(name);
+        write(&file, "x\n");
+        first.send_from_other();
+        assert!(
+            stopped(&second, &["pull"], "y\n").contains("can't be shared"),
+            "{name}"
+        );
+        fs::remove_file(file).unwrap();
+        first.send_from_other();
+    }
+}
+
+/// The trap: with its state gone, chezmoi misses changes that weren't sent, and overwrites them.
+#[test]
+fn without_any_state() {
+    let Some((first, second)) = two() else { return };
+    write(&second.home(TOOLS), "mine\n");
+    fs::remove_dir_all(&second.setup.state).unwrap();
+    assert!(typed(&second, &["diff"], "").contains("+ mine"));
+    write(&first.home(SHELL), "theirs\n");
+    push(&first);
+    pull(&second);
+    assert_eq!(read(&second, TOOLS), "mine\n");
+
+    // The repo too, as on a machine that starts anew.
+    write(&first.home(TOOLS), "theirs\n");
+    push(&first);
+    fs::remove_dir_all(&second.setup.state).unwrap();
+    fs::remove_dir_all(&second.setup.repo).unwrap();
+    let new = first.next();
+    fs::rename(&new.setup.repo, &second.setup.repo).unwrap();
+    pull(&second);
+    assert_eq!(read(&second, TOOLS), "theirs\n");
+    assert!(has_kept(&second, TOOLS, "mine\n"));
+}
+
+#[test]
+fn deleted_on_one_side_and_changed_on_the_other() {
+    for keep in [true, false] {
+        let answers = if keep { "y\ny\n" } else { "n\ny\n" };
+        // Deleted here.
+        let Some((first, second)) = two() else { return };
+        write(&first.home(TOOLS), "changed\n");
+        push(&first);
+        fs::remove_file(second.home(TOOLS)).unwrap();
+        let shown = typed(&second, &["pull"], answers);
+        assert!(
+            shown.contains("deleted here, and changed on another"),
+            "{shown}"
+        );
+        assert_eq!(second.home(TOOLS).exists(), keep);
+        assert_eq!(read(&first, TOOLS), "changed\n");
+
+        // Deleted there.
+        let Some((first, second)) = two() else { return };
+        fs::remove_file(first.home(TOOLS)).unwrap();
+        push(&first);
+        write(&second.home(TOOLS), "changed\n");
+        let shown = typed(&second, &["pull"], answers);
+        assert!(
+            shown.contains("deleted on another machine, and changed here"),
+            "{shown}"
+        );
+        assert_eq!(second.home(TOOLS).exists(), keep);
+        assert_eq!(has_kept(&second, TOOLS, "changed\n"), !keep);
+    }
+}
+
+#[test]
+fn a_pull_that_is_stopped_halfway() {
+    let real = "$(dirname \"$0\")/real";
+    for (when, script) in [
+        ("before", "kill -9 $PPID; exit 1".to_string()),
+        ("after", format!("{real} \"$@\"; kill -9 $PPID; exit 1")),
+        ("failed", "echo 'no space' >&2; exit 1".to_string()),
+    ] {
+        let Some((first, second)) = two() else { return };
+        write(&first.home(TOOLS), "new tools\n");
+        write(&first.home(SHELL), "new shell\n");
+        push(&first);
+        write(&second.home(".config/one/mine"), "mine\n");
+        fs::rename(second.path("bin/chezmoi"), second.path("bin/real")).unwrap();
+        let script = format!("[ \"$1\" = --version ] && exec {real} --version\n{script}");
+        second.program("chezmoi", &script);
+        let (shown, code) = second.typed(&["pull"], "y\n");
+        assert_ne!(code, 0, "{when}: {shown}");
+        fs::rename(second.path("bin/real"), second.path("bin/chezmoi")).unwrap();
+        assert!(second.status().contains("mine"), "{when}");
+        assert!(
+            stopped(&second, &["diff"], "").contains("one pull"),
+            "{when}"
+        );
+
+        // Changed again before it is finished: the trap that reverts the other machine's change.
+        write(&second.home(TOOLS), "since then\n");
+        let shown = typed(&second, &["push"], "y\n");
+        assert!(shown.contains("finished first"), "{when}: {shown}");
+        assert_eq!(read(&second, TOOLS), "new tools\n", "{when}");
+        assert_eq!(read(&second, SHELL), "new shell\n", "{when}");
+        assert!(has_kept(&second, TOOLS, "since then\n"), "{when}");
+        pull(&first);
+        assert_eq!(read(&first, TOOLS), "new tools\n", "{when}");
+        assert_eq!(read(&first, ".config/one/mine"), "mine\n", "{when}");
+    }
+}
+
+#[test]
+fn changed_while_it_asks() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "theirs\n");
+    push(&first);
+    let mut one = second.in_terminal(&["pull"]);
+    assert!(wait_for_question(&mut one, &mut Vec::new()));
+    write(&second.home(TOOLS), "just now\n");
+    write(&second.home(".config/one/theme"), "nord\n");
+    one.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
+    assert_eq!(ended(one).1, 0);
+    assert_eq!(read(&second, TOOLS), "theirs\n");
+    assert!(has_kept(&second, TOOLS, "just now\n"));
+    // What the pull has nothing to do with isn't touched.
+    assert_eq!(read(&second, ".config/one/theme"), "nord\n");
+}
+
+#[test]
+fn back_and_back_again() {
+    let Some((first, second)) = two() else { return };
+    for text in ["one\n", "two\n", "three\n"] {
+        write(&first.home(TOOLS), text);
+        push(&first);
+    }
+    pull(&second);
+    write(&second.home(TOOLS), "not sent\n");
+    assert!(typed(&second, &["back"], "").contains("wasn't sent yet"));
+    assert_eq!(read(&second, TOOLS), "three\n");
+    assert!(has_kept(&second, TOOLS, "not sent\n"));
+    typed(&second, &["back"], "");
+    assert_eq!(read(&second, TOOLS), "two\n");
+    // A change on top of that is the last one then.
+    write(&second.home(SHELL), "on top\n");
+    typed(&second, &["back"], "");
+    assert!(!second.home(SHELL).exists());
+    assert!(has_kept(&second, SHELL, "on top\n"));
+    assert_eq!(read(&second, TOOLS), "two\n");
+    typed(&second, &["back"], "");
+    assert_eq!(read(&second, TOOLS), "one\n");
+
+    // A pull leaves it, but not what was changed since.
+    write(&second.home(SHELL), "since\n");
+    pull(&second);
+    assert_eq!(read(&second, TOOLS), "three\n");
+    assert_eq!(read(&second, SHELL), "since\n");
+
+    let mut last = String::new();
+    for _ in 0..9 {
+        last = typed(&second, &["back"], "");
+    }
+    assert!(last.contains("the first version"), "{last}");
+}
+
+#[test]
+fn push_after_back() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "a mistake\n");
+    push(&first);
+    pull(&second);
+    typed(&second, &["back"], "");
+    // Another machine sends something meanwhile.
+    write(&first.home(SHELL), "new\n");
+    push(&first);
+    push(&second);
+    assert_eq!(read(&second, SHELL), "new\n");
+    pull(&first);
+    for machine in [&first, &second] {
+        assert_eq!(read(machine, TOOLS), "# my own\nbat # a better cat\n");
+        assert_eq!(read(machine, SHELL), "new\n");
+    }
+    // Now that is the last change, so this brings the mistake back.
+    typed(&second, &["back"], "");
+    assert_eq!(read(&second, TOOLS), "a mistake\n");
+}
+
+#[test]
+fn back_to_before_a_file_was_added() {
+    let Some((first, _)) = two() else { return };
+    write(&first.home(".gitconfig"), "[mine]\n");
+    let file = first.home(".gitconfig");
+    typed(&first, &["add", file.to_str().unwrap()], "");
+    let shown = typed(&first, &["back"], "");
+    assert!(shown.contains("stays, but isn't added any more"), "{shown}");
+    assert_eq!(read(&first, ".gitconfig"), "[mine]\n");
+    assert!(typed(&first, &["diff"], "").contains("nothing was changed"));
+
+    typed(&first, &["add", file.to_str().unwrap()], "");
+    push(&first);
+    assert!(typed(&first, &["back"], "n\n").contains("nothing was changed"));
+    assert!(file.exists());
+    typed(&first, &["back"], "y\n");
+    assert!(!file.exists());
+    assert!(has_kept(&first, ".gitconfig", "[mine]\n"));
+    pull(&first);
+    assert_eq!(read(&first, ".gitconfig"), "[mine]\n");
+}
+
+#[test]
+fn a_key_stays_here() {
+    let machine = Machine::synced();
+    // In two parts, so that no search for keys finds it in this repo.
+    let key = format!("ghp_{}", "a1B2".repeat(9));
+    let line = format!("alias a=b\nexport X={key}\n");
+    write(&machine.home(".profile"), &line);
+    let shown = stopped(
+        &machine,
+        &["add", machine.home(".profile").to_str().unwrap()],
+        "",
+    );
+    assert!(
+        shown.contains("~/.profile, line 2: a GitHub token"),
+        "{shown}"
+    );
+    assert!(!shown.contains(&key));
+
+    write(&machine.home(SHELL), &line);
+    let shown = stopped(&machine, &["push"], "y\n");
+    assert!(
+        shown.contains("~/.config/one/shell.zsh, line 2: a GitHub token"),
+        "{shown}"
+    );
+    assert!(!shown.contains(&key));
+    let shown = typed(&machine, &["diff"], "");
+    assert!(
+        shown.contains("(a GitHub token, not shown)") && !shown.contains(&key),
+        "{shown}"
+    );
+
+    // Taken out before it's sent: it isn't in any older version either.
+    write(&machine.home(SHELL), "alias a=b\n");
+    push(&machine);
+    let all = Command::new("git")
+        .arg("--git-dir")
+        .arg(machine.server())
+        .args(["log", "-p", "--all"])
+        .output()
+        .unwrap();
+    let all = String::from_utf8_lossy(&all.stdout);
+    assert!(all.contains("alias a=b") && !all.contains(&key));
+}
+
+#[test]
+fn a_chezmoi_that_is_missing_or_too_old() {
+    let first = Machine::synced();
+    let second = first.next();
+    write(&second.home(TOOLS), "mine\n");
+    for (chezmoi, says) in [
+        (None, "chezmoi isn't installed"),
+        (Some("echo 'chezmoi version v2.9.1, commit x'"), "too old"),
+        (Some("echo what"), "too old"),
+    ] {
+        if let Some(script) = chezmoi {
+            second.program("chezmoi", script);
+        }
+        assert!(stopped(&second, &["pull"], "y\n").contains(says));
+        assert_eq!(read(&second, TOOLS), "mine\n");
+        assert!(kept(&second).is_empty());
+        assert!(typed(&second, &["diff"], "").contains("+ mine"));
+    }
+}
+
+#[test]
+fn what_cant_be_added() {
+    let machine = Machine::synced();
+    write(&machine.home(".zshrc"), "x\n");
+    write(&machine.home("dotfiles/x"), "x\n");
+    write(&machine.home(".config/herdr/config.toml"), "x\n");
+    write(&machine.home(".config/one/x"), "x\n");
+    write(&machine.path("outside"), "x\n");
+    symlink(machine.home("dotfiles/x"), machine.home(".x")).unwrap();
+    symlink(machine.home("dotfiles"), machine.home(".linked")).unwrap();
+    for (file, says) in [
+        (".zshrc", "each machine keeps its own ~/.zshrc"),
+        ("dotfiles", "a folder"),
+        (".x", "a link"),
+        (".linked/x", "a link"),
+        ("nothing", "No such file"),
+        ("../outside", "isn't in your home folder"),
+        (".config/herdr/config.toml", "writes the theme into it"),
+        (".local/state/one/lock", "its own records"),
+    ] {
+        let shown = stopped(&machine, &["add", machine.home(file).to_str().unwrap()], "");
+        assert!(shown.contains(says), "{file}: {shown}");
+    }
+    let shown = typed(
+        &machine,
+        &["add", machine.home(".config/one/x").to_str().unwrap()],
+        "",
+    );
+    assert!(shown.contains("part of your setup already"));
+    // Someone's own chezmoi has it.
+    machine.program("chezmoi", "[ \"$2\" = source-path ]");
+    let file = machine.home("dotfiles/x");
+    let shown = stopped(&machine, &["add", file.to_str().unwrap()], "");
+    assert!(shown.contains("your own chezmoi"), "{shown}");
+}
+
+/// chezmoi would put a folder in the place of the link.
+#[test]
+fn links_are_left_alone() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "new\n");
+    push(&first);
+    let (config, real) = (second.home(".config"), second.home("dotfiles"));
+    fs::rename(&config, &real).unwrap();
+    symlink(&real, &config).unwrap();
+    assert!(stopped(&second, &["pull"], "y\n").contains("~/.config is a link"));
+    assert!(config.is_symlink());
+    fs::remove_file(&config).unwrap();
+    fs::rename(&real, &config).unwrap();
+
+    fs::rename(second.home(TOOLS), second.home("mine")).unwrap();
+    symlink(second.home("mine"), second.home(TOOLS)).unwrap();
+    assert!(stopped(&second, &["pull"], "y\n").contains("a link"));
+    assert!(second.home(TOOLS).is_symlink());
+    assert_eq!(read(&second, "mine"), "# my own\nbat # a better cat\n");
+}
+
+#[test]
+fn a_theme_of_its_own() {
+    let Some((first, second)) = two() else { return };
+    typed(&second, &["theme", "nord"], "");
+    write(&first.home(".config/one/theme"), "vesper\n");
+    push(&first);
+    // Only colors, so it doesn't ask.
+    let shown = typed(&second, &["pull"], "");
+    assert!(shown.contains("keeps its own theme, nord"), "{shown}");
+    assert!(read(&second, ".config/herdr/config.toml").contains("nord"));
+
+    write(&second.home(TOOLS), "fd\n");
+    let shown = typed(&second, &["push"], "n\ny\n");
+    assert!(shown.contains("theme of its own, nord"), "{shown}");
+    pull(&first);
+    assert_eq!(read(&first, ".config/one/theme"), "vesper\n");
+
+    typed(&second, &["push"], "y\ny\n");
+    assert_eq!(second.setup.own_theme().unwrap(), None);
+    assert_eq!(read(&second, ".config/one/theme"), "nord\n");
+    let shown = typed(&first, &["pull"], "");
+    assert!(shown.contains("theme: nord"), "{shown}");
+    assert!(read(&first, ".config/herdr/config.toml").contains("nord"));
+}
+
+/// An agent sends exactly what it showed the person, or nothing.
+#[test]
+fn a_yes_from_an_agent() {
+    let machine = Machine::synced();
+    let run = |args: &[&str]| {
+        let output = machine.one(args);
+        let code = output.status.code().unwrap();
+        (
+            String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
+            code,
+        )
+    };
+    let code_in = |shown: &str| shown.trim_end().rsplit(' ').next().unwrap().to_string();
+    write(&machine.home(TOOLS), "fd\n");
+    let sent = || machine.status().contains("changed") as u8;
+
+    let mut blind = machine.command(&["push"]);
+    blind
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    let mut blind = blind.spawn().unwrap();
+    let _ = blind.stdin.take().unwrap().write_all(b"y\ny\n");
+    assert_eq!(blind.wait().unwrap().code(), Some(1));
+    assert_eq!(sent(), 1);
+
+    let (shown, status) = run(&["push", "--show"]);
+    assert!(status == 0 && shown.contains("+ fd"), "{shown}");
+    assert_eq!(
+        run(&["push", "--show"]).0,
+        shown,
+        "the same code for the same"
+    );
+    assert_eq!(sent(), 1);
+    let code = code_in(&shown);
+
+    // Something else since, here or on the server.
+    write(&machine.home(SHELL), "x\n");
+    assert_eq!(run(&["push", "--yes", &code]).1, 1);
+    fs::remove_file(machine.home(SHELL)).unwrap();
+    assert_eq!(run(&["pull", "--yes", &code]).1, 1);
+    assert_eq!(run(&["push", "--yes", ""]).1, 1);
+    assert_eq!(sent(), 1);
+    assert_eq!(run(&["push", "--yes", &code]).1, 0);
+    assert_eq!(sent(), 0);
+
+    write(&machine.home(TOOLS), "jq\n");
+    let code = code_in(&run(&["push", "--show"]).0);
+    machine.git(&machine.path("other"), &["pull", "-q"]);
+    write(&machine.other("new"), "x\n");
+    machine.send_from_other();
+    assert_eq!(run(&["push", "--yes", &code]).1, 1);
+    if machine.use_chezmoi() {
+        let (shown, _) = run(&["pull", "--show"]);
+        assert!(shown.contains("+ x") && !machine.home(".config/one/new").exists());
+        assert_eq!(run(&["pull", "--yes", &code_in(&shown)]).1, 0);
+        assert_eq!(read(&machine, ".config/one/new"), "x\n");
+        assert_eq!(read(&machine, TOOLS), "jq\n");
+    }
+}
+
+/// A server that shows a repo to everyone, or wants a login. It only knows how to say so.
+fn web(answer: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://me:secret@{}/x", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    address
+}
+
+#[test]
+fn a_public_repo_gets_nothing() {
+    // Reading works as before; only the address that a push goes to is another one.
+    let open = web("HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n\
+         1111111111111111111111111111111111111111\trefs/heads/main\n");
+    let closed = web("HTTP/1.0 401 No\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n");
+    for (address, says) in [
+        (open.as_str(), "your setup repo is public"),
+        ("git://127.0.0.1/x", "your setup repo is public"),
+        (closed.as_str(), "[y/n]"),
+        ("http://127.0.0.1:1/x", "can't find out if others can read"),
+    ] {
+        let machine = Machine::synced();
+        write(&machine.home(TOOLS), "fd\n");
+        let set = ["remote", "set-url", "--push", "origin", address];
+        machine.git(&machine.setup.repo, &set);
+        let (shown, _) = machine.typed(&["push"], "n\n");
+        assert!(shown.contains(says), "{address}: {shown}");
+        assert_eq!(shown.contains("[y/n]"), !says.contains("public"), "{shown}");
+    }
+}
+
+#[test]
+fn a_server_that_cant_be_reached_or_lost_it() {
+    let machine = Machine::synced();
+    write(&machine.home(TOOLS), "mine\n");
+    machine.git(&machine.server(), &["branch", "-m", "renamed"]);
+    for command in ["pull", "push"] {
+        assert!(stopped(&machine, &[command], "y\n").contains("gone from the server"));
+    }
+    fs::remove_dir_all(machine.server()).unwrap();
+    for command in ["pull", "push"] {
+        assert!(stopped(&machine, &[command], "y\n").contains("Nothing was changed"));
+    }
+    assert_eq!(read(&machine, TOOLS), "mine\n");
+}
+
+#[test]
+fn the_first_push_of_all() {
+    let machine = Machine::new();
+    assert!(stopped(&machine, &["push"], "y\n").contains("one init"));
+    assert!(stopped(&machine, &["diff"], "").contains("one init"));
+
+    let first = Machine::synced();
+    first.git(&first.server(), &["update-ref", "-d", "refs/heads/main"]);
+    let new = first.next();
+    write(&new.home(TOOLS), "fd\n");
+    assert!(typed(&new, &["pull"], "").contains("nothing is shared yet"));
+    push(&new);
+    assert!(new.status().ends_with("version  up to date\n"));
+    assert!(typed(&new, &["push"], "").contains("nothing to send"));
+}
+
+#[test]
+fn one_at_a_time() {
+    let machine = Machine::synced();
+    write(&machine.home(TOOLS), "fd\n");
+    let mut one = machine.in_terminal(&["push"]);
+    let lock = machine.setup.state.join("lock");
+    let start = Instant::now();
+    while !lock.exists() {
+        assert!(start.elapsed() < Duration::from_secs(8));
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(stopped(&machine, &["back"], "").contains("another `one`"));
+    one.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
+    assert_eq!(ended(one).1, 0);
+}
+
+#[test]
+fn chezmoi_leaves_nothing_behind() {
+    let Some((_, second)) = two() else { return };
+    let folder = |path: &Path| {
+        let names = fs::read_dir(path).unwrap();
+        let mut names: Vec<_> = names
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(folder(&second.home(".config")), ["herdr", "one"]);
+    assert_eq!(folder(&second.home(".local/share")), ["one"]);
+    assert_eq!(folder(&second.setup.folder), ["theme", "tools"]);
+    assert_eq!(folder(&second.setup.state), ["lock", "terminal"]);
+}

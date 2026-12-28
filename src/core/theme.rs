@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use super::{Setup, System};
+use super::{Setup, System, json};
 
 /// Whose colors these are: themes/LICENSES.md.
 const THEMES: &str = include_str!("../../themes/themes.txt");
@@ -143,6 +143,19 @@ pub fn list(setup: &Setup) -> io::Result<String> {
         (None, None) => "now: none chosen. To switch: one theme <theme>\n".to_string(),
     };
     Ok(list)
+}
+
+/// The same as `list`, for scripts and agents, on one line.
+pub fn themes_json(setup: &Setup) -> io::Result<String> {
+    let (own, shared) = (setup.own_theme()?, setup.shared_theme()?);
+    let (own, shared) = (own.as_deref(), shared.as_deref());
+    let list = json::object(&[
+        ("theme", json::string_or_null(own.or(shared))),
+        ("own_theme", json::string_or_null(own)),
+        ("shared_theme", json::string_or_null(shared)),
+        ("themes", json::array(Theme::all().map(|theme| theme.name))),
+    ]);
+    Ok(list + "\n")
 }
 
 impl Theme {

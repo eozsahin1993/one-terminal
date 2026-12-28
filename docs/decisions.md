@@ -1,6 +1,6 @@
 # What's decided
 
-From the user, 2026-12-28.
+From the user, 2026-12-28. What is marked as a proposal or under Open isn't confirmed yet.
 
 ## The idea
 
@@ -28,8 +28,20 @@ Some people won't want to give their settings away at all, or to let a tool into
 - `one init <GitHub name>` takes it, on each machine, and finds it by that name. The short name means HTTPS, and an option picks SSH.
 - `one init <git address>` takes a repo anywhere else: any address that git understands, another machine over SSH too.
 - `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
-- `one push` sends only the setup folder. It shows what it would send, asks, stops at a key or token, and refuses a public repo.
-- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines and new tools before they run.
+- The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: `docs/sync-trial.md` on the branch `test/chezmoi`.
+- Saved is only what `one` manages: the theme's name, aliases, the prompt, the list of tools, and the settings of the apps that it manages, all in `~/.config/one`. And files that the person adds with `one add <file>`.
+- `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
+- In `~/.zshrc`, `one` changes only a section of its own. `one init` will write it:
+
+  ```
+  # >>> one-terminal: managed by `one`, don't edit by hand >>>
+  [[ ! -r ~/.config/one/shell.zsh ]] || source ~/.config/one/shell.zsh
+  # <<< one-terminal <<<
+  ```
+
+- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme. It refuses a repo that is public.
+- `one pull` keeps a machine's own theme, and else switches to the shared one.
+- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme does.
 
 ## Commands
 
@@ -39,15 +51,17 @@ As git's, where git has a word for it.
 |---|---|
 | `one init <GitHub name or git address>` | takes the private repo that you made for your setup, and syncs with it from then on |
 | `one status` | how this machine differs from the others |
-| `one pull` | gets the newest setup and installs what's missing |
+| `one pull` | gets the newest setup and installs what's missing. Installing isn't built yet: it names what is missing |
 | `one diff` | what you changed here |
+| `one add <file>` | has one more file go with the setup |
 | `one push` | shows what would be sent, asks, and sends it: see Sync. Its commits don't carry the machine's own git address |
 | `one back` | undoes the last change to your setup, on this machine only. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
 
 - Everything happens when the user asks for it: no background sync.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
-- Each machine keeps its own `~/.zshrc`; `one` adds one line to it, which loads the shared part.
+- Where `one` can't be sure that nothing gets lost, it stops and says so.
+- Each machine keeps its own `~/.zshrc`; `one` adds a section to it, which loads the shared part: see Sync.
 
 ## Themes
 
@@ -80,13 +94,15 @@ The core knows nothing about the operating system, so another one can be added w
 
 ## Later
 
-- Once sync works, `one` should be able to replace a dotfiles repo as well. That needs settings that go to some machines only.
+- Once sync works, `one` should be able to replace a dotfiles repo as well, and take over someone's own chezmoi repo. That needs settings that go to some machines only, and templates and scripts, which `one pull` refuses for now.
 
 ## Open
 
-- How `one init` and `one push` notice that a repo is public, without `gh`. For GitHub, asking for the repo without a login would do: if it can be seen, it's public. For a repo elsewhere there is no such way yet.
+- A server that `one push` can't ask without a login, such as one that is only reached over SSH: it can't tell if the repo is public there. For now it says so, and asks as always. For all others it asks for the repo as a stranger would, and refuses if it gets it.
 - How someone without a setup installs what's missing, as everything but syncing works without `one init`. For now `one status` points to `one init`.
 - Whether `one pull` shows what is new before it runs: the proposal under Sync.
+- What to do when the search for keys is wrong about a line. For now there is no way around it.
+- Whether herdr's own settings sync. `one add` refuses its `config.toml`, as `one` writes the theme into that, and a machine may have a theme of its own.
 - Which license the program gets.
 - How Neovim takes the rarer themes.
 - How the bash model is replaced without a gap.

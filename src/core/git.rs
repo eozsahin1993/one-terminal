@@ -199,8 +199,12 @@ impl<'a> Git<'a> {
         }
         input.extend(b"deleteall\n");
         for (path, file) in files {
-            let name = encode(path, file);
-            input.extend(format!("M 100644 inline {name}\ndata {}\n", file.content.len()).bytes());
+            let name = encode(path, file)
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"");
+            input.extend(
+                format!("M 100644 inline \"{name}\"\ndata {}\n", file.content.len()).bytes(),
+            );
             input.extend(&file.content);
             input.push(b'\n');
         }

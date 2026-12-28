@@ -947,15 +947,30 @@ pub fn changed_here(setup: &Setup, system: &dyn System) -> io::Result<Vec<String
         system,
         apps: &[],
     };
-    let refs = syncing.git().refs()?;
-    let base = syncing.files_at(refs.get(BASE))?;
-    let here = syncing.here(&[&base])?;
-    let mut paths = changed(&base, &here.files);
-    if refs.contains_key(UNFINISHED) {
-        // Some of it is from the other machines.
-        let gets = syncing.files_at(refs.get(UNFINISHED))?;
-        paths.retain(|path| here.files.get(path) != gets.get(path));
-    }
+    let git = syncing.git();
+    let refs = git.refs()?;
+    let paths = match refs.get(UNFINISHED) {
+        None => {
+            let base = syncing.files_at(refs.get(BASE))?;
+            changed(&base, &syncing.here(&[&base])?.files)
+        }
+        // What isn't in place yet counts as if it were.
+        Some(unfinished) => {
+            let gets = git.files(unfinished)?;
+            let parents = git.parents(unfinished)?;
+            let had = syncing.files_at(parents.first())?;
+            let mut here = syncing.here(&[&gets, &had])?.files;
+            for path in changed(&had, &gets) {
+                if here.get(&path) == had.get(&path) {
+                    match gets.get(&path) {
+                        Some(file) => here.insert(path, file.clone()),
+                        None => here.remove(&path),
+                    };
+                }
+            }
+            changed(&syncing.files_at(parents.get(1))?, &here)
+        }
+    };
     Ok(paths.iter().map(|path| short(path)).collect())
 }
 

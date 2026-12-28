@@ -35,6 +35,7 @@ fn status_on_a_pretend_system() {
     let system = Pretend {
         installed: vec![
             "pretend-git",
+            "pretend-chezmoi",
             "pretend-herdr",
             "pretend-starship",
             "pretend-eza",
@@ -66,10 +67,7 @@ fn syncing_on_a_pretend_system() {
         Sync::On {
             changed: vec![],
             fetched: Fetched::Yes,
-            version: Version::Compared {
-                to_send: 0,
-                to_get: 0
-            },
+            version: Version::Compared { to_get: 0 },
         }
     );
 }
@@ -116,7 +114,7 @@ fn the_core_names_no_system_and_no_app_layer() {
             "cfg(unix",
             "cfg(windows",
             "unsafe",
-            "extern",
+            "extern \"",
             "libc",
             "homebrew",
             "macos",

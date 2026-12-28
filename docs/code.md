@@ -1,6 +1,6 @@
 # The code
 
-One Rust crate without dependencies: the program `one`, and a library that the tests use too. Git is the `git` program.
+One Rust crate without dependencies: the program `one`, and a library that the tests use too. Git is the `git` program, and `chezmoi` puts files in place.
 
 | Where | What |
 |---|---|
@@ -9,17 +9,19 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
 | `src/system/` | one file per operating system |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
+| `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
 
 ## On a machine
 
 | Where | What |
 |---|---|
-| `~/.config/one/` | the setup, a git repo after `one init`. `theme` has the theme's name, `tools` one tool on a line |
-| `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own |
-| `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal |
+| `~/.config/one/` | the setup. `theme` has the theme's name, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
+| `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
+| `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` will make it, with the remote `origin` |
+| `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
-A machine's own theme isn't in the setup folder, so what git calls changed there is what `one push` would send.
+A machine's own theme isn't in the setup folder, so `one push` doesn't send it unasked.
 
 ## Themes
 
@@ -30,17 +32,34 @@ Each file has one owner. `one` writes files of its own and has the app load them
 | App | What `one` changes |
 |---|---|
 | Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
-| herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one` |
+| herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
 
 To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass the colors on: the collection's own license doesn't cover the single themes.
 
+## Sync
+
+`src/core/sync.rs` has the commands, and says at its top which refs the repo has and in which order things change. The files that count are the ones in the home folder. The repo has only the shared versions, as a chezmoi source folder would have them: `dot_config/one/tools`.
+
+- **What was changed here** is what differs from `refs/one/base`, the shared version that this machine has. `one` compares the files itself. chezmoi's own record of that is never asked: without it, or after a `git pull`, chezmoi takes old files for new ones.
+- **Together** (`merge.rs`): each file with `git merge-file`, from what both started with. On the same line the shared one wins, and a copy of the other is kept. Deleted on one side and changed on the other: the person decides.
+- **In place** (`chezmoi.rs`): chezmoi gets only the files that change, in a folder made for that, and `apply` writes them. Before that, `one` copies away what would be lost, and notes what it is doing in `refs/one/unfinished`. The next command finishes it if it was stopped.
+- **What may come in** (`files.rs`): only plain files, by the names that `one` itself gives them. chezmoi's templates and scripts run programs, even for `chezmoi status`, so a setup that has some is refused before chezmoi sees it. Taking over someone's chezmoi repo means letting some of these in: that check is the place, and then their edits have to be found another way.
+- **Yes**: `one push` and `one pull` ask in a terminal only. For agents, `--show` gives a code, a hash of the version on the server, the files here and the files after it. `--yes <code>` works it all out again, and goes on only if the code is the same.
+- **Keys** (`keys.rs`): in lines that aren't on the server yet. It knows the usual forms, and there is no way around it if it's wrong about one.
+- **Public** (`git.rs`): asks the server for the repo over HTTPS without any login, also for an SSH address.
+
+Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST_CHEZMOI=<program>`. Without it they are skipped, and say so. `ONE_TEST_NEEDS_CHEZMOI=1` makes that an error, as in CI.
+
 ## What comes next
 
-Each of these has files of its own, and shares only its lines in `src/main.rs`, `src/core/mod.rs` and the `System` trait:
+This has files of its own, and shares only its lines in `src/main.rs`, `src/core/mod.rs` and the `System` trait:
 
-- **sync**: pull, diff, push and back in `src/core/sync.rs`, with what they need of git in `src/core/git.rs`. Its `fetch_for_status` gives up after 10 seconds and never asks for a login: sync needs a fetch of its own
-- **init and installing**: `src/core/init.rs`, and packages in `src/system/`
+- **init and installing**: `src/core/init.rs`. To tie a machine to a server is `git init --bare` for `setup.git` and `git remote add origin`; then `one pull` does the rest, or `one push` if the server is empty. Chezmoi is one of the tools to install, and packages in `src/system/`
+
+## `--json`
+
+`one status --json` and `one theme --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
 
 ## Checks
 

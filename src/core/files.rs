@@ -137,11 +137,7 @@ pub fn forbidden(path: &str) -> Option<&'static str> {
         return Some("it's where `one` keeps its own records");
     }
     let odd = |part: &str| matches!(part, "" | "." | "..");
-    if path.split('/').any(odd)
-        || path
-            .chars()
-            .any(|c| c.is_control() || c == '"' || c == '\\')
-    {
+    if path.split('/').any(odd) || path.chars().any(char::is_control) {
         return Some("its name has signs in it that `one` can't send");
     }
     None

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Herdr};
-use one_terminal::core::{App, Person, Setup, Syncing, Yes, list, status, switch};
+use one_terminal::core::{App, Person, Setup, Syncing, Yes, list, status, switch, themes_json};
 use one_terminal::system::{Mac, Terminal};
 
 const HELP: &str = "\
@@ -21,6 +21,8 @@ one pull --yes <code>  does it, if it is still the same
 one theme           lists the themes
 one theme <theme>   switches to it, on this machine only
 one theme shared    goes back to the theme of all your machines
+one status --json   the same as one status, for scripts and agents
+one theme --json    the same as one theme, for scripts and agents
 one --version       which version of one this is
 ";
 
@@ -44,6 +46,7 @@ fn main() -> ExitCode {
 fn run(args: &[&str]) -> io::Result<ExitCode> {
     match args {
         ["status"] => print(&status(&setup()?, &Mac::here())?.to_string())?,
+        ["status", "--json"] => print(&status(&setup()?, &Mac::here())?.to_json())?,
         ["diff"] => sync(|syncing| syncing.diff(&mut Typing))?,
         ["push"] => sync(|syncing| syncing.push(&mut Typing, Yes::Ask))?,
         ["push", "--show"] => sync(|syncing| syncing.push(&mut Typing, Yes::Show))?,
@@ -54,6 +57,7 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         ["back"] => sync(|syncing| syncing.back(&mut Typing))?,
         ["add", file] => sync(|syncing| syncing.add(&mut Typing, file))?,
         ["theme"] => print(&list(&setup()?)?)?,
+        ["theme", "--json"] => print(&themes_json(&setup()?)?)?,
         ["theme", name] => return switch_theme(name),
 
         [] | ["help" | "-h" | "--help"] => print(HELP)?,
