@@ -24,10 +24,11 @@ cd "$(dirname "$0")/.."
 from=$(pwd -P)
 address=https://github.com/$to.git
 
-# --- Who commits: the name and address of this repo's own commits, never a private address
-name=$(git log -1 --format=%an main)
-email=$(git log -1 --format=%ae main)
-[[ $email == *@users.noreply.github.com ]] || stop "the last commit of main is from $email, which would become public"
+# --- Who commits: as this repo's settings say, but never with a private address
+name=$(git config user.name)
+email=$(git config user.email)
+[[ $email == *@users.noreply.github.com ]] ||
+  stop "git commits here as $email, which would become public. GitHub has an address for that: https://github.com/settings/emails"
 
 # --- The new repo: looked at before all else, and again right before the push
 is_private_and_empty() {
@@ -50,6 +51,7 @@ if [[ -n $to ]]; then
 fi
 
 # --- The copy
+echo "The copy is of main as it is here: $(git log -1 --date=iso --format='%h, %cd, %s' main)"
 git init -q -b main "$folder"
 git archive main | tar -xf - -C "$folder"
 # Only for the old history: this file, and the lines of old commits that the search for keys may skip
