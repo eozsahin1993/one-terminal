@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io;
+use std::path::Path;
 
 use super::{Setup, System};
 
@@ -9,7 +10,7 @@ use super::{Setup, System};
 const THEMES: &str = include_str!("../../themes/themes.txt");
 
 /// What `one theme` takes for "the one that all machines have".
-const SHARED: &str = "shared";
+pub const SHARED: &str = "shared";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color(pub u8, pub u8, pub u8);
@@ -33,6 +34,12 @@ pub trait App {
 
     /// Makes the theme this app's. Changes nothing that is the person's own without keeping it.
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took>;
+
+    /// The person's file that the theme is written into, if there is one. It can't be shared: its
+    /// theme is this machine's.
+    fn file(&self) -> Option<&Path> {
+        None
+    }
 }
 
 /// What came of it, in words for the person.

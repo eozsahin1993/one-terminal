@@ -3,7 +3,8 @@
 use std::fmt;
 use std::io;
 
-use super::git::{Fetched, Git};
+use super::git::{Fetched, Git, SERVER};
+use super::sync::{BASE, changed_here};
 use super::{Setup, System};
 
 #[derive(Debug, PartialEq)]
@@ -58,18 +59,19 @@ fn sync(setup: &Setup, system: &dyn System) -> io::Result<Sync> {
     if !setup.is_shared() {
         return Ok(Sync::Off);
     }
-    let git = Git::new(&setup.folder);
+    let git = Git::new(&setup.repo);
     let fetched = git.fetch_for_status(system)?;
-    let state = git.state()?;
-    let version = match state.ahead_behind {
-        Some((to_send, to_get)) => Version::Compared { to_send, to_get },
-        None if state.detached => Version::Detached,
-        None if !git.is_on_server()? => Version::NeverSent,
-        None if state.has_upstream => Version::Gone,
-        None => Version::Untied,
+    let refs = git.refs()?;
+    let version = match (refs.get(BASE), refs.get(SERVER)) {
+        (base, Some(server)) => Version::Compared {
+            to_send: 0,
+            to_get: git.count(base.map(String::as_str), server)?,
+        },
+        (None, None) => Version::NeverSent,
+        (Some(_), None) => Version::Gone,
     };
     Ok(Sync::On {
-        changed: state.changed,
+        changed: changed_here(setup, system)?,
         fetched,
         version,
     })

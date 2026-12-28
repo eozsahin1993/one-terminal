@@ -5,7 +5,7 @@ use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
 use super::unix;
-use crate::core::System;
+use crate::core::{Access, System};
 
 /// What Homebrew calls the tools that it doesn't know by their plain name.
 const NAMES: &[(&str, &str)] = &[("jetbrains-mono-nerd-font", "font-jetbrains-mono-nerd-font")];
@@ -48,5 +48,13 @@ impl System for Mac {
 
     fn run_within(&self, command: &mut Command, limit: Duration) -> io::Result<Option<ExitStatus>> {
         unix::run_within(command, limit)
+    }
+
+    fn access(&self, file: &Path) -> io::Result<Access> {
+        unix::access(file)
+    }
+
+    fn private_folder(&self, folder: &Path) -> io::Result<()> {
+        unix::private_folder(folder)
     }
 }

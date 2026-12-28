@@ -1,19 +1,25 @@
-//! The `git` program, run in one folder.
+//! The `git` program, on the setup's own repo. That one has no files beside it: those are in the home folder.
 
+use std::collections::BTreeMap;
 use std::env;
-use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::fs::{self, File as Stream};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::System;
+use super::files::{Files, decode, encode, visible};
 
 /// How long a server may take to answer.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The setup on the server, as of the last fetch.
+pub const SERVER: &str = "refs/remotes/origin/main";
+
 pub struct Git<'a> {
-    folder: &'a Path,
+    repo: &'a Path,
 }
 
 /// Did the server answer?
@@ -27,96 +33,282 @@ pub enum Fetched {
     NotReached,
 }
 
-/// What `git status` says.
-#[derive(Debug, Default, PartialEq)]
-pub struct State {
-    /// Files that differ from the last commit, new ones too.
-    pub changed: Vec<String>,
-    /// Commits only here, and commits only on the server as of the last fetch.
-    /// None if there is nothing on the server that this is compared with.
-    pub ahead_behind: Option<(usize, usize)>,
-    /// Not on any branch, but on a commit.
-    pub detached: bool,
-    /// This branch is tied to one on the server, which may be gone.
-    pub has_upstream: bool,
+/// Can anyone read the setup repo?
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Public {
+    Yes,
+    No,
+    CantTell,
 }
 
 impl<'a> Git<'a> {
-    pub fn new(folder: &'a Path) -> Self {
-        Git { folder }
+    pub fn new(repo: &'a Path) -> Self {
+        Git { repo }
     }
 
-    /// Gets what is new on the server, without changing any file.
+    /// Gets what is new on the server.
     ///
     /// For `one status` only, which would rather say so than wait or ask: it gives up after
     /// `PATIENCE`, and at once if the server wants a login that would have to be typed.
-    /// Syncing needs a fetch of its own, without the limit, and which may ask.
     pub fn fetch_for_status(&self, system: &dyn System) -> io::Result<Fetched> {
-        let mut said = nameless_file()?;
+        without_asking(&mut self.fetch_command(), system)
+    }
+
+    /// Gets what is new on the server. Git may ask for a login, and says itself what is wrong.
+    pub fn fetch(&self) -> io::Result<()> {
+        let status = self
+            .fetch_command()
+            .stdout(Stdio::null())
+            .status()
+            .map_err(cant_run)?;
+        if status.success() {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "git can't get your shared setup: see above. Nothing was changed.\n\
+             `one` uses the login that git has on this machine. To try it alone: git --git-dir '{}' fetch",
+            self.repo.display()
+        )))
+    }
+
+    fn fetch_command(&self) -> Command {
         // Without --prune, a branch that is gone from the server would still look up to date.
         // Tags stay in any case: git may be set to prune those too, also ones that are only here.
-        let mut fetch = self.command(&["fetch", "--quiet", "--prune", "--no-prune-tags"]);
-        fetch
-            .stdin(Stdio::null())
+        self.command(&["fetch", "--quiet", "--prune", "--no-prune-tags", "origin"])
+    }
+
+    /// Sends one commit. Only if the server still has the one before it: nothing is overwritten.
+    pub fn push(&self, commit: &str) -> io::Result<()> {
+        let to = format!("{commit}:refs/heads/main");
+        let status = self
+            .command(&["push", "--quiet", "--no-follow-tags", "origin", &to])
             .stdout(Stdio::null())
-            .stderr(said.try_clone()?)
-            .env("LC_ALL", "C") // `why_not` reads the messages
-            // Git and ssh both ask this program instead of the terminal, and it has no answer.
-            // The ssh command stays the one that is set in git.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_ASKPASS", "false")
-            .env("SSH_ASKPASS", "false")
-            .env("SSH_ASKPASS_REQUIRE", "force")
-            // Git Credential Manager would open a window.
-            .env("GCM_INTERACTIVE", "never");
-        let ended = system.run_within(&mut fetch, PATIENCE).map_err(cant_run)?;
-        if ended.is_some_and(|status| status.success()) {
-            return Ok(Fetched::Yes);
+            .status()
+            .map_err(cant_run)?;
+        if status.success() {
+            return Ok(());
         }
-        let mut message = Vec::new();
-        said.seek(SeekFrom::Start(0))?;
-        said.read_to_end(&mut message)?;
-        Ok(why_not(&String::from_utf8_lossy(&message)))
+        Err(io::Error::other(
+            "git couldn't send it: see above. Nothing was changed on this machine.\n\
+             If another machine sent something just now: one push, again",
+        ))
     }
 
-    pub fn state(&self) -> io::Result<State> {
-        Ok(parse(&self.output(&[
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "--no-renames",
-            "--untracked-files=all",
-            "-z",
-        ])?))
+    /// Where every ref points to.
+    pub fn refs(&self) -> io::Result<BTreeMap<String, String>> {
+        let refs = self.output(&["for-each-ref", "--format=%(refname) %(objectname)"], b"")?;
+        Ok(String::from_utf8_lossy(&refs)
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(name, id)| (name.to_string(), id.to_string()))
+            .collect())
     }
 
-    /// Is anything of this repo on the server, as of the last fetch?
-    pub fn is_on_server(&self) -> io::Result<bool> {
-        let refs = self.output(&["for-each-ref", "--count=1", "refs/remotes"])?;
-        Ok(!refs.is_empty())
+    /// Points refs to commits, or takes them away: all of them, or none.
+    pub fn set_refs(&self, refs: &[(&str, Option<&str>)]) -> io::Result<()> {
+        let input: String = refs
+            .iter()
+            .map(|(name, commit)| match commit {
+                Some(commit) => format!("update {name} {commit}\n"),
+                None => format!("delete {name}\n"),
+            })
+            .collect();
+        self.output(&["update-ref", "--stdin"], input.as_bytes())?;
+        Ok(())
+    }
+
+    pub fn parents(&self, commit: &str) -> io::Result<Vec<String>> {
+        let line = self.output(&["rev-list", "--parents", "--max-count=1", commit], b"")?;
+        let line = String::from_utf8_lossy(&line);
+        Ok(line.split_whitespace().skip(1).map(String::from).collect())
+    }
+
+    /// How many commits `to` has that `from` hasn't.
+    pub fn count(&self, from: Option<&str>, to: &str) -> io::Result<usize> {
+        let range = from.map_or(to.to_string(), |from| format!("{from}..{to}"));
+        let count = self.output(&["rev-list", "--count", &range], b"")?;
+        let count = String::from_utf8_lossy(&count);
+        count.trim().parse().map_err(io::Error::other)
+    }
+
+    /// The setup as of a commit.
+    pub fn files(&self, commit: &str) -> io::Result<Files> {
+        let list = self.output(&["ls-tree", "-r", "-z", "--full-tree", commit], b"")?;
+        let mut names = Vec::new();
+        let mut ids = String::new();
+        for entry in list
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+        {
+            let entry = std::str::from_utf8(entry)
+                .map_err(|_| io::Error::other("the setup has a file whose name isn't text"))?;
+            let (about, name) = entry.split_once('\t').unwrap_or_default();
+            let mut about = about.split(' ');
+            let (mode, id) = (
+                about.next().unwrap_or_default(),
+                about.nth(1).unwrap_or_default(),
+            );
+            if !["100644", "100755"].contains(&mode) {
+                return Err(io::Error::other(format!(
+                    "the shared setup has a link or another repo in it, which `one` can't use: {}",
+                    visible(name)
+                )));
+            }
+            names.push(name);
+            ids += id;
+            ids.push('\n');
+        }
+        let output = self.output(&["cat-file", "--batch"], ids.as_bytes())?;
+        let mut rest = &output[..];
+        let mut files = Files::new();
+        for name in names {
+            // `<id> blob <size>`, the content, and an end of line
+            let (content, after) = rest
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .and_then(|end| {
+                    let size = std::str::from_utf8(&rest[..end]).ok()?;
+                    let size: usize = size.rsplit(' ').next()?.parse().ok()?;
+                    let content = rest.get(end + 1..end + 1 + size)?;
+                    Some((content, rest.get(end + 2 + size..)?))
+                })
+                .ok_or_else(|| io::Error::other(format!("git can't read {}", visible(name))))?;
+            rest = after;
+            let (path, file) = decode(name, content.to_vec())?;
+            if files.insert(path, file).is_some() {
+                return Err(io::Error::other(format!(
+                    "the shared setup has {} twice",
+                    visible(name)
+                )));
+            }
+        }
+        Ok(files)
+    }
+
+    /// Makes a commit, which no branch has yet. It doesn't say who or which machine made it.
+    pub fn commit(&self, files: &Files, parents: &[&str], message: &str) -> io::Result<String> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_err(io::Error::other)?.as_secs();
+        let mut input = format!(
+            "commit refs/one/new\nmark :1\ncommitter one <> {now} +0000\ndata {}\n{message}\n",
+            message.len()
+        )
+        .into_bytes();
+        for (parent, word) in parents.iter().zip(["from", "merge", "merge", "merge"]) {
+            input.extend(format!("{word} {parent}\n").bytes());
+        }
+        input.extend(b"deleteall\n");
+        for (path, file) in files {
+            let name = encode(path, file);
+            input.extend(format!("M 100644 inline {name}\ndata {}\n", file.content.len()).bytes());
+            input.extend(&file.content);
+            input.push(b'\n');
+        }
+        input.extend(b"\nget-mark :1\ndone\n");
+        let id = self.output(&["fast-import", "--quiet", "--force", "--done"], &input)?;
+        Ok(String::from_utf8_lossy(&id).trim().to_string())
+    }
+
+    /// A short code for some bytes. Others won't have the same one, not even by intent.
+    pub fn code(&self, bytes: &[u8]) -> io::Result<String> {
+        let id = self.output(&["hash-object", "--stdin"], bytes)?;
+        let id = String::from_utf8_lossy(&id);
+        Ok(id.trim().chars().take(20).collect())
+    }
+
+    /// Both changes to one text. Err with the second one's lines if they changed the same ones.
+    /// None if it isn't text.
+    pub fn merge(
+        &self,
+        folder: &Path,
+        [base, ours, theirs]: [&[u8]; 3],
+    ) -> io::Result<Option<Result<Vec<u8>, Vec<u8>>>> {
+        let [base_file, ours_file, theirs_file] =
+            ["base", "ours", "theirs"].map(|name| folder.join(name));
+        fs::write(&base_file, base)?;
+        fs::write(&ours_file, ours)?;
+        fs::write(&theirs_file, theirs)?;
+        let run = |more: &[&str]| {
+            self.command(&["merge-file", "--quiet", "-p"])
+                .args(more)
+                .args([&ours_file, &base_file, &theirs_file])
+                .output()
+                .map_err(cant_run)
+        };
+        let clean = run(&[])?;
+        Ok(match clean.status.code() {
+            Some(0) => Some(Ok(clean.stdout)),
+            // The number of places where both changed the same lines.
+            Some(1..=127) => {
+                let shared = run(&["--theirs"])?;
+                shared.status.success().then_some(Err(shared.stdout))
+            }
+            _ => None,
+        })
+    }
+
+    /// The addresses that a push goes to, as git itself would use them.
+    pub fn addresses(&self) -> io::Result<Vec<String>> {
+        let urls = self.output(&["remote", "get-url", "--push", "--all", "origin"], b"")?;
+        let urls = String::from_utf8_lossy(&urls);
+        Ok(urls.lines().map(String::from).collect())
+    }
+
+    /// Asks the server for the repo as a stranger would: without any login.
+    pub fn is_public(&self, address: &str, system: &dyn System) -> io::Result<Public> {
+        let address = match stranger(address, host_of_ssh) {
+            Stranger::Address(address) => address,
+            Stranger::Always => return Ok(Public::Yes),
+            Stranger::Never => return Ok(Public::No),
+            Stranger::CantTell => return Ok(Public::CantTell),
+        };
+        let nowhere = self.repo.join("no-such-home");
+        let mut ask = Command::new("git");
+        ask.args(["-c", "credential.helper=", "ls-remote", "--quiet"])
+            .arg(&address)
+            // No settings, so no login: git's, and curl's own in ~/.netrc.
+            .current_dir("/")
+            .env("HOME", &nowhere)
+            .env("XDG_CONFIG_HOME", &nowhere)
+            .env("GIT_CONFIG_GLOBAL", nowhere.join("config"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_DIR");
+        Ok(match without_asking(&mut ask, system)? {
+            Fetched::Yes => Public::Yes,
+            Fetched::WantsLogin | Fetched::NotFound => Public::No,
+            Fetched::NotReached => Public::CantTell,
+        })
     }
 
     /// What a git command prints, or its message if it fails.
-    fn output(&self, args: &[&str]) -> io::Result<String> {
-        let output = self.command(args).output().map_err(cant_run)?;
+    fn output(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
+        let mut child = self
+            .command(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(cant_run)?;
+        let mut stdin = child.stdin.take().expect("it's piped");
+        let output = thread::scope(|scope| {
+            // Beside reading: or else both could wait for each other. If git ends before it has
+            // read all, its exit code says so.
+            scope.spawn(move || _ = stdin.write_all(input));
+            child.wait_with_output()
+        })?;
         if !output.status.success() {
             let message = String::from_utf8_lossy(&output.stderr);
             return Err(io::Error::other(message.trim().to_string()));
         }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        Ok(output.stdout)
     }
 
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
-        command
-            .arg("-C")
-            .arg(self.folder)
-            // This repo and no other: if it is broken, git would take one that the folder is in.
-            .arg("--git-dir=.git")
-            .arg("--work-tree=.")
-            .args(args)
-            // A git hook sets this, and `one` may be run from one.
-            .env_remove("GIT_INDEX_FILE");
+        // This repo and no other: if it is broken, git would take one that the folder is in.
+        command.arg("--git-dir").arg(self.repo).args(args);
         command
     }
 }
@@ -125,12 +317,102 @@ fn cant_run(error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("can't run git: {error}"))
 }
 
+/// Runs a git command that talks to a server, for a short time, and with no way to ask for a login.
+fn without_asking(command: &mut Command, system: &dyn System) -> io::Result<Fetched> {
+    let mut said = nameless_file()?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(said.try_clone()?)
+        .env("LC_ALL", "C") // `why_not` reads the messages
+        // Git and ssh both ask this program instead of the terminal, and it has no answer.
+        // The ssh command stays the one that is set in git.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "false")
+        .env("SSH_ASKPASS", "false")
+        .env("SSH_ASKPASS_REQUIRE", "force")
+        // Git Credential Manager would open a window.
+        .env("GCM_INTERACTIVE", "never");
+    let ended = system.run_within(command, PATIENCE).map_err(cant_run)?;
+    if ended.is_some_and(|status| status.success()) {
+        return Ok(Fetched::Yes);
+    }
+    let mut message = Vec::new();
+    said.seek(SeekFrom::Start(0))?;
+    said.read_to_end(&mut message)?;
+    Ok(why_not(&String::from_utf8_lossy(&message)))
+}
+
+/// Where someone without a login would look for a repo.
+#[derive(Debug, PartialEq)]
+enum Stranger {
+    Address(String),
+    /// Whoever reaches this server can read all of it.
+    Always,
+    /// A folder on this machine.
+    Never,
+    CantTell,
+}
+
+fn stranger(address: &str, host_of_ssh: impl Fn(&str) -> Option<String>) -> Stranger {
+    let no_login = |rest: &str| {
+        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let host = host.rsplit('@').next().unwrap_or(host);
+        (host.to_string(), path.to_string())
+    };
+    let (login_and_host, path) = match address.split_once("://") {
+        Some((kind @ ("https" | "http"), rest)) => {
+            let (host, path) = no_login(rest);
+            return Stranger::Address(format!("{kind}://{host}/{path}"));
+        }
+        Some(("git", _)) => return Stranger::Always,
+        Some(("file", _)) => return Stranger::Never,
+        Some(("ssh" | "git+ssh" | "ssh+git", rest)) => {
+            let (host, path) = no_login(rest);
+            // The port is ssh's.
+            (host.split(':').next().unwrap_or_default().to_string(), path)
+        }
+        Some(_) => return Stranger::CantTell,
+        None if address.contains("::") => return Stranger::CantTell,
+        None => match address.split_once(':') {
+            Some((host, path)) if !host.contains('/') => {
+                (no_login(host).0, path.trim_start_matches('/').to_string())
+            }
+            _ => return Stranger::Never,
+        },
+    };
+    match host_of_ssh(&login_and_host) {
+        Some(host) => {
+            // GitHub, GitLab and Bitbucket take ssh on the port of https at another name.
+            let host = ["ssh.", "altssh."]
+                .iter()
+                .find_map(|start| host.strip_prefix(start))
+                .unwrap_or(&host);
+            Stranger::Address(format!("https://{host}/{path}"))
+        }
+        None => Stranger::CantTell,
+    }
+}
+
+/// The real name of a host, which may have another one in the person's ssh settings.
+fn host_of_ssh(name: &str) -> Option<String> {
+    if name.is_empty() || name.starts_with('-') {
+        return None;
+    }
+    let output = Command::new("ssh").args(["-G", name]).output().ok()?;
+    let settings = String::from_utf8_lossy(&output.stdout).into_owned();
+    settings
+        .lines()
+        .find_map(|line| line.strip_prefix("hostname "))
+        .map(String::from)
+}
+
 /// A file to write to and read back, already gone from its folder. Unlike with a pipe, a program
 /// that git leaves behind, as ssh does to share a connection, can't keep us waiting for its end.
-fn nameless_file() -> io::Result<File> {
+fn nameless_file() -> io::Result<Stream> {
     let path = env::temp_dir().join(format!("one-fetch-{}", std::process::id()));
     let _ = fs::remove_file(&path);
-    let file = File::options()
+    let file = Stream::options()
         .read(true)
         .write(true)
         .create_new(true)
@@ -162,70 +444,38 @@ fn why_not(message: &str) -> Fetched {
     }
 }
 
-/// Reads `git status --porcelain=v2 --branch -z`: one entry each for the branch and for every file.
-fn parse(output: &str) -> State {
-    let mut state = State::default();
-    for entry in output.split('\0') {
-        // The path is the last field, and may have spaces in it.
-        let fields = match entry.split(' ').next() {
-            Some("1") => 9,
-            Some("u") => 11,
-            Some("?") => 2,
-            _ => {
-                if entry == "# branch.head (detached)" {
-                    state.detached = true;
-                } else if entry.starts_with("# branch.upstream ") {
-                    state.has_upstream = true;
-                } else if let Some(counts) = entry.strip_prefix("# branch.ab ") {
-                    state.ahead_behind = counts
-                        .split_once(' ')
-                        .and_then(|(ahead, behind)| Some((count(ahead)?, count(behind)?)));
-                }
-                continue;
-            }
-        };
-        if let Some(path) = entry.splitn(fields, ' ').nth(fields - 1) {
-            state.changed.push(path.to_string());
-        }
-    }
-    state
-}
-
-/// `+2` or `-2`
-fn count(field: &str) -> Option<usize> {
-    field.get(1..)?.parse().ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn reads_every_kind_of_file() {
-        let output = "# branch.oid abc\0# branch.head main\0# branch.upstream origin/main\0\
-            # branch.ab +2 -13\0\
-            1 .M N... 100644 100644 100644 aaa bbb shell.zsh\0\
-            u UU N... 100644 100644 100644 100644 aaa bbb ccc theme\0\
-            ? a name with spaces\0";
-        assert_eq!(
-            parse(output),
-            State {
-                changed: vec![
-                    "shell.zsh".into(),
-                    "theme".into(),
-                    "a name with spaces".into()
-                ],
-                ahead_behind: Some((2, 13)),
-                detached: false,
-                has_upstream: true,
-            }
-        );
-    }
-
-    #[test]
-    fn a_branch_that_was_never_sent_has_no_counts() {
-        let output = "# branch.oid abc\0# branch.head main\0";
-        assert_eq!(parse(output), State::default());
+    fn asks_as_a_stranger() {
+        let host = |name: &str| (name != "unknown").then(|| name.replace("work", "github.com"));
+        for (address, asked) in [
+            ("https://github.com/me/x", "https://github.com/me/x"),
+            (
+                "https://me:secret@github.com/me/x.git",
+                "https://github.com/me/x.git",
+            ),
+            ("git@github.com:me/x.git", "https://github.com/me/x.git"),
+            ("git@work:me/x", "https://github.com/me/x"),
+            (
+                "ssh://git@ssh.github.com:443/me/x.git",
+                "https://github.com/me/x.git",
+            ),
+            ("http://localhost:8080/x", "http://localhost:8080/x"),
+        ] {
+            assert_eq!(
+                stranger(address, host),
+                Stranger::Address(asked.into()),
+                "{address}"
+            );
+        }
+        assert_eq!(stranger("git://example.com/x", host), Stranger::Always);
+        assert_eq!(stranger("/srv/x:y", host), Stranger::Never);
+        assert_eq!(stranger("file:///srv/x", host), Stranger::Never);
+        assert_eq!(stranger("git@unknown:x", host), Stranger::CantTell);
+        assert_eq!(stranger("s3::x", host), Stranger::CantTell);
     }
 
     #[test]

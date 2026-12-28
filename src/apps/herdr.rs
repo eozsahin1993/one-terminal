@@ -61,6 +61,10 @@ impl App for Herdr {
         "herdr"
     }
 
+    fn file(&self) -> Option<&Path> {
+        Some(&self.config)
+    }
+
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
         if !system.has("herdr") && !on_path("herdr") {
             return Ok(Took::new("not installed"));

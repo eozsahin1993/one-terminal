@@ -1,14 +1,23 @@
 use std::env;
-use std::io::{self, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Herdr};
-use one_terminal::core::{Setup, list, status, switch};
+use one_terminal::core::{App, Person, Setup, Syncing, Yes, list, status, switch};
 use one_terminal::system::{Mac, Terminal};
 
 const HELP: &str = "\
 one status          is this machine the same as the others?
+one diff            what was changed on this machine
+one push            shows that, asks, and sends it to your other machines
+one pull            gets what is new from them. It asks first
+one back            undoes the last change, on this machine only
+one add <file>      has a file of yours go with the setup
+one push --show     only shows it, with a code for exactly that. For agents
+one push --yes <code>  sends it, if it is still the same
+one pull --show     only shows what one pull would change here, with a code
+one pull --yes <code>  does it, if it is still the same
 one theme           lists the themes
 one theme <theme>   switches to it, on this machine only
 one theme shared    goes back to the theme of all your machines
@@ -35,6 +44,15 @@ fn main() -> ExitCode {
 fn run(args: &[&str]) -> io::Result<ExitCode> {
     match args {
         ["status"] => print(&status(&setup()?, &Mac::here())?.to_string())?,
+        ["diff"] => sync(|syncing| syncing.diff(&mut Typing))?,
+        ["push"] => sync(|syncing| syncing.push(&mut Typing, Yes::Ask))?,
+        ["push", "--show"] => sync(|syncing| syncing.push(&mut Typing, Yes::Show))?,
+        ["push", "--yes", code] => sync(|syncing| syncing.push(&mut Typing, Yes::Code(code)))?,
+        ["pull"] => sync(|syncing| syncing.pull(&mut Typing, Yes::Ask))?,
+        ["pull", "--show"] => sync(|syncing| syncing.pull(&mut Typing, Yes::Show))?,
+        ["pull", "--yes", code] => sync(|syncing| syncing.pull(&mut Typing, Yes::Code(code)))?,
+        ["back"] => sync(|syncing| syncing.back(&mut Typing))?,
+        ["add", file] => sync(|syncing| syncing.add(&mut Typing, file))?,
         ["theme"] => print(&list(&setup()?)?)?,
         ["theme", name] => return switch_theme(name),
 
@@ -49,16 +67,64 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
 }
 
 fn switch_theme(name: &str) -> io::Result<ExitCode> {
-    let (home, setup) = (home()?, setup()?);
-    let terminal = Terminal::here(&setup);
-    let (herdr, claude) = (Herdr::in_home(&home), Claude::in_home(&home));
-    let switched = switch(&setup, &Mac::here(), &[&herdr, &terminal, &claude], name)?;
+    let setup = setup()?;
+    let switched = with_apps(&setup, |apps| switch(&setup, &Mac::here(), apps, name))?;
     print(&switched.to_string())?;
     Ok(if switched.all_well() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn sync(run: impl FnOnce(&Syncing) -> io::Result<()>) -> io::Result<()> {
+    let (setup, system) = (setup()?, Mac::here());
+    with_apps(&setup, |apps| {
+        run(&Syncing {
+            setup: &setup,
+            system: &system,
+            apps,
+        })
+    })
+}
+
+/// Everything that takes a theme.
+fn with_apps<T>(setup: &Setup, run: impl FnOnce(&[&dyn App]) -> T) -> T {
+    let terminal = Terminal::here(setup);
+    let (herdr, claude) = (Herdr::in_home(&setup.home), Claude::in_home(&setup.home));
+    run(&[&herdr, &terminal, &claude])
+}
+
+/// The person at the terminal.
+struct Typing;
+
+impl Person for Typing {
+    fn say(&mut self, text: &str) -> io::Result<()> {
+        print(text)
+    }
+
+    fn ask(&mut self, question: &str) -> io::Result<bool> {
+        // A yes from a script would be to something that nobody has read.
+        if !io::stdin().is_terminal() {
+            return Err(io::Error::other(format!(
+                "nobody is here to answer, so nothing was changed: {question}\n\
+                 Run it in a terminal. Agents: --show, for one push and one pull"
+            )));
+        }
+        loop {
+            print(&format!("{question} [y/n] "))?;
+            io::stdout().flush()?;
+            let mut answer = String::new();
+            if io::stdin().lock().read_line(&mut answer)? == 0 {
+                return Err(io::Error::other("no answer, so nothing was changed"));
+            }
+            match answer.trim().to_lowercase().as_str() {
+                "y" | "yes" => return Ok(true),
+                "n" | "no" => return Ok(false),
+                _ => {}
+            }
+        }
+    }
 }
 
 fn print(text: &str) -> io::Result<()> {

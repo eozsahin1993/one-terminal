@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 /// The tools that come with `one`, by their plain names. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
     "git",
+    "chezmoi",
     "herdr",
     "starship",
     "eza",
@@ -15,31 +16,40 @@ const BASE_TOOLS: &[&str] = &[
 
 /// Where the settings are on this machine.
 ///
-/// `folder` is the setup, the same on every machine once it is shared. In it:
+/// `folder` is the setup, the same on every machine once it is shared, with the files that the
+/// person added from elsewhere in `home`. In it:
 /// - `theme`: the name of the theme
 /// - `tools`: the person's own tools, one on a line
 ///
 /// `state` is this machine's own and never sent. In it:
 /// - `theme`: the theme of this machine alone, if it has one
 ///
-/// In all of these files, `#` starts a comment.
+/// - `added`: files that go with the next `one push`, by their place in the home folder
+/// - `kept/`: files as they were before `one` replaced them, in numbered folders
+///
+/// `repo` is a git repo, there after `one init`. See `sync`.
+///
+/// In `theme` and `tools`, `#` starts a comment.
 pub struct Setup {
+    pub home: PathBuf,
     pub folder: PathBuf,
     pub state: PathBuf,
+    pub repo: PathBuf,
 }
 
 impl Setup {
     pub fn in_home(home: &Path) -> Self {
         Setup {
+            home: home.to_path_buf(),
             folder: home.join(".config/one"),
             state: home.join(".local/state/one"),
+            repo: home.join(".local/share/one/setup.git"),
         }
     }
 
     /// Does it sync? Only after `one init`.
     pub fn is_shared(&self) -> bool {
-        // Not left to git, which would also take a repo that the home folder itself is in.
-        self.folder.join(".git").exists()
+        self.repo.exists()
     }
 
     /// The theme for all machines.
@@ -93,10 +103,14 @@ fn lines(file: &Path) -> io::Result<Vec<String>> {
             return Err(io::Error::new(error.kind(), message));
         }
     };
-    Ok(text
-        .lines()
+    Ok(entries(&text))
+}
+
+/// What a file such as `theme` or `tools` lists.
+pub fn entries(text: &str) -> Vec<String> {
+    text.lines()
         .map(|line| line.split('#').next().unwrap_or_default().trim())
         .filter(|line| !line.is_empty())
         .map(String::from)
-        .collect())
+        .collect()
 }

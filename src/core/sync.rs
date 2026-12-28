@@ -1,0 +1,1008 @@
+//! `one diff`, `one push`, `one pull`, `one back` and `one add`.
+//!
+//! The files are the ones in the home folder. The repo has only what was shared, and these refs:
+//! - `SERVER`: the setup on the server, as of the last fetch
+//! - `BASE`: the shared version that this machine has. What differs from it was changed here
+//! - `BACK`: the older version that `one back` went to, if it did
+//! - `UNFINISHED`: files are being put in place. Its tree is what this machine gets. Its parents
+//!   are what it had, then `BASE` and `BACK` for when that is done
+//!
+//! Every command finds out all it needs, asks, and only then changes something, in this order:
+//! copies of what would be lost, `UNFINISHED`, the files, and all refs at once. Stopped anywhere,
+//! the next command finishes it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, TryLockError};
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+
+use super::diff::{changed, diff};
+use super::files::{FOLDER, File, Files, forbidden, visible};
+use super::git::{Git, Public, SERVER};
+use super::merge::{Merged, merge};
+use super::setup::entries;
+use super::theme::{SHARED, switch};
+use super::{App, Setup, System, chezmoi, keys};
+
+pub const BASE: &str = "refs/one/base";
+const BACK: &str = "refs/one/back";
+const UNFINISHED: &str = "refs/one/unfinished";
+
+const THEME: &str = ".config/one/theme";
+
+/// Larger files than this don't belong in a setup.
+const MOST_BYTES: u64 = 5_000_000;
+
+/// Whoever typed the command.
+pub trait Person {
+    fn say(&mut self, text: &str) -> io::Result<()>;
+
+    /// Yes or no. An error if there is no answer.
+    fn ask(&mut self, question: &str) -> io::Result<bool>;
+}
+
+/// How the person says yes to what `one push` and `one pull` show.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Yes<'a> {
+    /// They are asked.
+    Ask,
+    /// Not now: this only shows it, with a code for exactly that. For agents, which have to ask
+    /// the person themselves.
+    Show,
+    /// With that code. If anything is different by now, nothing is done.
+    Code(&'a str),
+}
+
+pub struct Syncing<'a> {
+    pub setup: &'a Setup,
+    pub system: &'a dyn System,
+    pub apps: &'a [&'a dyn App],
+}
+
+/// The setup as it is in the home folder.
+struct Here {
+    files: Files,
+    /// What is in the setup's folder and can't be sent, and why.
+    left_out: Vec<String>,
+}
+
+/// What this machine is to get.
+struct Change<'a> {
+    from: &'a Files,
+    to: &'a Files,
+    /// Files of which a copy is kept in any case.
+    keep: &'a [String],
+    base: &'a str,
+    back: Option<&'a str>,
+}
+
+/// What `one` tells once it's done.
+#[derive(Default)]
+struct Report {
+    kept: Option<PathBuf>,
+    text: String,
+}
+
+type Refs = BTreeMap<String, String>;
+
+impl Syncing<'_> {
+    /// What was changed on this machine: what `one push` would send.
+    pub fn diff(&self, person: &mut dyn Person) -> io::Result<()> {
+        self.has_repo()?;
+        let refs = self.git().refs()?;
+        if refs.contains_key(UNFINISHED) {
+            return Err(io::Error::other(
+                "the last command was stopped halfway. To finish it: one pull",
+            ));
+        }
+        let base = self.files_at(refs.get(BASE))?;
+        let here = self.here(&[&base])?;
+        person.say(&here.left_out.concat())?;
+        let diff = diff(&base, &here.files);
+        person.say(if diff.is_empty() {
+            "nothing was changed here\n"
+        } else {
+            &diff
+        })
+    }
+
+    /// Has a file go with the setup from now on.
+    pub fn add(&self, person: &mut dyn Person, file: &str) -> io::Result<()> {
+        let _lock = self.start(person)?;
+        let path = self.path_in_home(Path::new(file))?;
+        let shown = visible(&path);
+        if let Some(why) = self.not_shared(&path) {
+            return Err(io::Error::other(format!("~/{shown} can't be added: {why}")));
+        }
+        self.check_place(&path)?;
+        let full = self.setup.home.join(&path);
+        let size = fs::metadata(&full).map_err(|error| at(&full, error))?.len();
+        if size > MOST_BYTES {
+            return Err(io::Error::other(format!(
+                "~/{shown} can't be added: it's too large, {size} bytes"
+            )));
+        }
+        let refs = self.git().refs()?;
+        let base = self.files_at(refs.get(BASE))?;
+        let mut added = self.added()?;
+        if base.contains_key(&path) || added.contains(&path) || in_folder(&path) {
+            return person.say(&format!("~/{shown} is part of your setup already\n"));
+        }
+        let live = self.live(&path, None)?;
+        let live = live.ok_or_else(|| io::Error::other(format!("there is no ~/{shown}")))?;
+        let keys = find_keys(&path, None, &live);
+        if !keys.is_empty() {
+            return Err(io::Error::other(format!(
+                "~/{shown} can't be added, as it would leave this machine with what is in it:\n{keys}\
+                 Move that to a file that you don't add"
+            )));
+        }
+        if chezmoi::has(&full, self.system) {
+            return Err(io::Error::other(format!(
+                "~/{shown} can't be added: your own chezmoi looks after it already"
+            )));
+        }
+        added.insert(path);
+        self.set_added(&added)?;
+        person.say(&format!(
+            "~/{shown} is part of your setup now. To send it: one push\n"
+        ))
+    }
+
+    /// Gets the newest setup, and puts it together with what was changed here.
+    pub fn pull(&self, person: &mut dyn Person, yes: Yes) -> io::Result<()> {
+        let _lock = self.start(person)?;
+        let git = self.git();
+        git.fetch()?;
+        let refs = git.refs()?;
+        let Some(server) = refs.get(SERVER) else {
+            return self.nothing_there(&refs, person);
+        };
+        let theirs = self.incoming(server)?;
+        // After `one back`, this machine started from an older version. So only what was changed
+        // since then counts as changed here, and going back doesn't.
+        let start = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
+        let base = self.files_at(refs.get(BASE))?;
+        let here = self.here(&[&start, &base, &theirs])?;
+        person.say(&here.left_out.concat())?;
+        let mut merged = self.merge(&start, &here.files, &theirs)?;
+        self.decide(person, yes, &mut merged)?;
+
+        let change = Change {
+            from: &here.files,
+            to: &merged.files,
+            keep: &merged.lost,
+            base: server,
+            back: None,
+        };
+        let news = changed(change.from, change.to);
+        if !news.is_empty() {
+            self.check(&change)?;
+            person.say(&format!(
+                "New from your other machines:\n\n{}\n{}",
+                diff(change.from, change.to),
+                lost(&merged.lost)
+            ))?;
+        }
+        // A theme only has colors.
+        let asks = !news.is_empty() && news != [THEME];
+        let question = "It can hold commands that will run. Take it over?";
+        if (asks || yes != Yes::Ask)
+            && !self.agrees(person, yes, "one pull", question, Some(server), &change)?
+        {
+            return Ok(());
+        }
+        let report = self.change(&change)?;
+        person.say(&report)?;
+        if news.is_empty() {
+            person.say("up to date\n")?;
+        }
+        let unsent = changed(&theirs, change.to);
+        if !unsent.is_empty() {
+            person.say(&format!(
+                "only here: {}  (one diff, one push)\n",
+                names(&unsent)
+            ))?;
+        }
+        let mut missing = self.setup.tools()?;
+        missing.retain(|tool| !self.system.has(tool));
+        if !missing.is_empty() {
+            person.say(&format!(
+                "not installed yet: {}\n",
+                visible(&missing.join(", "))
+            ))?;
+        }
+        Ok(())
+    }
+
+    /// Sends what was changed here, on top of the newest setup.
+    pub fn push(&self, person: &mut dyn Person, yes: Yes) -> io::Result<()> {
+        let _lock = self.start(person)?;
+        let git = self.git();
+        git.fetch()?;
+        let refs = git.refs()?;
+        let server = refs.get(SERVER);
+        match (refs.get(BASE), server) {
+            (None, Some(_)) => {
+                return Err(io::Error::other(
+                    "this machine doesn't have your shared setup yet. First: one pull",
+                ));
+            }
+            (Some(_), None) => return self.nothing_there(&refs, person),
+            _ => {}
+        }
+        let mut public = Public::No;
+        for address in git.addresses()? {
+            match git.is_public(&address, self.system)? {
+                Public::Yes => {
+                    return Err(io::Error::other(
+                        "your setup repo is public: everyone can read it. Nothing was sent.\n\
+                         Make it private where it is kept, then: one push",
+                    ));
+                }
+                Public::CantTell => public = Public::CantTell,
+                Public::No => {}
+            }
+        }
+
+        let theirs = match server {
+            Some(server) => self.incoming(server)?,
+            None => Files::new(),
+        };
+        let base = self.files_at(refs.get(BASE))?;
+        let here = self.here(&[&base, &theirs])?;
+        person.say(&here.left_out.concat())?;
+        let mut merged = self.merge(&base, &here.files, &theirs)?;
+        self.decide(person, yes, &mut merged)?;
+
+        let news = diff(&here.files, &merged.files);
+        if !news.is_empty() {
+            person.say(&format!(
+                "New from your other machines, which comes along:\n\n{news}\n{}",
+                lost(&merged.lost)
+            ))?;
+            let question = "It can hold commands that will run. Take it over?";
+            if yes == Yes::Ask && !person.ask(question)? {
+                return person.say("nothing was sent, and nothing was changed\n");
+            }
+        }
+        // An agent has to have the person run `one push` for that.
+        let shares_theme = yes == Yes::Ask && self.ask_for_theme(person, &mut merged.files)?;
+        let to_send = changed(&theirs, &merged.files);
+        if to_send.is_empty() {
+            return person.say(if news.is_empty() {
+                "nothing to send\n"
+            } else {
+                "nothing to send. To get what is new: one pull\n"
+            });
+        }
+        let keys: String = to_send
+            .iter()
+            .filter_map(|path| Some(find_keys(path, theirs.get(path), merged.files.get(path)?)))
+            .collect();
+        if !keys.is_empty() {
+            return Err(io::Error::other(format!(
+                "nothing was sent, as this has to stay on this machine:\n{keys}\
+                 Move it to a file that isn't part of your setup, such as ~/.zshrc"
+            )));
+        }
+        person.say(&format!(
+            "To send to all your machines:\n\n{}\n",
+            diff(&theirs, &merged.files)
+        ))?;
+        if public == Public::CantTell {
+            person.say("`one` can't find out if others can read the repo that this goes to.\n")?;
+        }
+        // All that can go wrong here should do so before it's sent.
+        let check = Change {
+            from: &here.files,
+            to: &merged.files,
+            keep: &merged.lost,
+            base: "",
+            back: None,
+        };
+        self.check(&check)?;
+        if !self.agrees(person, yes, "one push", "Send it?", server, &check)? {
+            return Ok(());
+        }
+        let parents: Vec<&str> = server.iter().map(|commit| commit.as_str()).collect();
+        let message = format!("Change {}", names(&to_send));
+        let sent = git.commit(&merged.files, &parents, &message)?;
+        git.push(&sent)?;
+        if shares_theme {
+            self.setup.set_own_theme(None)?;
+        }
+        let report = self.change(&Change {
+            base: &sent,
+            ..check
+        })?;
+        person.say(&format!("sent\n{report}"))
+    }
+
+    /// Undoes the last change on this machine: what wasn't sent yet, or else the last shared version.
+    pub fn back(&self, person: &mut dyn Person) -> io::Result<()> {
+        let _lock = self.start(person)?;
+        let git = self.git();
+        let refs = git.refs()?;
+        let Some(base) = refs.get(BASE) else {
+            return Err(io::Error::other(
+                "there is nothing to go back to: this machine has no shared setup yet",
+            ));
+        };
+        let now = refs.get(BACK).unwrap_or(base);
+        let was = git.files(now)?;
+        let here = self.here(&[&was, &git.files(base)?])?;
+        let mut keep = changed(&was, &here.files);
+        let undoes_unsent = !keep.is_empty();
+        let (goal, mut to) = if undoes_unsent {
+            (now.clone(), was)
+        } else {
+            let mut commit = now.clone();
+            loop {
+                let Some(before) = git.parents(&commit)?.into_iter().next() else {
+                    return person.say("this is the first version of your setup\n");
+                };
+                let files = git.files(&before)?;
+                if files != was {
+                    break (before, files);
+                }
+                commit = before;
+            }
+        };
+        self.accept(&to)?;
+        // `one add` changed nothing in these files, so undoing it doesn't either.
+        let mut added = self.added()?;
+        let mut only_added = Vec::new();
+        for path in added.iter().filter(|path| !to.contains_key(*path)) {
+            if let Some(file) = here.files.get(path) {
+                only_added.push((path.clone(), file.clone()));
+            }
+        }
+        to.extend(only_added.iter().cloned());
+
+        let undone = changed(&here.files, &to);
+        let gone: Vec<String> = undone
+            .iter()
+            .filter(|path| !to.contains_key(*path) && !in_folder(path))
+            .cloned()
+            .collect();
+        keep.retain(|path| undone.contains(path));
+        keep.extend(
+            gone.iter()
+                .filter(|path| !keep.contains(path))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+        let change = Change {
+            from: &here.files,
+            to: &to,
+            keep: &keep,
+            base,
+            back: (goal != *base).then_some(&goal),
+        };
+        self.check(&change)?;
+        if !gone.is_empty() {
+            let question = format!(
+                "This takes away {}, which wasn't in your setup before. A copy is kept. Go on?",
+                names(&gone)
+            );
+            if !person.ask(&question)? {
+                return person.say("nothing was changed\n");
+            }
+        }
+        let report = self.change(&change)?;
+        for (path, _) in &only_added {
+            added.remove(path);
+            person.say(&format!(
+                "~/{} stays, but isn't added any more\n",
+                visible(path)
+            ))?;
+        }
+        self.set_added(&added)?;
+        if !undone.is_empty() {
+            let what = if undoes_unsent {
+                "what wasn't sent yet"
+            } else {
+                "the last change"
+            };
+            person.say(&format!(
+                "undid {what}, on this machine only: {}\n",
+                names(&undone)
+            ))?;
+        }
+        person.say(&report)?;
+        if goal != *base {
+            person.say("To have it so on all machines: one push. To undo this: one pull\n")?;
+        }
+        Ok(())
+    }
+
+    fn git(&self) -> Git<'_> {
+        Git::new(&self.setup.repo)
+    }
+
+    fn has_repo(&self) -> io::Result<()> {
+        if self.setup.is_shared() {
+            return Ok(());
+        }
+        Err(io::Error::other(
+            "this machine doesn't sync yet, and nothing leaves it. First: one init",
+        ))
+    }
+
+    /// Before anything that changes something. Only one `one` at a time, until the lock is dropped.
+    fn start(&self, person: &mut dyn Person) -> io::Result<fs::File> {
+        self.has_repo()?;
+        self.system.private_folder(&self.setup.state)?;
+        let path = self.setup.state.join("lock");
+        let lock = fs::File::create(&path).map_err(|error| at(&path, error))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                return Err(io::Error::other(
+                    "another `one` is at work. Try again after it",
+                ));
+            }
+            Err(TryLockError::Error(error)) => return Err(at(&path, error)),
+        }
+        if let Some(unfinished) = self.git().refs()?.get(UNFINISHED) {
+            person.say("the last command was stopped halfway, so that is finished first\n")?;
+            chezmoi::check()?;
+            let mut report = Report::default();
+            self.finish(unfinished, &mut report)?;
+            person.say(&report.text)?;
+        }
+        Ok(lock)
+    }
+
+    fn nothing_there(&self, refs: &Refs, person: &mut dyn Person) -> io::Result<()> {
+        if refs.contains_key(BASE) {
+            return Err(io::Error::other(
+                "your setup is gone from the server. This machine still has it, and nothing was changed",
+            ));
+        }
+        person.say("nothing is shared yet. To send this machine's setup: one push\n")
+    }
+
+    fn files_at(&self, commit: Option<&String>) -> io::Result<Files> {
+        commit.map_or(Ok(Files::new()), |commit| self.git().files(commit))
+    }
+
+    /// The setup on the server, if it has nothing in it that `one` wouldn't put there.
+    fn incoming(&self, server: &str) -> io::Result<Files> {
+        let files = self.git().files(server)?;
+        self.accept(&files)?;
+        Ok(files)
+    }
+
+    fn accept(&self, files: &Files) -> io::Result<()> {
+        let mut seen: BTreeMap<String, &String> = BTreeMap::new();
+        for path in files.keys() {
+            let shown = visible(path);
+            if let Some(why) = self.not_shared(path) {
+                return Err(io::Error::other(format!(
+                    "the shared setup has ~/{shown}, which can't be shared: {why}.\nNothing was changed"
+                )));
+            }
+            // On a Mac, names that differ only in capitals are the same file.
+            if let Some(other) = seen.insert(path.to_lowercase(), path) {
+                return Err(io::Error::other(format!(
+                    "the setup has two files that are one on some machines: ~/{} and ~/{shown}.\n\
+                     Nothing was changed",
+                    visible(other)
+                )));
+            }
+        }
+        for path in seen.keys() {
+            let inside = path
+                .match_indices('/')
+                .find_map(|(end, _)| seen.get(&path[..end]));
+            if let Some(file) = inside {
+                return Err(io::Error::other(format!(
+                    "~/{} is a file on one machine and a folder on another. Nothing was changed",
+                    visible(file)
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Why this file can't be part of the setup, if so.
+    fn not_shared(&self, path: &str) -> Option<&'static str> {
+        let full = self.setup.home.join(path);
+        let themed = self.apps.iter().any(|app| app.file() == Some(&full));
+        forbidden(path).or(themed
+            .then_some("`one` writes the theme into it, and each machine may have one of its own"))
+    }
+
+    fn merge(&self, base: &Files, ours: &Files, theirs: &Files) -> io::Result<Merged> {
+        let folder = self.setup.state.join("merge");
+        self.system.private_folder(&folder)?;
+        let merged = merge(&self.git(), &folder, base, ours, theirs);
+        fs::remove_dir_all(&folder)?;
+        merged
+    }
+
+    /// Asks about files that one side deleted and the other changed.
+    fn decide(&self, person: &mut dyn Person, yes: Yes, merged: &mut Merged) -> io::Result<()> {
+        for unsure in std::mem::take(&mut merged.unsure) {
+            let path = &unsure.path;
+            let (deleted, changed) = if unsure.deleted_here {
+                ("here", "on another machine")
+            } else {
+                ("on another machine", "here")
+            };
+            let question = format!(
+                "~/{} was deleted {deleted}, and changed {changed}. Keep the changed one?",
+                visible(path)
+            );
+            if yes != Yes::Ask {
+                return Err(io::Error::other(format!(
+                    "only you can decide this, without --show or --yes: {question}"
+                )));
+            }
+            if !person.ask(&question)? {
+                merged.files.remove(path);
+                if !unsure.deleted_here {
+                    merged.lost.push(unsure.path);
+                }
+            }
+        }
+        self.accept(&merged.files)
+    }
+
+    /// Does the person say yes to what was just shown? The code is for all of it: the version on the
+    /// server, what this machine has and what it gets, which is also what is sent.
+    fn agrees(
+        &self,
+        person: &mut dyn Person,
+        yes: Yes,
+        command: &str,
+        question: &str,
+        server: Option<&String>,
+        change: &Change,
+    ) -> io::Result<bool> {
+        if yes == Yes::Ask {
+            let agreed = person.ask(question)?;
+            if !agreed {
+                person.say("nothing was sent, and nothing was changed\n")?;
+            }
+            return Ok(agreed);
+        }
+        let mut all = format!("{command}\n{}\n", server.map_or("", |id| id)).into_bytes();
+        for files in [change.from, change.to] {
+            all.extend(format!("{} files\n", files.len()).bytes());
+            for (path, file) in files {
+                let about = (path, file.private, file.executable, file.content.len());
+                all.extend(format!("{about:?}\n").bytes());
+                all.extend(&file.content);
+            }
+        }
+        let code = self.git().code(&all)?;
+        if yes == Yes::Code(&code) {
+            return Ok(true);
+        }
+        if yes == Yes::Show {
+            person.say(&format!(
+                "To say yes to exactly this: {command} --yes {code}\n"
+            ))?;
+            return Ok(false);
+        }
+        Err(io::Error::other(format!(
+            "this isn't what that code was for: something has changed since. Nothing was done.\n\
+             To see it again: {command} --show"
+        )))
+    }
+
+    /// If this machine has a theme of its own, should all have it?
+    fn ask_for_theme(&self, person: &mut dyn Person, files: &mut Files) -> io::Result<bool> {
+        let Some(own) = self.setup.own_theme()? else {
+            return Ok(false);
+        };
+        let shared = files
+            .get(THEME)
+            .map(|file| String::from_utf8_lossy(&file.content));
+        let shared = shared.and_then(|text| entries(&text).into_iter().next());
+        if shared.as_ref() == Some(&own) {
+            return Ok(false);
+        }
+        let question = format!(
+            "This machine has a theme of its own, {}. Make it the theme of all your machines?",
+            visible(&own)
+        );
+        if !person.ask(&question)? {
+            return Ok(false);
+        }
+        files.entry(THEME.to_string()).or_default().content = format!("{own}\n").into_bytes();
+        Ok(true)
+    }
+
+    /// The files of the setup as they are now. `known` are versions of it: all their files belong
+    /// to it, and those that aren't there were deleted.
+    fn here(&self, known: &[&Files]) -> io::Result<Here> {
+        let mut here = Here {
+            files: Files::new(),
+            left_out: Vec::new(),
+        };
+        let mut paths = self.added()?;
+        paths.extend(known.iter().flat_map(|files| files.keys().cloned()));
+        let folder = &self.setup.folder;
+        if folder.is_dir() {
+            self.look_in(folder, FOLDER, &mut paths, &mut here.left_out)?;
+        }
+        for path in paths {
+            let before = known.iter().find_map(|files| files.get(&path));
+            if let Some(file) = self.live(&path, before)? {
+                here.files.insert(path, file);
+            }
+        }
+        Ok(here)
+    }
+
+    /// Finds what is in the setup's own folder: a new file there needs no `one add`.
+    fn look_in(
+        &self,
+        folder: &Path,
+        path: &str,
+        paths: &mut BTreeSet<String>,
+        left_out: &mut Vec<String>,
+    ) -> io::Result<()> {
+        for entry in fs::read_dir(folder).map_err(|error| at(folder, error))? {
+            let entry = entry.map_err(|error| at(folder, error))?;
+            let name = entry.file_name();
+            let shown = visible(&name.to_string_lossy());
+            let mut leave_out = |why| left_out.push(format!("left out: ~/{path}{shown}: {why}\n"));
+            let Some(name) = name.to_str() else {
+                leave_out("its name isn't text");
+                continue;
+            };
+            // Hidden files, and copies that editors make.
+            if name.starts_with('.') || name.ends_with('~') {
+                continue;
+            }
+            let full = entry.path();
+            let kind = entry.file_type().map_err(|error| at(&full, error))?;
+            let path = format!("{path}{name}");
+            if paths.contains(&path) {
+                continue;
+            } else if let Some(why) = forbidden(&path) {
+                leave_out(why);
+            } else if kind.is_dir() {
+                self.look_in(&full, &format!("{path}/"), paths, left_out)?;
+            } else if !kind.is_file() {
+                leave_out("it's a link, or no plain file");
+            } else if entry.metadata().map_err(|error| at(&full, error))?.len() > MOST_BYTES {
+                leave_out("it's too large");
+            } else {
+                paths.insert(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// One file as it is now, if it's there. `known` is a version of it from the setup.
+    fn live(&self, path: &str, known: Option<&File>) -> io::Result<Option<File>> {
+        let full = self.setup.home.join(path);
+        let kind = match full.symlink_metadata() {
+            Ok(about) => about.file_type(),
+            Err(error)
+                if [ErrorKind::NotFound, ErrorKind::NotADirectory].contains(&error.kind()) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(at(&full, error)),
+        };
+        if !kind.is_file() {
+            return Err(io::Error::other(format!(
+                "~/{} is {}, so something else may look after it. `one` leaves it alone, and stops.\n\
+                 Put a plain file there, or move it away",
+                visible(path),
+                if kind.is_dir() {
+                    "a folder"
+                } else {
+                    "a link, or no plain file"
+                }
+            )));
+        }
+        let access = self
+            .system
+            .access(&full)
+            .map_err(|error| at(&full, error))?;
+        Ok(Some(File {
+            content: fs::read(&full).map_err(|error| at(&full, error))?,
+            private: access
+                .private
+                .unwrap_or(known.is_none_or(|file| file.private)),
+            executable: access.executable,
+        }))
+    }
+
+    /// Can this all be put in place? Asked before anything is changed.
+    fn check(&self, change: &Change) -> io::Result<()> {
+        let paths = changed(change.from, change.to);
+        if paths.is_empty() {
+            return Ok(());
+        }
+        for path in &paths {
+            self.check_place(path)?;
+        }
+        chezmoi::check()
+    }
+
+    /// Fails if the file is in a folder that is a link: then it's really somewhere else, where
+    /// something else may look after it.
+    fn check_place(&self, path: &str) -> io::Result<()> {
+        for (end, _) in path.match_indices('/') {
+            let folder = self.setup.home.join(&path[..end]);
+            let shown = visible(&path[..end]);
+            match folder.symlink_metadata() {
+                Ok(about) if about.is_dir() => {}
+                Ok(_) => {
+                    return Err(io::Error::other(format!(
+                        "~/{shown} is a link or a file, not a folder. `one` leaves it alone, and can't \
+                         put ~/{} there. Nothing was changed",
+                        visible(path)
+                    )));
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(at(&folder, error)),
+            }
+        }
+        // Fails if it's a link or a folder itself.
+        self.live(path, None).map(|_| ())
+    }
+
+    /// Does it, and says what the person has to know.
+    fn change(&self, change: &Change) -> io::Result<String> {
+        let mut report = Report::default();
+        if changed(change.from, change.to).is_empty() {
+            self.set_versions(change.base, change.back)?;
+            return Ok(String::new());
+        }
+        for path in change.keep {
+            self.keep(path, &mut report)?;
+        }
+        let git = self.git();
+        let from = git.commit(change.from, &[], "What this machine had")?;
+        let mut parents = vec![from.as_str(), change.base];
+        parents.extend(change.back);
+        let unfinished = git.commit(change.to, &parents, "What this machine gets")?;
+        git.set_refs(&[(UNFINISHED, Some(&unfinished))])?;
+        self.finish(&unfinished, &mut report)?;
+        Ok(report.text)
+    }
+
+    /// Puts the files in place, from the start or from wherever it was stopped.
+    fn finish(&self, unfinished: &str, report: &mut Report) -> io::Result<()> {
+        let git = self.git();
+        let parents = git.parents(unfinished)?;
+        let [had, base, back @ ..] = &parents[..] else {
+            return Err(io::Error::other("the setup's repo is broken: no parents"));
+        };
+        let (from, to) = (git.files(had)?, git.files(unfinished)?);
+        let paths = changed(&from, &to);
+        let mut put = Files::new();
+        for path in &paths {
+            let (before, after) = (from.get(path), to.get(path));
+            self.check_place(path)?;
+            let live = self.live(path, after)?;
+            if live.as_ref() == after {
+                continue;
+            }
+            // Changed since it was looked at: while the person was asked, or since it was stopped.
+            let is_new = |live: &File| {
+                [before, after]
+                    .iter()
+                    .flatten()
+                    .all(|file| file.content != live.content)
+            };
+            if live.as_ref().is_some_and(is_new) {
+                self.keep(path, report)?;
+            }
+            match after {
+                Some(file) => _ = put.insert(path.clone(), file.clone()),
+                None if live.is_some() => {
+                    let full = self.setup.home.join(path);
+                    fs::remove_file(&full).map_err(|error| at(&full, error))?;
+                }
+                None => {}
+            }
+        }
+        chezmoi::put(self.setup, self.system, &put)?;
+        for (path, file) in &put {
+            if self.live(path, Some(file))?.as_ref() != Some(file) {
+                return Err(io::Error::other(format!(
+                    "chezmoi didn't put ~/{} in place. To try again: one pull",
+                    visible(path)
+                )));
+            }
+        }
+        if paths.iter().any(|path| path == THEME) && to.contains_key(THEME) {
+            report.text += &self.take_theme()?;
+        }
+        self.set_versions(base, back.first().map(String::as_str))
+    }
+
+    /// The shared theme is another one now.
+    fn take_theme(&self) -> io::Result<String> {
+        if let Some(own) = self.setup.own_theme()? {
+            return Ok(format!(
+                "this machine keeps its own theme, {}. To have the shared one: one theme shared\n",
+                visible(&own)
+            ));
+        }
+        // The files are what matters: a theme can be switched again.
+        Ok(match switch(self.setup, self.system, self.apps, SHARED) {
+            Ok(switched) => format!("theme: {switched}"),
+            Err(error) => format!(
+                "the theme stays as it was: {}\n",
+                visible(&error.to_string())
+            ),
+        })
+    }
+
+    fn set_versions(&self, base: &str, back: Option<&str>) -> io::Result<()> {
+        let git = self.git();
+        let mut added = self.added()?;
+        let shared = git.files(base)?;
+        git.set_refs(&[(BASE, Some(base)), (BACK, back), (UNFINISHED, None)])?;
+        let before = added.len();
+        added.retain(|path| !shared.contains_key(path));
+        if added.len() == before {
+            return Ok(());
+        }
+        self.set_added(&added)
+    }
+
+    /// Copies a file to where nothing is ever deleted.
+    fn keep(&self, path: &str, report: &mut Report) -> io::Result<()> {
+        let from = self.setup.home.join(path);
+        if !from.exists() {
+            return Ok(());
+        }
+        let folder = match &report.kept {
+            Some(folder) => folder.clone(),
+            None => {
+                let all = self.setup.state.join("kept");
+                self.system.private_folder(&all)?;
+                let mut number = 1;
+                while all.join(number.to_string()).exists() {
+                    number += 1;
+                }
+                report.kept.insert(all.join(number.to_string())).clone()
+            }
+        };
+        let to = folder.join(path);
+        if to.exists() {
+            // Kept before it was put in place, and changed again since.
+            report.kept = None;
+            return self.keep(path, report);
+        }
+        fs::create_dir_all(to.parent().expect("it's in `folder`"))
+            .map_err(|error| at(&to, error))?;
+        fs::copy(&from, &to).map_err(|error| at(&to, error))?;
+        report.text += &format!(
+            "~/{} as it was here is kept: {}\n",
+            visible(path),
+            visible(&to.to_string_lossy())
+        );
+        Ok(())
+    }
+
+    fn added(&self) -> io::Result<BTreeSet<String>> {
+        let file = self.setup.state.join("added");
+        match fs::read_to_string(&file) {
+            Ok(text) => Ok(text.lines().map(String::from).collect()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(BTreeSet::new()),
+            Err(error) => Err(at(&file, error)),
+        }
+    }
+
+    fn set_added(&self, added: &BTreeSet<String>) -> io::Result<()> {
+        let file = self.setup.state.join("added");
+        let text: String = added.iter().map(|path| format!("{path}\n")).collect();
+        let new = self.setup.state.join("added.new");
+        fs::write(&new, text).map_err(|error| at(&new, error))?;
+        fs::rename(&new, &file).map_err(|error| at(&file, error))
+    }
+
+    /// Where a file is in the home folder.
+    fn path_in_home(&self, file: &Path) -> io::Result<String> {
+        let mut full = std::path::absolute(file)?;
+        if full.components().any(|part| part.as_os_str() == "..") {
+            let (folder, name) = (full.parent(), full.file_name());
+            let (Some(folder), Some(name)) = (folder, name) else {
+                return Err(io::Error::other(format!(
+                    "{} is not a file",
+                    file.display()
+                )));
+            };
+            full = folder
+                .canonicalize()
+                .map_err(|error| at(folder, error))?
+                .join(name);
+        }
+        let home = &self.setup.home;
+        let real_home = home.canonicalize().map_err(|error| at(home, error))?;
+        let path = full
+            .strip_prefix(home)
+            .or_else(|_| full.strip_prefix(&real_home));
+        let path = path.map_err(|_| {
+            io::Error::other(format!(
+                "{} can't be added: it isn't in your home folder, so not every machine has a place for it",
+                visible(&file.to_string_lossy())
+            ))
+        })?;
+        let path = path
+            .to_str()
+            .ok_or_else(|| io::Error::other("the name of that file isn't text"))?;
+        Ok(path.to_string())
+    }
+}
+
+/// For `one status`: the files that `one push` would send. In the setup's own folder without that.
+pub fn changed_here(setup: &Setup, system: &dyn System) -> io::Result<Vec<String>> {
+    let syncing = Syncing {
+        setup,
+        system,
+        apps: &[],
+    };
+    let refs = syncing.git().refs()?;
+    let base = syncing.files_at(refs.get(BASE))?;
+    let here = syncing.here(&[&base])?;
+    let mut paths = changed(&base, &here.files);
+    if refs.contains_key(UNFINISHED) {
+        // Some of it is from the other machines.
+        let gets = syncing.files_at(refs.get(UNFINISHED))?;
+        paths.retain(|path| here.files.get(path) != gets.get(path));
+    }
+    Ok(paths.iter().map(|path| short(path)).collect())
+}
+
+fn in_folder(path: &str) -> bool {
+    path.strip_prefix(FOLDER).is_some_and(|rest| {
+        !rest
+            .split('/')
+            .any(|part| part.starts_with('.') || part.ends_with('~'))
+    })
+}
+
+fn short(path: &str) -> String {
+    let path = visible(path);
+    match path.strip_prefix(FOLDER) {
+        Some(rest) => rest.to_string(),
+        None => format!("~/{path}"),
+    }
+}
+
+fn names(paths: &[String]) -> String {
+    let names: Vec<String> = paths.iter().map(|path| short(path)).collect();
+    names.join(", ")
+}
+
+fn lost(paths: &[String]) -> String {
+    if paths.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Changed here too, in the same place, so the shared version wins and a copy of yours is kept: {}\n\n",
+        names(paths)
+    )
+}
+
+/// The lines with a key in them, if they aren't on the server already. Never the key itself.
+fn find_keys(path: &str, before: Option<&File>, file: &File) -> String {
+    let old = before.map(|file| String::from_utf8_lossy(&file.content));
+    let old: BTreeSet<&str> = old.iter().flat_map(|text| text.lines()).collect();
+    String::from_utf8_lossy(&file.content)
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| !old.contains(line))
+        .filter_map(|(number, line)| Some((number + 1, keys::find(line)?)))
+        .map(|(number, what)| format!("  ~/{}, line {number}: {what}\n", visible(path)))
+        .collect()
+}
+
+fn at(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
