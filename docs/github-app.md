@@ -15,7 +15,7 @@ Tried on 2026-12-28 with a test app on a personal account.
 | Must the app be installed first? | Yes. Signed in but not installed: `403 Resource not accessible by integration` | tried |
 | Does the install page make you pick a repo? | Yes. It opens on "All repositories", and with "Only select repositories" it insists on at least one | tried |
 | Does an installed app get the repos it creates? | Yes | docs only |
-| Does sign-in need a server or client secret? | No, and neither does refreshing. A token lasts 8 hours, a refresh token 182 days | tried |
+| Does sign-in need a server or client secret? | No, and neither does refreshing. A token lasts 8 hours, a refresh token about six months | tried |
 
 Picking some other repo first would let the app create its own, but gives it a repo that it shouldn't have.
 
@@ -23,7 +23,7 @@ Picking some other repo first would let the app create its own, but gives it a r
 
 Not tried from start to end yet.
 
-The app needs one permission, "Contents", write ("Metadata", read, comes with it), and "Enable Device Flow". Without "Repository creation" it can't make repos at all.
+The app needs one permission, "Contents", write ("Metadata", read, comes with it), and "Enable Device Flow". Leave "Expire user authorization tokens" on, as only then is there a refresh token. Without "Repository creation" it can't make repos at all.
 
 What a person does, on the first machine:
 
@@ -35,8 +35,10 @@ That's about six clicks and one code. GitHub may also ask for the password. On a
 
 What `one` does:
 
-- **Checks the access**: `GET /user/installations`, then `GET /user/installations/<id>/repositories`. `repository_selection` must be `selected`, and the only repo `one-terminal-live`. If not, it stops and says how to fix it. This matters, because the page opens on "All repositories".
-- **Refreshes the token**: with the refresh token, which GitHub replaces each time. After about six months without use, the person does step 3 again.
+- **Checks the access**: `GET /user/installations`, then `GET /user/installations/<id>/repositories` for every install in that list, as the app may also be in an organization. Each `repository_selection` must be `selected`, and the only repo in all of them the person's own `one-terminal-live`. If not, it stops and says how to fix it. This matters, because the page opens on "All repositories".
+- **Refreshes the token**: with the refresh token, which GitHub replaces each time, so the six months start again. A machine that goes longer without a refresh needs step 3 again.
+
+Still to decide: where the tokens are kept, and how this fits with `one init` going through `gh`, as [decisions.md](decisions.md) has it.
 
 ## Sources
 
