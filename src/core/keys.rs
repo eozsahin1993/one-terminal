@@ -340,35 +340,41 @@ mod tests {
 
     #[test]
     fn finds_passwords_by_other_names_and_in_commands() {
+        // As above, put together here.
+        let put_in = |line: &str| {
+            let hex = "0a1b2c3d".repeat(4);
+            line.replace("LOGIN", &format!("me:{}", "hunter"))
+                .replace("HEX", &hex)
+        };
         for line in [
             "DB_PASS=hunter22222",
             "PASS=hunter22222",
             "export PASS='correcthorse'",
             "dbPass: hunter22222",
             "MYSQL_PWD=hunter22222",
-            "export OPENAI_KEY=0a1b2c3d4e5f60718293a4b5c6d7e8f9",
-            "vim.g.x_key = \"0a1b2c3d4e5f60718293a4b5c6d7e8f9\"",
-            "curl -u me:hunter https://example.com",
-            "alias x='curl -su \"me:hunter\" https://example.com'",
-            "x=$(curl --user=me:hunter https://example.com)",
-            "/usr/bin/curl -ume:hunter https://example.com",
-            "curl https://example.com --proxy-user 'me:hunter'",
+            "export OPENAI_KEY=HEX",
+            "vim.g.x_key = \"HEX\"",
+            "curl -u LOGIN https://example.com",
+            "alias x='curl -su \"LOGIN\" https://example.com'",
+            "x=$(curl --user=LOGIN https://example.com)",
+            "/usr/bin/curl -uLOGIN https://example.com",
+            "curl https://example.com --proxy-user 'LOGIN'",
             "sshpass -p hunter ssh x",
             "sshpass -phunter ssh x",
             "sshpass -p 'hunter' ssh x",
             "mysql -u me -phunter db",
         ] {
-            assert!(in_line(line).is_some(), "{line}");
+            assert!(in_line(&put_in(line)).is_some(), "{line}");
         }
         for line in [
             "bypass = something1",
             "PASS=$(op read op://x/y/z)",
             "MYSQL_PWD=\"$SECRET\"",
             "cd $PWD",
-            "OLDPWD=/Users/x/folder1",
+            "OLDPWD=/opt/x/folder1",
             "prefix_key = \"ctrl+b\"",
             "leader_key = \"<leader>something12345\"",
-            "signingkey = 0A1B2C3D4E5F6071",
+            "signingkey = HEX",
             "curl -u \"$NAME:$PASS\" https://example.com",
             "curl -u me https://example.com:8080",
             "docker run -u 1000:1000 x",
@@ -377,7 +383,7 @@ mod tests {
             "mysql -u me -p db",
             "mkdir -p some/folder",
         ] {
-            assert_eq!(in_line(line), None, "{line}");
+            assert_eq!(in_line(&put_in(line)), None, "{line}");
         }
     }
 

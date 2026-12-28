@@ -1726,11 +1726,13 @@ fn saved_while_chezmoi_runs() {
 fn keys_by_other_names_and_in_utf_16() {
     let machine = Machine::synced();
     let token = format!("ghp_{}", "a1B2c3D4".repeat(5));
+    // Put together here, so that no search for keys finds it in this repo.
+    let login = ["me", "hunter22222"].join(":");
     let little = format!("\u{feff}export X={token}\n");
     let utf_16: Vec<u8> = little.encode_utf16().flat_map(u16::to_le_bytes).collect();
     for content in [
         b"DB_PASS=hunter22222\n".to_vec(),
-        b"alias x='curl -u me:hunter22222 https://example.com'\n".to_vec(),
+        format!("alias x='curl -u {login} https://example.com'\n").into_bytes(),
         b"sshpass -p hunter22222 ssh x\n".to_vec(),
         utf_16,
     ] {
