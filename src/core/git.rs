@@ -97,6 +97,47 @@ impl<'a> Git<'a> {
         ))
     }
 
+    /// Takes away the lock files of a git that was killed: with them, no ref could be changed any
+    /// more. Only for whoever holds the lock of `one`: nobody else writes our own refs.
+    pub fn clear_stale_locks(&self) -> io::Result<()> {
+        // `one status` fetches without that lock, for `PATIENCE` at most.
+        let fetch = PATIENCE + Duration::from_secs(5);
+        // A git that we started may be about to end, though `one` was killed.
+        let ours = Duration::from_secs(1);
+        for (folder, age) in [
+            ("refs/one", ours),
+            ("refs/remotes/origin", fetch),
+            ("", fetch),
+        ] {
+            let Ok(entries) = fs::read_dir(self.repo.join(folder)) else {
+                continue;
+            };
+            for entry in entries {
+                let entry = entry?;
+                if entry.path().extension().is_none_or(|end| end != "lock") {
+                    continue;
+                }
+                let since = |file: &Path| {
+                    let made = file.metadata().and_then(|about| about.modified()).ok()?;
+                    Some(made.elapsed().unwrap_or(Duration::MAX))
+                };
+                let Some(old) = since(&entry.path()) else {
+                    continue;
+                };
+                if folder == "refs/one" && old < age {
+                    thread::sleep(age - old);
+                } else if old < age {
+                    continue;
+                }
+                match fs::remove_file(entry.path()) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Where every ref points to.
     pub fn refs(&self) -> io::Result<BTreeMap<String, String>> {
         let refs = self.output(&["for-each-ref", "--format=%(refname) %(objectname)"], b"")?;

@@ -212,6 +212,36 @@ fn is_for_secrets(path: &str) -> bool {
             .any(|end| name.ends_with(end))
 }
 
+/// A file's text, whatever it is written in. What is no text becomes `\\xff` and the like, and
+/// UTF-16 its letters: so nothing hides in it.
+pub fn readable(content: &[u8]) -> String {
+    let pairs = |to_unit: fn([u8; 2]) -> u16| {
+        let units = content[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| to_unit(*pair));
+        char::decode_utf16(units)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect::<String>()
+    };
+    if content.starts_with(&[0xff, 0xfe]) {
+        return pairs(u16::from_le_bytes);
+    }
+    if content.starts_with(&[0xfe, 0xff]) {
+        return pairs(u16::from_be_bytes);
+    }
+    let mut text = String::new();
+    for chunk in content.utf8_chunks() {
+        // UTF-16 without a mark: every other byte of plain letters is a 0.
+        text.extend(chunk.valid().chars().filter(|c| *c != '\0'));
+        for byte in chunk.invalid() {
+            text += &format!("\\x{byte:02x}");
+        }
+    }
+    text
+}
+
 /// Text from elsewhere, with nothing in it that could change or hide what the terminal shows.
 pub fn visible(text: &str) -> String {
     let mut shown = String::new();
@@ -322,6 +352,22 @@ mod tests {
         assert!(forbidden(".config/one/shell.zsh").is_none());
         assert!(forbidden(".config/git/config").is_none());
         assert!(forbidden(".ssh/config").is_none());
+    }
+
+    #[test]
+    fn reads_odd_texts() {
+        let little: Vec<u8> = "\u{feff}a\u{e9}\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let big: Vec<u8> = "\u{feff}a\u{e9}\n"
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        assert_eq!(readable(&little), "a\u{e9}\n");
+        assert_eq!(readable(&big), "a\u{e9}\n");
+        assert_eq!(readable(b"a\0b\0\n\0"), "ab\n");
+        assert_eq!(readable(b"caf\xe9\n"), "caf\\xe9\n");
     }
 
     #[test]

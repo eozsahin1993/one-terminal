@@ -8,6 +8,7 @@ mod git;
 mod json;
 mod keys;
 mod merge;
+mod place;
 mod setup;
 mod status;
 mod sync;

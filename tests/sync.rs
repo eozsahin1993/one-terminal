@@ -10,7 +10,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{Machine, ended, wait_for_question, write};
 
@@ -579,14 +579,18 @@ fn links_are_left_alone() {
     let (config, real) = (second.home(".config"), second.home("dotfiles"));
     fs::rename(&config, &real).unwrap();
     symlink(&real, &config).unwrap();
-    assert!(stopped(&second, &["pull"], "y\n").contains("~/.config is a link"));
+    assert!(typed(&second, &["pull"], "y\n").contains("left out: ~/.config: it's a link"));
     assert!(config.is_symlink());
+    assert_eq!(read(&second, TOOLS), "# my own\nbat # a better cat\n");
+    assert!(typed(&second, &["push"], "y\n").contains("nothing to send"));
     fs::remove_file(&config).unwrap();
     fs::rename(&real, &config).unwrap();
 
     fs::rename(second.home(TOOLS), second.home("mine")).unwrap();
     symlink(second.home("mine"), second.home(TOOLS)).unwrap();
-    assert!(stopped(&second, &["pull"], "y\n").contains("a link"));
+    assert!(
+        typed(&second, &["pull"], "y\n").contains("left out: ~/.config/one/tools: it's a link")
+    );
     assert!(second.home(TOOLS).is_symlink());
     assert_eq!(read(&second, "mine"), "# my own\nbat # a better cat\n");
 }
@@ -617,6 +621,46 @@ fn a_theme_of_its_own() {
 }
 
 /// An agent sends exactly what it showed the person, or nothing.
+/// The yes was for that server, and for what was known about who can read it there.
+#[test]
+fn a_yes_is_for_one_server() {
+    let closed = web("HTTP/1.0 401 No\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n");
+    let other = web("HTTP/1.0 401 No\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n");
+    let broken = web("HTTP/1.0 503 No\r\n\r\n");
+    let machine = Machine::synced();
+    write(&machine.home(TOOLS), "fd\n");
+    let goes_to = |address: &str| {
+        let set = ["remote", "set-url", "--push", "origin", address];
+        machine.git(&machine.setup.repo, &set);
+    };
+    let code = || {
+        let output = machine.one(&["push", "--show"]);
+        assert!(output.status.success(), "{output:?}");
+        let shown = String::from_utf8(output.stdout).unwrap();
+        shown.trim_end().rsplit(' ').next().unwrap().to_string()
+    };
+    goes_to(&closed);
+    let yes = code();
+    assert_eq!(code(), yes);
+    goes_to(&other);
+    assert_ne!(code(), yes, "another address");
+    let output = machine.one(&["push", "--yes", &yes]);
+    let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    assert!(
+        !output.status.success() && said.contains("--show"),
+        "{said}"
+    );
+
+    // The same address, which can't be checked any more.
+    let port = |address: &str| address.rsplit(':').next().unwrap().to_string();
+    let config = format!("url.http://127.0.0.1:{}.insteadOf", port(&broken));
+    let old = format!("http://me:secret@127.0.0.1:{}", port(&other));
+    goes_to(&other);
+    let yes = code();
+    machine.git(&machine.setup.repo, &["config", &config, &old]);
+    assert_ne!(code(), yes, "can't be checked");
+}
+
 #[test]
 fn a_yes_from_an_agent() {
     let machine = Machine::synced();
@@ -877,22 +921,30 @@ fn a_copy_is_always_told() {
     write(&first.home(TOOLS), "theirs\n");
     push(&first);
     write(&second.home(TOOLS), "mine\n");
-    around_chezmoi(&second, "exit 1", "");
+    // Something goes wrong after the first file.
+    let folder = second.home(".config/one/z");
+    write(&first.home(".config/one/z/new"), "x\n");
+    push(&first);
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
     let (shown, code) = second.typed(&["pull"], "y\n");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(
         code == 1 && shown.contains("as it was here is kept"),
         "{shown}"
     );
-    chezmoi_again(&second);
     typed(&second, &["pull"], "");
+    assert_eq!(read(&second, ".config/one/z/new"), "x\n");
 
+    // Killed after the files are there.
     write(&first.home(TOOLS), "theirs again\n");
+    write(&first.home(HERDR), "a = 1\n");
     push(&first);
     write(&second.home(TOOLS), "mine again\n");
-    around_chezmoi(&second, "", "kill -9 $PPID");
+    second.program("herdr", "[ \"$1\" = server ] && kill -9 $PPID; exit 0");
     let (shown, _) = second.typed(&["pull"], "y\n");
     assert!(!shown.contains("as it was here is kept"), "{shown}");
-    chezmoi_again(&second);
+    second.program("herdr", "exit 0");
     let shown = typed(&second, &["pull"], "");
     assert!(shown.contains("as it was here is kept"), "{shown}");
     assert!(has_kept(&second, TOOLS, "mine again\n"));
@@ -1530,5 +1582,166 @@ fn left_alone_is_remembered_by_a_mere_look() {
         assert!(typed(&second, &["push"], "").contains("nothing to send"));
         pull(&second);
         assert!(folder.join("init.lua").exists());
+    }
+}
+
+/// A git that was killed while it changed a ref leaves its lock file.
+#[test]
+fn lock_files_that_a_killed_git_left() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "new\n");
+    push(&first);
+    let old = SystemTime::now() - Duration::from_secs(60);
+    for command in ["pull", "push", "back", "add"] {
+        write(&second.home(SHELL), &format!("{command}\n"));
+        for lock in [
+            "refs/one/back.lock",
+            "refs/one/sending.lock",
+            "refs/one/unfinished.lock",
+            "refs/one/base.lock",
+            "refs/remotes/origin/main.lock",
+            "packed-refs.lock",
+        ] {
+            let lock = second.setup.repo.join(lock);
+            write(&lock, "");
+            // Ours are waited for, however new they are.
+            if !lock.ends_with("back.lock") {
+                fs::File::open(&lock).unwrap().set_modified(old).unwrap();
+            }
+        }
+        if command == "add" {
+            write(&second.home("extra"), "x\n");
+            typed(
+                &second,
+                &["add", second.home("extra").to_str().unwrap()],
+                "y\n",
+            );
+        } else {
+            typed(&second, &[command], "y\n");
+        }
+    }
+}
+
+/// A folder of the setup that became a link: nothing in it is sent, or taken for deleted.
+#[test]
+fn a_folder_in_neovims_that_became_a_link() {
+    let Some((first, second)) = two() else { return };
+    let lua = |machine: &Machine, file: &str| machine.home(&format!(".config/nvim/lua/{file}"));
+    write(&second.home(".config/nvim/init.lua"), "x\n");
+    write(&lua(&second, "a.lua"), "a\n");
+    write(&lua(&second, "b.lua"), "b\n");
+    push(&second);
+    pull(&first);
+    fs::rename(second.home(".config/nvim/lua"), second.home("old")).unwrap();
+    write(&second.home("dots/a.lua"), "of another tool\n");
+    write(&second.home("dots/new.lua"), "new\n");
+    symlink(second.home("dots"), second.home(".config/nvim/lua")).unwrap();
+    let shown = typed(&second, &["push"], "y\n");
+    assert!(
+        shown.contains("left out: ~/.config/nvim/lua: it's a link"),
+        "{shown}"
+    );
+    assert!(shown.contains("nothing to send"), "{shown}");
+    assert!(!shown.contains(".lua"), "{shown}");
+
+    // The rest still goes both ways.
+    write(&second.home(".config/nvim/init.lua"), "y\n");
+    push(&second);
+    write(&lua(&first, "c.lua"), "c\n");
+    pull(&first);
+    assert_eq!(fs::read_to_string(lua(&first, "a.lua")).unwrap(), "a\n");
+    assert_eq!(fs::read_to_string(lua(&first, "b.lua")).unwrap(), "b\n");
+    push(&first);
+    pull(&second);
+    assert!(!second.home("dots/c.lua").exists());
+    assert_eq!(read(&second, "dots/a.lua"), "of another tool\n");
+}
+
+/// One file that is something else now doesn't stop the others.
+#[test]
+fn one_part_that_is_something_else() {
+    let init = ".config/nvim/init.lua";
+    let extra = ".config/one/extra";
+    let Some((first, second)) = two() else { return };
+    write(&first.home(init), "x\n");
+    write(&first.home(extra), "x\n");
+    push(&first);
+    pull(&second);
+    fs::rename(second.home(init), second.home("mine.lua")).unwrap();
+    symlink(second.home("mine.lua"), second.home(init)).unwrap();
+    fs::remove_file(second.home(extra)).unwrap();
+    write(&second.home(".config/one/extra/in-it"), "mine\n");
+    write(&second.home(TOOLS), "fd\n");
+
+    let status = second.status();
+    assert!(
+        status.contains("tools") && !status.contains("init.lua"),
+        "{status}"
+    );
+    let shown = push(&second);
+    assert!(
+        shown.contains("left out: ~/.config/nvim/init.lua: it's a link"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("extra: it's a file in your setup, and a folder here"),
+        "{shown}"
+    );
+    write(&first.home(init), "newer\n");
+    write(&first.home(SHELL), "y\n");
+    pull(&first);
+    assert!(first.home(extra).is_file());
+    assert_eq!(read(&first, TOOLS), "fd\n");
+    push(&first);
+    pull(&second);
+    assert_eq!(read(&second, SHELL), "y\n");
+    assert_eq!(read(&second, "mine.lua"), "x\n");
+    assert_eq!(read(&second, ".config/one/extra/in-it"), "mine\n");
+}
+
+/// The person saves a file in the middle of it all.
+#[test]
+fn saved_while_chezmoi_runs() {
+    for later in [false, true] {
+        let Some((first, second)) = two() else { return };
+        write(&first.home(TOOLS), "theirs\n");
+        push(&first);
+        let save = format!("echo late > '{}'", second.home(TOOLS).display());
+        let (before, after) = if later {
+            ("", save.as_str())
+        } else {
+            (save.as_str(), "")
+        };
+        around_chezmoi(&second, before, after);
+        let shown = pull(&second);
+        assert!(shown.contains("as it was here is kept"), "{shown}");
+        assert_eq!(read(&second, TOOLS), "theirs\n");
+        assert!(has_kept(&second, TOOLS, "late\n"));
+        let names = fs::read_dir(&second.setup.folder).unwrap();
+        assert_eq!(names.count(), 2, "nothing is left beside them");
+    }
+}
+
+#[test]
+fn keys_by_other_names_and_in_utf_16() {
+    let machine = Machine::synced();
+    let token = format!("ghp_{}", "a1B2c3D4".repeat(5));
+    let little = format!("\u{feff}export X={token}\n");
+    let utf_16: Vec<u8> = little.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for content in [
+        b"DB_PASS=hunter22222\n".to_vec(),
+        b"alias x='curl -u me:hunter22222 https://example.com'\n".to_vec(),
+        b"sshpass -p hunter22222 ssh x\n".to_vec(),
+        utf_16,
+    ] {
+        fs::write(machine.home(SHELL), content).unwrap();
+        let output = machine.one(&["push", "--show"]);
+        let shown = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(shown.contains("has to stay on this machine"), "{shown}");
+        assert!(
+            !shown.contains("hunter22222") && !shown.contains(&token),
+            "{shown}"
+        );
+        assert!(!shown.contains("--yes"), "{shown}");
     }
 }

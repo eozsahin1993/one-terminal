@@ -1,6 +1,6 @@
 # What's decided
 
-From the user, 2026-12-28. What is marked as a proposal or under Open isn't confirmed yet.
+From the user, 2026-12-28. What is marked as a proposal or under Open isn't confirmed yet. **Decided by the coordinator** marks what the user hasn't said themselves.
 
 ## The idea
 
@@ -42,8 +42,10 @@ Some people won't want to give their settings away at all, or to let a tool into
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
   | `~/.zshrc`, and what is made for secrets | never: see below |
 
-- If something else looks after one of them, a link to a dotfiles folder or a git repo of its own, `one` leaves it alone on that machine, and says so: nothing of it is sent, written or taken for deleted. Once it's a plain folder or file, the next `one pull` brings it in.
-- If a second machine has a version of its own, the first `one pull` puts the shared one there, keeps a copy of the other, and says where.
+- **Decided by the coordinator:** if something else looks after one of them, or after a part of it, `one` leaves that part alone on that machine, and says so: nothing of it is sent, written or taken for deleted, and the rest syncs as always. That is a link, a git repo of its own, or a folder in the place of a file. Once it's a plain folder or file, the next `one pull` brings it in.
+- **Decided by the coordinator:** if a second machine has a version of its own, the first `one pull` puts the shared one there, keeps a copy of the other, and says where.
+- **Decided by the coordinator:** a new file over 5 MB isn't sent. `one` says so.
+- A file that is saved while `one` replaces it: `one` moves the old one aside and looks at it then, so that a copy is kept, and never overwrites one that appeared meanwhile. One gap stays, and can't be closed: a program that has the old file open, and goes on writing into it after `one` looked. Editors don't do that, they write the whole file at once.
 - `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
 - What looks like a key and isn't one: the person can say so, in a terminal only, for exactly that text. `one` remembers a code of it, not the text, and never shows the line. An agent is told to ask the person.
 - In `~/.zshrc`, `one` changes only a section of its own. `one init` will write it:
