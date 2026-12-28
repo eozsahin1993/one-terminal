@@ -11,7 +11,6 @@ use one_terminal::core::Setup;
 /// The tools that come with `one`, as Homebrew has them.
 const HOMEBREW: &[&str] = &[
     "opt/git",
-    "opt/gh",
     "opt/herdr",
     "opt/starship",
     "opt/eza",

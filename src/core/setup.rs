@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 /// The tools that come with `one`, by their plain names. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
     "git",
-    "gh",
     "herdr",
     "starship",
     "eza",

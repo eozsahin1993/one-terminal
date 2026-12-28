@@ -35,7 +35,6 @@ fn status_on_a_pretend_system() {
     let system = Pretend {
         installed: vec![
             "pretend-git",
-            "pretend-gh",
             "pretend-herdr",
             "pretend-starship",
             "pretend-eza",
