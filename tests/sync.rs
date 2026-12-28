@@ -1747,3 +1747,109 @@ fn keys_by_other_names_and_in_utf_16() {
         assert!(!shown.contains("--yes"), "{shown}");
     }
 }
+
+#[test]
+fn killed_while_herdrs_config_was_moved_aside() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(HERDR), "shared = 1\n");
+    push(&first);
+    pull(&second);
+    typed(&second, &["theme", "gruvbox"], "");
+    let theme = read(&second, HERDR).replace("shared = 1", "");
+    write(&first.home(HERDR), "shared = 2\n");
+    push(&first);
+    around_chezmoi(&second, "kill -9 $PPID; exit 1", "");
+    second.typed(&["pull"], "y\n");
+    chezmoi_again(&second);
+    let aside = second.home(".config/herdr/.config.toml.one-was");
+    fs::rename(second.home(HERDR), &aside).unwrap();
+    pull(&second);
+    assert_eq!(read(&second, HERDR).replace("shared = 2", ""), theme);
+    assert!(theme.contains("[theme]") && !aside.exists());
+}
+
+/// It was left alone when the question came, so the answer didn't bring it in.
+#[test]
+fn a_link_that_goes_while_it_asks() {
+    let init = ".config/nvim/init.lua";
+    let Some((first, second)) = two() else { return };
+    write(&first.home(init), "one\n");
+    push(&first);
+    pull(&second);
+    fs::rename(second.home(".config/nvim"), second.home("dots")).unwrap();
+    symlink(second.home("dots"), second.home(".config/nvim")).unwrap();
+    write(&first.home(init), "two\n");
+    write(&first.home(TOOLS), "fd\n");
+    push(&first);
+    let mut one = second.in_terminal(&["pull"]);
+    assert!(wait_for_question(&mut one, &mut Vec::new()));
+    fs::remove_file(second.home(".config/nvim")).unwrap();
+    fs::rename(second.home("dots"), second.home(".config/nvim")).unwrap();
+    one.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
+    assert_eq!(ended(one).1, 0);
+    assert!(typed(&second, &["push"], "y\n").contains("nothing to send"));
+    pull(&second);
+    assert_eq!(read(&second, init), "two\n");
+}
+
+/// The setup has a folder where it had a file, and the other way round.
+#[test]
+fn a_file_and_a_folder_change_places() {
+    let (file, inside) = (".config/one/fns", ".config/one/fns/a/b");
+    for (to_folder, changed_here) in [(true, false), (true, true), (false, false), (false, true)] {
+        let Some((first, second)) = two() else { return };
+        let (old, new) = if to_folder {
+            (file, inside)
+        } else {
+            (inside, file)
+        };
+        write(&first.home(old), "old\n");
+        push(&first);
+        pull(&second);
+        if to_folder {
+            fs::remove_file(first.home(file)).unwrap();
+        } else {
+            fs::remove_dir_all(first.home(file)).unwrap();
+        }
+        push(&first);
+        write(&first.home(new), "new\n");
+        push(&first);
+        if changed_here {
+            write(&second.home(old), "mine\n");
+        }
+        // Stopped once before anything is in place.
+        around_chezmoi(&second, "kill -9 $PPID; exit 1", "");
+        second.typed(&["pull"], "y\ny\n");
+        chezmoi_again(&second);
+        second.typed(&["pull"], "y\ny\n");
+        assert_eq!(read(&second, new), "new\n");
+        assert_eq!(has_kept(&second, old, "mine\n"), changed_here);
+        assert!(typed(&second, &["push"], "").contains("nothing to send"));
+        if !changed_here {
+            // Back to before it, and to before that.
+            typed(&second, &["back"], "y\n");
+            typed(&second, &["back"], "y\n");
+            assert_eq!(read(&second, old), "old\n");
+            pull(&second);
+            assert_eq!(read(&second, new), "new\n");
+        }
+    }
+}
+
+#[test]
+fn a_folder_with_more_in_it_stays() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(".config/one/fns/a"), "a\n");
+    push(&first);
+    pull(&second);
+    write(&second.home(".config/one/fns/.hidden"), "mine\n");
+    fs::remove_dir_all(first.home(".config/one/fns")).unwrap();
+    push(&first);
+    write(&first.home(".config/one/fns"), "x\n");
+    push(&first);
+    assert!(pull(&second).contains("move the folder away"));
+    assert_eq!(read(&second, ".config/one/fns/.hidden"), "mine\n");
+    fs::rename(second.home(".config/one/fns"), second.home("fns")).unwrap();
+    pull(&second);
+    assert_eq!(read(&second, ".config/one/fns"), "x\n");
+}

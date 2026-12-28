@@ -61,10 +61,24 @@ pub fn take_away(place: &Path, taken: &mut Taken) -> io::Result<()> {
     remove(&was)
 }
 
+/// Takes away a folder with only empty folders in it. Fails if there is a file in it.
+pub fn remove_empty(folder: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            remove_empty(&entry.path())?;
+        }
+    }
+    fs::remove_dir(folder)
+}
+
 /// Tidies up after one that was stopped in between.
 pub fn recover(place: &Path, taken: &mut Taken) -> io::Result<()> {
-    remove(&beside(place, "new"))?;
     let was = beside(place, "was");
+    if place.parent().is_none_or(|folder| !folder.is_dir()) {
+        return Ok(());
+    }
+    remove(&beside(place, "new"))?;
     if was.symlink_metadata().is_err() {
         return Ok(());
     }
