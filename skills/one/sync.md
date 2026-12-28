@@ -4,7 +4,7 @@ The files stay where they are in the home folder. `one push` sends what changed 
 
 ## Add a file
 
-1. Don't add a file that is made for secrets, such as `~/.netrc`, `~/.env` or anything in `~/.ssh`. Nor `~/.zshrc`: `one add` refuses it, as each machine keeps its own: what all machines should have from it goes into `~/.config/one/shell.zsh`. Offer to move that, but no key.
+1. Don't add a file that is made for secrets, such as `~/.netrc`, `~/.env` or anything in `~/.ssh`. Nor `~/.zshrc`, which it refuses: each machine keeps its own: what all machines should have from it goes into `~/.config/one/shell.zsh`. Offer to move that, but no key.
 2. Run `one add <file>`. It looks for keys itself: don't search or print the file to do that. If it stops at one, tell the person the line's number and what it says, and see "Keys and passwords" in [settings.md](settings.md). The person moves the key, not you. Don't work around it.
 3. Run `one diff`, and show the result. It isn't sent yet.
 

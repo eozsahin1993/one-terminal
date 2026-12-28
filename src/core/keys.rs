@@ -1,6 +1,10 @@
 //! Finds keys, tokens and passwords, so that they stay on this machine.
 //! It knows the usual forms. What looks like any other text it can't find.
 
+use std::collections::BTreeMap;
+
+const PRIVATE_KEY: &str = "a private key";
+
 /// How the keys of well-known services start, and how long the rest is at least.
 const STARTS: &[(&str, usize, &str)] = &[
     ("ghp_", 30, "a GitHub token"),
@@ -52,14 +56,27 @@ const NAMES: &[&str] = &[
     "auth",
 ];
 
-/// What a line holds that must stay here, in words, if anything.
-pub fn find(line: &str) -> Option<&'static str> {
-    if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
-        return Some("a private key");
+/// The lines that must stay here, by their number from 0, and what they hold in words.
+pub fn find(text: &str) -> BTreeMap<usize, &'static str> {
+    let mut found = BTreeMap::new();
+    let mut in_key = false;
+    for (number, line) in text.lines().enumerate() {
+        // All of it, down to its last line, and not only the one that says what it is.
+        in_key |= begins_key(line);
+        if let Some(what) = in_key.then_some(PRIVATE_KEY).or_else(|| in_line(line)) {
+            found.insert(number, what);
+        }
+        in_key &= !line.contains("-----END");
     }
-    if line.contains("PuTTY-User-Key-File") {
-        return Some("a private key");
-    }
+    found
+}
+
+fn begins_key(line: &str) -> bool {
+    line.contains("-----BEGIN") && line.contains("PRIVATE KEY")
+        || line.contains("PuTTY-User-Key-File")
+}
+
+fn in_line(line: &str) -> Option<&'static str> {
     let is_key = |c: char| c.is_ascii_alphanumeric() || "_-.".contains(c);
     for word in line.split(|c| !is_key(c)) {
         for (start, length, what) in STARTS {
@@ -144,12 +161,41 @@ fn value(text: &str) -> &str {
 }
 
 /// Is it the secret itself, and not where to find it: a variable, a command or a file?
+/// In doubt it is: a password may have any sign in it.
 fn is_literal(value: &str) -> bool {
-    !value.is_empty()
-        && !value.contains(['$', '`', '(', '{', '<', '*'])
-        && !["/", "~", "./", "op://"]
-            .iter()
-            .any(|start| value.starts_with(start))
+    const ELSEWHERE: &[&str] = &["$", "`", "<", "{", "~/", "./", "../", "op://"];
+    const FOLDERS: &[&str] = &[
+        "Applications",
+        "Library",
+        "Users",
+        "Volumes",
+        "bin",
+        "dev",
+        "etc",
+        "home",
+        "nix",
+        "opt",
+        "private",
+        "root",
+        "run",
+        "sbin",
+        "srv",
+        "tmp",
+        "usr",
+        "var",
+    ];
+    let is_file = value
+        .strip_prefix('/')
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(folder, _)| FOLDERS.contains(&folder));
+    let is_call = value.contains('(') && value.ends_with(['(', ')']);
+    let is_filler = value.chars().all(|c| value.starts_with(c));
+    !(is_file
+        || is_call
+        || is_filler
+        || value.contains("$(")
+        || value.contains("${")
+        || ELSEWHERE.iter().any(|start| value.starts_with(start)))
 }
 
 #[cfg(test)]
@@ -176,10 +222,22 @@ mod tests {
             "url = https://me:hunter2222@example.com/x".to_string(),
             "machine example.com login me password hunter2222".to_string(),
             "password = correcthorse".to_string(),
+            "export DB_PASSWORD='ab*cd$12(34'".to_string(),
+            made_up("aws_secret_access_key = /"),
             "alias x='curl -H \"X-Token: abcd1234efgh\"'".to_string(),
         ] {
-            assert!(find(&line).is_some(), "{line}");
+            assert!(in_line(&line).is_some() || begins_key(&line), "{line}");
         }
+    }
+
+    #[test]
+    fn finds_all_of_a_private_key() {
+        let key = format!(
+            "a\n-----BEGIN {0}-----\nbbb\n-----END {0}-----\nc\n",
+            "PRIVATE KEY"
+        );
+        let lines: Vec<usize> = find(&key).into_keys().collect();
+        assert_eq!(lines, [1, 2, 3]);
     }
 
     #[test]
@@ -198,10 +256,12 @@ mod tests {
             "# the password is in the keychain",
             "signingkey = ssh-ed25519",
             "token = \"\"",
+            "password = get_password()",
+            "password: ********",
             "color = \"#1a1b26\"",
             "über password: é",
         ] {
-            assert_eq!(find(line), None, "{line}");
+            assert_eq!(in_line(line), None, "{line}");
         }
     }
 }

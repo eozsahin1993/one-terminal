@@ -262,3 +262,17 @@ fn json_says_when_it_cant_compare() {
     let end = "\"version\":\"gone-from-server\",\"to_get\":null,\"to_send\":null}\n";
     assert!(status.ends_with(end), "{status}");
 }
+
+#[test]
+fn a_server_that_went_back() {
+    let machine = Machine::synced();
+    write(&machine.other("new"), "x\n");
+    machine.send_from_other();
+    machine.git(&machine.setup.repo, &["fetch", "-q"]);
+    let base = ["update-ref", "refs/one/base", "refs/remotes/origin/main"];
+    machine.git(&machine.setup.repo, &base);
+    write(&machine.setup.folder.join("new"), "x\n");
+    let back = ["update-ref", "refs/heads/main", "refs/heads/main~1"];
+    machine.git(&machine.server(), &back);
+    assert!(machine.status().ends_with("version  1 to get: one pull\n"));
+}

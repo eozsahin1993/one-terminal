@@ -184,12 +184,10 @@ impl Syncing<'_> {
                 lost(&merged.lost)
             ))?;
         }
-        // A theme only has colors.
-        let asks = !news.is_empty() && news != [THEME];
+        // A theme only has colors. An agent asks for that too.
+        let asks = !news.is_empty() && (news != [THEME] || yes != Yes::Ask);
         let question = "It can hold commands that will run. Take it over?";
-        if (asks || yes != Yes::Ask)
-            && !self.agrees(person, yes, "one pull", question, Some(server), &change)?
-        {
+        if asks && !self.agrees(person, yes, "one pull", question, Some(server), &change)? {
             return Ok(());
         }
         let report = self.change(&change)?;
@@ -1009,12 +1007,12 @@ fn lost(paths: &[String]) -> String {
 fn find_keys(path: &str, before: Option<&File>, file: &File) -> String {
     let old = before.map(|file| String::from_utf8_lossy(&file.content));
     let old: BTreeSet<&str> = old.iter().flat_map(|text| text.lines()).collect();
-    String::from_utf8_lossy(&file.content)
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| !old.contains(line))
-        .filter_map(|(number, line)| Some((number + 1, keys::find(line)?)))
-        .map(|(number, what)| format!("  ~/{}, line {number}: {what}\n", visible(path)))
+    let text = String::from_utf8_lossy(&file.content);
+    let lines: Vec<&str> = text.lines().collect();
+    keys::find(&text)
+        .into_iter()
+        .filter(|(number, _)| !old.contains(lines[*number]))
+        .map(|(number, what)| format!("  ~/{}, line {}: {what}\n", visible(path), number + 1))
         .collect()
 }
 

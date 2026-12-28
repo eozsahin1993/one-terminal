@@ -498,6 +498,25 @@ fn a_key_stays_here() {
 }
 
 #[test]
+fn a_private_key_is_never_shown() {
+    let machine = Machine::synced();
+    let kind = "PRIVATE KEY";
+    let key = format!("-----BEGIN {kind}-----\nbm90IGEga2V5\n-----END {kind}-----\n");
+    write(&machine.home(SHELL), &key);
+    assert!(!typed(&machine, &["diff"], "").contains("bm90"));
+    // A server that brings another file for the same place, to have the old one shown.
+    write(&machine.home(".ssh/id_x"), &key);
+    write(&machine.path("other/dot_ssh/id_x"), "x\n");
+    machine.send_from_other();
+    fs::remove_file(machine.home(SHELL)).unwrap();
+    machine.program("chezmoi", "echo 'chezmoi version v2.75.0'");
+    let output = machine.one(&["pull", "--show"]);
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(shown.contains("a private key, not shown"), "{shown}");
+    assert!(!shown.contains("bm90"), "{shown}");
+}
+
+#[test]
 fn a_chezmoi_that_is_missing_or_too_old() {
     let first = Machine::synced();
     let second = first.next();
@@ -638,7 +657,6 @@ fn a_yes_from_an_agent() {
     write(&machine.home(SHELL), "x\n");
     assert_eq!(run(&["push", "--yes", &code]).1, 1);
     fs::remove_file(machine.home(SHELL)).unwrap();
-    assert_eq!(run(&["pull", "--yes", &code]).1, 1);
     assert_eq!(run(&["push", "--yes", ""]).1, 1);
     assert_eq!(sent(), 1);
     assert_eq!(run(&["push", "--yes", &code]).1, 0);
@@ -653,7 +671,12 @@ fn a_yes_from_an_agent() {
     if machine.use_chezmoi() {
         let (shown, _) = run(&["pull", "--show"]);
         assert!(shown.contains("+ x") && !machine.home(".config/one/new").exists());
+        assert_eq!(run(&["pull", "--yes", &code]).1, 1, "a code for one push");
         assert_eq!(run(&["pull", "--yes", &code_in(&shown)]).1, 0);
+        assert_eq!(
+            run(&["pull", "--show"]).0.lines().next(),
+            Some("up to date")
+        );
         assert_eq!(read(&machine, ".config/one/new"), "x\n");
         assert_eq!(read(&machine, TOOLS), "jq\n");
     }

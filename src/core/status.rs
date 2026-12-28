@@ -58,8 +58,10 @@ fn sync(setup: &Setup, system: &dyn System) -> io::Result<Sync> {
     let fetched = git.fetch_for_status(system)?;
     let refs = git.refs()?;
     let version = match (refs.get(BASE), refs.get(SERVER)) {
+        (base, Some(server)) if base == Some(server) => Version::Compared { to_get: 0 },
         (base, Some(server)) => Version::Compared {
-            to_get: git.count(base.map(String::as_str), server)?,
+            // At least one: the server may have gone back to an older commit.
+            to_get: git.count(base.map(String::as_str), server)?.max(1),
         },
         (None, None) => Version::NeverSent,
         (Some(_), None) => Version::Gone,

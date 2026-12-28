@@ -1,6 +1,6 @@
 //! What differs between two versions of a setup, in words and lines for the person to read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::files::{File, Files, visible};
 use super::keys;
@@ -66,12 +66,21 @@ fn one_file(path: &str, from: Option<&File>, to: Option<&File>) -> String {
     };
     match (text(&before.content), text(&after.content)) {
         (Some(before), Some(after)) => {
+            let secret: BTreeMap<&str, &str> = [before, after]
+                .iter()
+                .flat_map(|text| {
+                    let lines: Vec<&str> = text.lines().collect();
+                    keys::find(text)
+                        .into_iter()
+                        .map(move |(number, what)| (lines[number], what))
+                })
+                .collect();
             let lines = lines(before, after);
             if lines.is_empty() {
                 shown += "  only the end of its last line differs\n";
             }
             for (sign, line) in lines {
-                shown += &match keys::find(line) {
+                shown += &match secret.get(line.trim_end_matches('\r')) {
                     Some(what) => format!("  {sign} ({what}, not shown)\n"),
                     None => format!("  {sign} {}\n", visible(line)),
                 };

@@ -18,6 +18,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// The setup on the server, as of the last fetch.
 pub const SERVER: &str = "refs/remotes/origin/main";
 
+/// Servers that have the same repos over ssh and over HTTPS.
+const SAME_OVER_HTTPS: &[&str] = &["github.com", "gitlab.com", "bitbucket.org", "codeberg.org"];
+
 pub struct Git<'a> {
     repo: &'a Path,
 }
@@ -260,8 +263,9 @@ impl<'a> Git<'a> {
 
     /// Asks the server for the repo as a stranger would: without any login.
     pub fn is_public(&self, address: &str, system: &dyn System) -> io::Result<Public> {
-        let address = match stranger(address, host_of_ssh) {
-            Stranger::Address(address) => address,
+        let (address, is_sure) = match stranger(address, host_of_ssh) {
+            Stranger::Address(address) => (address, true),
+            Stranger::Guess(address) => (address, false),
             Stranger::Always => return Ok(Public::Yes),
             Stranger::Never => return Ok(Public::No),
             Stranger::CantTell => return Ok(Public::CantTell),
@@ -281,8 +285,8 @@ impl<'a> Git<'a> {
             .env_remove("GIT_DIR");
         Ok(match without_asking(&mut ask, system)? {
             Fetched::Yes => Public::Yes,
-            Fetched::WantsLogin | Fetched::NotFound => Public::No,
-            Fetched::NotReached => Public::CantTell,
+            Fetched::WantsLogin | Fetched::NotFound if is_sure => Public::No,
+            _ => Public::CantTell,
         })
     }
 
@@ -351,6 +355,8 @@ fn without_asking(command: &mut Command, system: &dyn System) -> io::Result<Fetc
 #[derive(Debug, PartialEq)]
 enum Stranger {
     Address(String),
+    /// The server is known by ssh alone. What answers there over HTTPS may be something else.
+    Guess(String),
     /// Whoever reaches this server can read all of it.
     Always,
     /// A folder on this machine.
@@ -392,7 +398,12 @@ fn stranger(address: &str, host_of_ssh: impl Fn(&str) -> Option<String>) -> Stra
                 .iter()
                 .find_map(|start| host.strip_prefix(start))
                 .unwrap_or(&host);
-            Stranger::Address(format!("https://{host}/{path}"))
+            let address = format!("https://{host}/{path}");
+            if SAME_OVER_HTTPS.contains(&host) {
+                Stranger::Address(address)
+            } else {
+                Stranger::Guess(address)
+            }
         }
         None => Stranger::CantTell,
     }
@@ -475,6 +486,8 @@ mod tests {
                 "{address}"
             );
         }
+        let guess = Stranger::Guess("https://example.com/srv/x".into());
+        assert_eq!(stranger("me@example.com:/srv/x", host), guess);
         assert_eq!(stranger("git://example.com/x", host), Stranger::Always);
         assert_eq!(stranger("/srv/x:y", host), Stranger::Never);
         assert_eq!(stranger("file:///srv/x", host), Stranger::Never);
