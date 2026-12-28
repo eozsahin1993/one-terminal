@@ -2,7 +2,11 @@
 
 Tried on 2026-12-28 with chezmoi 2.75.0, git 2.98 and two pretend machines on one Mac. Nothing of this is built, and nothing is decided until the user says so.
 
-**Recommendation: use chezmoi underneath, but never leave the order or the safety to it.** For plain files it's a tie: both ways passed the same checks with about the same code. chezmoi wins on what comes next: settings for some machines only, taking over an existing chezmoi repo, and a person who can stop using `one` and keep everything. The price is a second program of 41 MB.
+**Recommendation: use chezmoi underneath, but never leave the order or the safety to it.** For plain files it's a tie: both ways passed the same checks. chezmoi wins on settings for some machines only, on taking over an existing chezmoi repo, and on a person who can stop using `one` and keep everything. The price is a second program of 41 MB, and more guards.
+
+**What speaks most against it:** copies plus chezmoi's private state file make a third version of every file, and the silent traps below come from that; with links, the live file is the file in the repo. And what chezmoi wins on, settings per machine and existing dotfiles repos, is under *Later* in decisions.md.
+
+Still chezmoi, because changing from links to copies later would mean moving every machine over, and replacing a dotfiles repo is something the user has asked for. If that may stay far off, links are the simpler start.
 
 - **chezmoi**: the setup is a chezmoi source folder; the files in the home folder are copies.
 - **Links**: the setup is a git folder; the files in the home folder are links into it, as in the bash model.
@@ -11,7 +15,7 @@ Tried on 2026-12-28 with chezmoi 2.75.0, git 2.98 and two pretend machines on on
 
 | | chezmoi | Links |
 |---|---|---|
-| **1. Both changed something** | Different files, or different lines of one: merged. Same line: git stops, and the live file is untouched as long as nobody applies. **Trap:** `git pull` and then `re-add` silently puts the old version back over the other machine's change | Merged just the same. Same line: git's conflict marks are in the live file at once |
+| **1. Both changed something** | Different files, or different lines of one: merged. Same line: git stops, and the live file is untouched as long as nobody applies. **Trap:** `git pull` and then `re-add` silently puts the old version back over the other machine's change. `status` tells who changed what only while chezmoi's state file is intact: see below | Merged just the same. Same line: git's conflict marks are in the live file at once |
 | **2. Programs that rewrite their file** | Written in place or replaced: both seen, both sent. A template can set one key and leave the program's others alone | Written in place: fine (`git config`, Neovim). Replaced by a new file (`perl -i`): the link is gone, git sees no change, and syncing stops for that file without a word. `one` has to look for this and repair it |
 | **3. New files in a folder** | Not noticed by `status` or `re-add`; `unmanaged <folder>` lists them. A deleted file comes back with `apply`, and one deleted in the source stays on the other machines: `one` has to remove it | A linked folder shows both by itself. It also takes in junk, such as logs |
 | **4. `one back`, unsent changes** | **Trap:** `apply --force` alone loses them for good. Saved as a commit first: nothing lost | Same: nothing lost if saved as a commit first. A link to a file that is gone has to be removed |
@@ -49,7 +53,7 @@ After adding it, check that `chezmoi cat ~/.zshrc` has the line exactly once. Wi
 
 | | chezmoi | Links |
 |---|---|---|
-| Our code, as bash in the trial | 14 dense lines, and 5 shared by both | 14 dense lines, and the same 5 |
+| Our code, as bash in the trial | 14 dense lines, and 5 shared by both | 14 dense lines, and the same 5. But this counts only the trial: most of the guards under "If it is chezmoi" are needed only because of chezmoi |
 | Still to write | finding the config, wording its errors | per-machine lines, taking over other repos |
 | Speed, 205 files | 23 ms for `status`, 24 ms for `apply` | 13 ms for `git status`; looking at the links about 1 ms |
 | `one pull` with nothing new | about 250 ms, local server | about 140 ms |
@@ -61,7 +65,7 @@ Every call names `--config`, `--source`, `--destination`, `--persistent-state` a
 
 | `one` | Steps |
 |---|---|
-| save, first in each of these | `status`: `re-add` only files whose first column is `A` or `M`, `forget` those with `D`; `unmanaged <folder>` and `add` for new files; commit. The first column means "changed here", which avoids the trap in 1 |
+| save, first in each of these | `status`: `re-add` only files whose first column is `A` or `M`, `forget` those with `D`; `unmanaged <folder>` and `add` for new files; commit. The first column means "changed here", which avoids the trap in 1, but only while the state file is intact |
 | put in place, last in each | copy away everything that `status` marks in its second column, whole folders with a `D` too: `exact_` folders and `.chezmoiremove` in someone's own repo delete what isn't in the setup, and our trial version lost such files; remove files that left the setup (`managed` before and after), copied away too; then `apply --force` |
 | `pull` | save, keep a ref to it, `git fetch`, show what is new and may run, `git rebase -X ours` (shared wins), put in place |
 | `push` | pull, look for keys, show, ask, `git push` |
@@ -70,7 +74,8 @@ Every call names `--config`, `--source`, `--destination`, `--persistent-state` a
 - **Deleted on one machine, changed on the other:** `-X ours` doesn't settle that, and git stops, in both ways. `one` undoes the rebase, which leaves everything as it was, and has to ask which one to keep.
 - **Keys:** chezmoi's own check only warns in `re-add`, and takes the file anyway. As saving makes local commits, `one push` has to search all unsent commits, not just the last difference.
 - **Code in a chezmoi repo runs early.** `run_` scripts run on `apply`, but `modify_` scripts and templates that call programs run on `status`, `diff` and `apply --dry-run` too. So `one pull` has to show them from git, before it calls chezmoi on what it fetched.
-- **Stopped between rebase and `apply`:** the next save kept the other machine's change. But if the person edits that file again before then, `re-add` would revert it (by its rules, not tried). So `one` marks an unfinished `apply`, and finishes it before it saves, with copies kept.
+- **State file missing:** an unsent edit then shows as ` M` instead of `MM`. Save skips it, and a plain `apply` overwrites it without asking. So `one` has to look for the state before each save (no file, or no entries in `chezmoi state dump`), and to note itself which commit it last applied. If the source is still at that commit, every difference is an edit made here, and `re-add` of everything saves it. If not, or on a new machine, `one` copies the files away and says so.
+- **Stopped between rebase and `apply`:** the next save kept the other machine's change. But when the same file was edited again before that, `re-add` reverted it. So `one` marks an unfinished `apply`, and finishes it before it saves, with copies kept.
 
 **What would change in decisions.md**
 
@@ -79,11 +84,12 @@ Every call names `--config`, `--source`, `--destination`, `--persistent-state` a
 - *Sync*: what `one` does with a public dotfiles repo: refuse, or only refuse to push.
 - *Later*: settings for some machines only, and replacing a dotfiles repo, come with this.
 - *Open*: showing what is new before it runs gets more important, and has to cover templates and `modify_` scripts.
-- In code.md, the source folder moves from `~/.config/one` to, say, `~/.local/share/one`. chezmoi refuses to add files from inside its own source folder, and `~/.config/one/shell.zsh` has to be one of them. `theme` and `tools` move to `.one/`.
+- In code.md, the source folder moves from `~/.config/one` to, say, `~/.local/share/one`. chezmoi refuses to add files from inside its own source folder, and `~/.config/one/shell.zsh` has to be one of them. It also refuses files in the folders of its config and its cache, so those stay out of `~/.config/one` too. So must its state: in a folder of its own, chezmoi doesn't protect it, and added a file from there. `theme` and `tools` move to `.one/`.
 
 ## Tried, and only read or not tried
 
-- **Tried:** everything in the tables above, in throwaway homes with a bare repo as the server.
+- **Tried:** the seven cases, the `~/.zshrc` table and the costs, in throwaway homes with a bare repo as the server. Of the steps for `one`, the rest of save, put in place, pull, push and back ran as the trial version did them.
+- **Steps not run in their final form:** copying away what `status` marks with a `D`; showing what is new before the rebase; looking for keys, showing and asking in `push`; noting an open `back` and dropping it in `pull`; noticing a missing state and noting the applied commit (only the `re-add` of everything was run); marking and finishing a stopped `apply`. The three owner checks ran one by one, not as one sequence.
 - **Pretend only:** the bare repo stood in for yadm, a link into a git folder for stow.
 - **Not tried:** real yadm, stow and home-manager; how Claude Code, herdr or btop write their files; Linux; encrypted files; a stop halfway through an `apply`.
 - **Only read:** the bash model's code, chezmoi's help texts, and Homebrew's page for its license and dependencies.
