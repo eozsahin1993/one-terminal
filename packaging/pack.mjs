@@ -36,10 +36,8 @@ const npmName = `@${owner}/${project}`.toLowerCase();
 if (tag) {
   if (tag !== `v${version}`) stop(`the tag is ${tag}, but Cargo.toml says ${version}`);
   if (!/^\d+\.\d+\.\d+$/.test(version)) stop(`${version} is only to try: everyone would get it`);
-  if (owner === "OWNER") stop("Cargo.toml still has OWNER in `repository`");
-  if (fs.readFileSync(join(root, "README.md"), "utf8").includes("OWNER")) stop("README.md still has OWNER in it");
-  if (!license || !fs.existsSync(join(root, "LICENSE"))) {
-    stop("no license yet: it needs `license` in Cargo.toml, and the file LICENSE");
+  if (fs.readFileSync(join(root, "README.md"), "utf8").includes("no release yet")) {
+    stop("README.md still says that there is no release yet: docs/release.md has what goes there");
   }
 }
 
@@ -105,7 +103,7 @@ function npmPack(folder, more) {
   const about = {
     version,
     description,
-    license: license ?? "UNLICENSED",
+    license,
     homepage: repository,
     repository: { type: "git", url: `git+${repository}.git` },
   };
@@ -127,10 +125,12 @@ function notices(rust, folder) {
   // 2.6 MB of text, three times the program.
   fs.writeFileSync(join(licenses, "rust", `${basename(rust)}.gz`), gzipSync(fs.readFileSync(rust), { level: 9 }));
   ownLicense(folder);
+  // install.sh keeps only this folder.
+  ownLicense(licenses);
 }
 
 function ownLicense(folder) {
-  if (fs.existsSync(join(root, "LICENSE"))) fs.copyFileSync(join(root, "LICENSE"), join(folder, "LICENSE"));
+  fs.copyFileSync(join(root, "LICENSE"), join(folder, "LICENSE"));
 }
 
 function formula() {
@@ -149,7 +149,7 @@ function formula() {
 class ${name} < Formula
   desc "${description}"
   homepage "${repository}"
-  license ${license ? `"${license}"` : ":cannot_represent"}
+  license "${license}"
 
 ${systems.join("\n")}
   def install

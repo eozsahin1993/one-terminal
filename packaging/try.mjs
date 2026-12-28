@@ -61,6 +61,7 @@ try {
 
   const one = join(prefix, "bin/one");
   assert.equal((await run(one, "--version")).stdout, `one ${main.version}\n`);
+  // Only commands that change nothing: with a theme's name, `one theme` would reach the real Terminal.
   for (const command of ["status", "theme"]) {
     const { stdout } = await run(one, command);
     assert.notEqual(stdout, "");
@@ -70,7 +71,7 @@ try {
   await assert.rejects(run(one, "nonsense"), { code: 2 });
   const modules = join(prefix, "lib/node_modules", main.name);
   const [program] = fs.globSync(`${modules}/**/${fits}/one`);
-  for (const file of ["themes/LICENSES.md", "defaults/LICENSES.md", "rust/COPYRIGHT-library.html.gz"]) {
+  for (const file of ["LICENSE", "themes/LICENSES.md", "defaults/LICENSES.md", "rust/COPYRIGHT-library.html.gz"]) {
     assert.ok(fs.existsSync(join(program, "../LICENSES", file)), file);
   }
   fs.rmSync(join(program, ".."), { recursive: true });

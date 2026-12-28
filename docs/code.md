@@ -95,6 +95,12 @@ Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST
 | Terminal's profiles are named after the theme alone | ours start with `One `, so both can be there |
 | `<name>.before-setup` beside each link | what was there before the model |
 
+## To try `one` by hand
+
+**A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
+
+`one` leaves Terminal alone if `HOME` isn't the account's own home folder and one of the first three is macOS's own (`reaches_past_home` in `terminal.rs`). That is for the time when someone forgets, not instead of the stand-ins.
+
 ## `--json`
 
 `one status --json` and `one theme --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
