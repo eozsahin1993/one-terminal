@@ -1,23 +1,108 @@
-# one-terminal
+<h1 align="center">one-terminal</h1>
 
-One terminal on every machine, with one command, `one`: your tools, theme, prompt and settings, the same everywhere, kept in sync with git.
+<p align="center">One command sets your Mac's terminal up, one theme colors all of it,<br>and all your Macs stay the same.</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/window.webp">
+    <img src="docs/pictures/themes-window.webp" width="100%" alt="A terminal window with herdr: Neovim with Rust code at the left, a chat with Claude Code at the right, a shell below. Every few seconds all of it changes to another theme: Tokyo Night, Gruvbox, Nord, Rosé Pine.">
+  </picture>
+  <sub>herdr, Neovim, Claude Code and the shell, in four of the 49 themes</sub>
+</p>
 
 ## Install
 
-Not released yet: none of these works before the first release. On a new Mac, with nothing else on it:
+For macOS. There is no release yet: until then, Rust builds it from the source. If you don't have Rust: `brew install rust`.
 
 ```sh
-curl -fsSL https://github.com/OWNER/one-terminal/releases/latest/download/install.sh | sh && ~/.local/bin/one init
+cargo install --locked --root ~/.local --git https://github.com/eozsahin1993/one-terminal && ~/.local/bin/one init
 ```
 
-The first half puts `one` in `~/.local/bin`, without sudo, and changes no file of your shell. Run it again to update. For a certain version, end it with `| sh -s -- 0.1.0`. To read it first: [packaging/install.sh](packaging/install.sh).
+`one init` first shows all that it would do, and asks.
 
-Or with npm, `npm install -g @OWNER/one-terminal`, or Homebrew, `brew install OWNER/tap/one-terminal`. Pick one of the three. Then: `one init`.
+## What you get
 
-`one init` sets the Mac up. It shows what it would do, and asks, also before it runs Homebrew's own installer where Homebrew is missing. Nothing leaves the machine, unless you give it a private git repo of your own: `one init <your GitHub name>` takes the one that is named `one-terminal-live`.
+- **The tools**: [herdr](https://herdr.dev), Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
+- **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
+- **One theme for everything**, switched with one command.
+- **The same on every Mac**, through a private git repo of your own.
+- **A skill for coding agents**, so you can also just ask: "make my prompt shorter, on all my Macs".
 
-## More
+## On your first Mac
 
-What it is meant to become: [docs/decisions.md](docs/decisions.md). The skill that tells coding agents how to use it: [skills/one](skills/one/SKILL.md). How the code is laid out: [docs/code.md](docs/code.md).
+```sh
+one init
+```
 
-The colors of the themes are the work of others, under open licenses: [themes/LICENSES.md](themes/LICENSES.md).
+It installs what is missing, starts the settings, and adds one section to your `~/.zshrc`. Nothing leaves the Mac. A new window has it all.
+
+To share it with your other Macs, [make a private repo](https://github.com/new?name=one-terminal-live&visibility=private) with the name `one-terminal-live`, and leave it empty. Then:
+
+```sh
+one init <your GitHub name>
+one push
+```
+
+## On every other Mac
+
+Install `one`, and then:
+
+```sh
+one init <your GitHub name>
+```
+
+From then on, `one push` sends what you changed, and `one pull` gets it on the others. Not on GitHub? `one init <git address>` takes a repo on any server.
+
+## Commands
+
+| | |
+|---|---|
+| `one init` | sets this Mac up. Safe to run again |
+| `one status` | is this Mac the same as the others? |
+| `one theme` | lists the themes. `one theme nord` switches to one |
+| `one diff` | what you changed here |
+| `one push` | shows that, asks, and sends it to your other Macs |
+| `one pull` | shows what is new from them, asks, and gets it |
+| `one add <file>` | has one more file go along |
+| `one back` | undoes the last change |
+
+Nothing runs in the background: things happen when you ask for them.
+
+## Themes
+
+<p align="center">
+  <img src="docs/pictures/themes.webp" width="100%" alt="The same code in Neovim in six themes: tokyo-night, catppuccin, gruvbox, nord, rose-pine and everforest.">
+</p>
+
+`one theme gruvbox` changes herdr, Terminal, Neovim and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim follow at once, and those of Terminal too if you run it outside herdr.
+
+All 49 are dark. They are the work of [their authors](themes/LICENSES.md), and only those with an open license are in here.
+
+## What is synced, and what never leaves your Mac
+
+Without a repo, nothing leaves it. With one, only what you changed or added goes there: your files in `~/.config/one/` and `~/.config/nvim/`, herdr's settings, and what you `one add`. [The whole list](docs/decisions.md#sync).
+
+- `~/.zshrc` and `~/.gitconfig` never go: they often have keys in them, and each Mac's own paths.
+- `one push` shows what it would send, and asks. It stops at what looks like a key or a password. It knows the usual forms, not every secret, so do look.
+- It refuses a repo that is public.
+- `one` uses plain git, with the login that your Mac has already. It asks for no access to your GitHub, and keeps no token.
+
+## Undo
+
+- `one back` undoes the last change to your settings, and again the one before it.
+- What `one` replaces, it first copies to `~/.local/state/one/kept/`.
+- `~/.local/state/one/undo` lists what `one init` did on this Mac, and how to undo each part.
+
+## Good to know
+
+- Only macOS and its own Terminal for now. Neovim's colors need macOS 26 there.
+- `one init` asks whether you want [co-herdr](https://github.com/eozsahin1993/co-herdr), which has Claude Code sessions work as a team. It is what brings the theme to Claude Code. Without it, all else works.
+- To work on `one` itself: [docs/code.md](docs/code.md) says how it is built, `./check.sh` runs all checks, and [docs/decisions.md](docs/decisions.md) says what is decided and why.
+
+## Thanks
+
+To [Omarchy](https://github.com/omacom/omarchy), whose idea this brings to the Mac, and many of its settings. To [chezmoi](https://www.chezmoi.io), which puts the files in place, and to herdr, LazyVim and [aether.nvim](https://github.com/omacom/aether.nvim). To the authors of the themes, and to [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), which collects them.
+
+## License
+
+[MIT](LICENSE). The [themes](themes/LICENSES.md) and [some of the settings](defaults/share/LICENSES.md) are the work of others, under open licenses of their own.

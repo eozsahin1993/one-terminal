@@ -6,15 +6,15 @@ The version, the owner, the description and the license are in `Cargo.toml`, and
 
 ## Once
 
-1. **License:** add the file `LICENSE`, and `license = "..."` to `Cargo.toml`. Put the real owner in `repository` there, in place of `OWNER`, and in `README.md`.
-2. **GitHub:** the repo has to be public. The formula and `install.sh` get their files from it, and the publishing jobs are skipped while it's private. Also make a public repo `homebrew-tap` with a README in it.
-3. **Your yes:** in the repo's settings, make an environment `release`. Set yourself as required reviewer, and allow only tags `v*`.
-4. **Homebrew:** make a key with `ssh-keygen -t ed25519 -N "" -f tap-key`. `tap-key.pub` becomes a deploy key of `homebrew-tap`, with write access. `tap-key` becomes the secret `TAP_KEY` of the environment `release`, not of the repo. Then delete both files.
-5. **npm:** make an account with two-factor login, and own the scope `@<owner>`: it's your user name, or a free organization. npm lets a workflow publish only packages that exist, so the first version goes out by hand:
+1. **GitHub:** the repo has to be public. The formula and `install.sh` get their files from it, and the publishing jobs are skipped while it's private. Also make a public repo `homebrew-tap` with a README in it.
+2. **Your yes:** in the repo's settings, make an environment `release`. Set yourself as required reviewer, and allow only tags `v*`.
+3. **Homebrew:** make a key with `ssh-keygen -t ed25519 -N "" -f tap-key`. `tap-key.pub` becomes a deploy key of `homebrew-tap`, with write access. `tap-key` becomes the secret `TAP_KEY` of the environment `release`, not of the repo. Then delete both files.
+4. **npm:** make an account with two-factor login, and own the scope `@<owner>`: it's your user name, or a free organization. npm lets a workflow publish only packages that exist, so the first version goes out by hand:
    - Set the version to `0.1.0-rc.1`, run the workflow by hand on `main`, and download its artifact `release`.
    - `npm login`, then `npm publish ./npm/<file> --access public --tag next` for each file in the artifact's folder `npm`, the one without a system in its name last.
    - For each of the three packages: `npm trust github <package> --file release.yml --repo <owner>/one-terminal --env release --allow-publish`. It needs npm 11.15.0 or newer: `npm --version`. The trust lapses if the workflow hasn't published within 2 days, so do it right before the first real release.
    - After that release, choose "Require two-factor authentication and disallow tokens" in each package's settings.
+5. **README:** see "People install it with" below.
 6. **Last:** set the repo variable `PUBLISH` to `yes`. Without it, a tag only builds and tests.
 
 ## Each release
@@ -29,7 +29,25 @@ To rehearse, run the workflow by hand on a branch: it never publishes from one. 
 
 ## People install it with
 
-The three ways in the README: take out there that none works yet, with the first release. `install.sh` works only once the repo is public and has a release: its address always gives the one of the latest release, which knows its version. It checks the program against `SHA256SUMS` of the same release: that finds a broken download, not someone who can change the release.
+One of three ways. `README.md` has none of them before the first release, as none would work: it has people build `one` with Rust. In the commit of the first release, put this in its place there. A tag stops if the README still says that there is no release yet.
+
+````md
+For macOS, also a new one with nothing on it:
+
+```sh
+curl -fsSL https://github.com/eozsahin1993/one-terminal/releases/latest/download/install.sh | sh && ~/.local/bin/one init
+```
+
+The first half puts `one` in `~/.local/bin`, without sudo, and changes no file of your shell. [Read it first](packaging/install.sh), if you like. Run it again to update.
+
+Or with Homebrew, `brew install eozsahin1993/tap/one-terminal`, or npm, `npm install -g @eozsahin1993/one-terminal`. Then: `one init`.
+````
+
+Name the npm package there only once the scope is yours: until then, anyone could take that name, and people would install theirs.
+
+Who has built it with Rust before takes that one away first, as `install.sh` replaces no `one` that it didn't put there: `cargo uninstall --root ~/.local one-terminal`.
+
+`install.sh` works only once the repo is public and has a release: its address always gives the one of the latest release, which knows its version. It checks the program against `SHA256SUMS` of the same release: that finds a broken download, not someone who can change the release.
 
 ## Another system
 
