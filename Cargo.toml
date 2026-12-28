@@ -3,8 +3,9 @@ name = "one-terminal"
 version = "0.1.0"
 edition = "2024"
 description = "Your terminal's tools, theme and settings, the same on every machine"
-# The one place that names the owner. npm's names and the formula follow from it: docs/release.md.
-repository = "https://github.com/OWNER/one-terminal"
+license = "MIT"
+# npm's names and the formula follow from it: docs/release.md. README.md has the address too.
+repository = "https://github.com/eozsahin1993/one-terminal"
 # Installed with npm or brew, not from crates.io.
 publish = false
 
