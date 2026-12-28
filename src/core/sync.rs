@@ -889,6 +889,7 @@ impl Syncing<'_> {
     }
 
     pub(super) fn lock(&self) -> io::Result<fs::File> {
+        not_as_root(self.system)?;
         self.system.private_folder(&self.setup.state)?;
         let path = self.setup.state.join("lock");
         let lock = fs::File::create(&path).map_err(|error| at(&path, error))?;
@@ -1201,10 +1202,7 @@ impl Syncing<'_> {
             parts.insert(NEOVIM.to_string(), "it's a git repo of its own");
         }
         for file in defaults::owned().filter(|file| defaults::can_sync(file.path)) {
-            if !file.path.starts_with(NEOVIM)
-                && !file.path.starts_with(FOLDER)
-                && self.is_linked(file.path)
-            {
+            if !is_in(file.path, &parts.keys().cloned().collect()) && self.is_linked(file.path) {
                 parts.insert(file.path.to_string(), LINK);
             }
         }
@@ -1921,6 +1919,17 @@ fn leave(here: &mut Files, to: &Files, alone: &Parts) {
     here.retain(|path, _| !is_in(path, alone));
     let theirs = to.iter().filter(|(path, _)| is_in(path, alone));
     here.extend(theirs.map(|(path, file)| (path.clone(), file.clone())));
+}
+
+/// Root's files in the home folder would lock the person out.
+pub(super) fn not_as_root(system: &dyn System) -> io::Result<()> {
+    if !system.is_root() {
+        return Ok(());
+    }
+    Err(io::Error::other(
+        "this is for your own settings, so not for root. Nothing was changed. The same again, \
+         without sudo",
+    ))
 }
 
 /// Writes a file in one go. A stop halfway leaves the old one. `state` is where only the person can

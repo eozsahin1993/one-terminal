@@ -69,6 +69,11 @@ pub trait System {
         "nothing"
     }
 
+    /// Does this run as root, with sudo for example? What it writes would be closed to the person.
+    fn is_root(&self) -> bool {
+        false
+    }
+
     /// How to take that away again.
     fn undo_installer(&self) -> &'static str {
         ""

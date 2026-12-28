@@ -741,9 +741,13 @@ fn homebrews_installer_isnt_run_unasked_or_as_root() {
     );
     nothing(&shown);
     answer("id", "echo 0");
+    let _ = fs::remove_dir_all(machine.home(".local"));
     let shown = stopped(&machine, &[], "");
-    assert!(shown.contains("as root"), "{shown}");
+    assert!(shown.contains("without sudo"), "{shown}");
+    let theme = machine.one(&["theme", "nord"]);
+    assert!(!theme.status.success());
     nothing(&shown);
+    assert!(!machine.home(".local").exists(), "it would belong to root");
 }
 
 #[test]
@@ -1291,6 +1295,51 @@ fn a_link_for_a_started_file_stops_nothing() {
     assert!(second.home(git).is_symlink());
     assert_eq!(read(&second, git), before);
     assert!(sync(&second, &["push"]).contains("nothing to send"));
+}
+
+#[test]
+fn a_link_in_a_folder_that_syncs_stops_nothing() {
+    let Some((first, second)) = two_untouched() else {
+        return;
+    };
+    for (number, path) in [".config/one/shell.zsh", ".config/nvim/init.lua"]
+        .iter()
+        .enumerate()
+    {
+        // Shared and here as a plain file first, or only a link from the start.
+        for was_shared in [false, true] {
+            if was_shared {
+                fs::remove_file(second.home(path)).unwrap();
+                sync(&second, &["pull"]);
+                assert!(!second.home(path).is_symlink());
+            }
+            let dots = second.home(&format!("dots-{number}-{was_shared}"));
+            fs::rename(second.home(path), &dots).unwrap();
+            symlink(&dots, second.home(path)).unwrap();
+            let before = read(&second, path);
+            write(&first.home(path), &format!("-- {was_shared}\n"));
+            sync(&first, &["push"]);
+            let shown = sync(&second, &["pull"]);
+            assert!(second.home(path).is_symlink(), "{shown}");
+            assert_eq!(read(&second, path), before, "{shown}");
+            assert!(sync(&second, &["push"]).contains("nothing to send"));
+            assert!(second.status().ends_with("version  up to date\n"));
+            let shown = String::from_utf8(second.one(&["diff"]).stdout).unwrap();
+            assert_eq!(
+                shown.matches(&format!("left out: ~/{path}")).count(),
+                1,
+                "{shown}"
+            );
+        }
+    }
+    // A new machine with one.
+    let mut third = Machine::blank().unwrap();
+    third.share_github(&first);
+    write(&third.home("dots"), "mine\n");
+    fs::create_dir_all(third.home(".config/one")).unwrap();
+    symlink(third.home("dots"), third.home(".config/one/shell.zsh")).unwrap();
+    let shown = init(&third, &["me"], "y\ny\n");
+    assert_eq!(read(&third, "dots"), "mine\n", "{shown}");
 }
 
 #[test]

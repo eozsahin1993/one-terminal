@@ -155,6 +155,10 @@ impl System for Mac {
         })
     }
 
+    fn is_root(&self) -> bool {
+        says("id", "-u").as_deref() == Some("0")
+    }
+
     fn undo_installer(&self) -> &'static str {
         "To take Homebrew away, with all that it installed: \
          https://github.com/Homebrew/install#uninstall-homebrew"
@@ -182,13 +186,6 @@ impl System for Mac {
                        Open Apple's installer for them?"
                     .to_string(),
             );
-        }
-        if says("id", "-u").as_deref() == Some("0") {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Homebrew can't be installed as root. Nothing was changed. Run it as yourself, without \
-                 sudo: one init",
-            ));
         }
         if says("uname", "-m").as_deref() != Some("arm64") {
             return Err(io::Error::new(

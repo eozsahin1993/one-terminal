@@ -4,6 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
+use super::sync::not_as_root;
 use super::{Setup, System, json, plain};
 
 /// Whose colors these are: themes/LICENSES.md.
@@ -116,6 +117,7 @@ pub fn switch(
     apps: &[&dyn App],
     name: &str,
 ) -> io::Result<Switched> {
+    not_as_root(system)?;
     plain::mend(setup, system, apps)?;
     let shared = name == SHARED;
     let theme = if shared {

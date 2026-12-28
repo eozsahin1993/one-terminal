@@ -710,9 +710,12 @@ impl Syncing<'_> {
             person.say("Done. A new terminal window has it all.\n")?;
         } else {
             person.say(&format!(
-                "Done, but for what isn't installed: {}. It all works without them, with less in it. \
-                 To get them: one init\n",
-                visible(&done.later.join(", "))
+                "Done, but for what isn't installed: {}. It all works without them, with less in it. {}\n",
+                visible(&done.later.join(", ")),
+                match self.system.offer(Need::Installer) {
+                    Ok(_) => "To get them: one init",
+                    Err(_) => "`one` can't get them on this machine",
+                }
             ))?;
         }
         if done.alone {
