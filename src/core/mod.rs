@@ -2,6 +2,7 @@
 
 pub mod defaults;
 mod git;
+mod json;
 mod setup;
 mod status;
 mod theme;
@@ -13,7 +14,7 @@ use std::time::Duration;
 pub use git::Fetched;
 pub use setup::Setup;
 pub use status::{Status, Sync, Version, status};
-pub use theme::{App, Color, Switched, Theme, Took, list, switch};
+pub use theme::{App, Color, Switched, Theme, Took, list, switch, themes_json};
 
 /// What the core needs from an operating system.
 pub trait System {

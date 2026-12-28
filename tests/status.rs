@@ -263,3 +263,52 @@ fn an_unknown_command() {
     let output = Machine::new().one(&["stauts"]);
     assert_eq!(output.status.code(), Some(2));
 }
+
+/// What `one status --json` prints.
+fn json(machine: &Machine) -> String {
+    let output = machine.one(&["status", "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn json_without_a_setup() {
+    let machine = Machine::new();
+    machine.uninstall("fzf");
+    assert_eq!(
+        json(&machine),
+        "{\"theme\":null,\"own_theme\":null,\"shared_theme\":null,\"missing_tools\":[\"fzf\"],\
+         \"syncs\":false,\"changed\":null,\"server\":null,\"version\":null,\
+         \"to_get\":null,\"to_send\":null}\n"
+    );
+}
+
+#[test]
+fn json_says_what_differs() {
+    let machine = Machine::synced();
+    write(&machine.other().join("one"), "");
+    machine.commit_and_push(&machine.other());
+    write(&machine.setup.folder.join("say \"hi\""), "");
+    let status = json(&machine);
+    assert!(
+        status.ends_with(
+            ",\"syncs\":true,\"changed\":[\"say \\\"hi\\\"\"],\"server\":\"reached\",\
+             \"version\":\"compared\",\"to_get\":1,\"to_send\":0}\n"
+        ),
+        "{status}"
+    );
+}
+
+#[test]
+fn json_says_when_it_cant_compare() {
+    let machine = Machine::synced();
+    machine.use_ssh("exit 255 #");
+    let status = json(&machine);
+    let end = "\"server\":\"not-reached\",\"version\":\"compared\",\"to_get\":0,\"to_send\":0}\n";
+    assert!(status.ends_with(end), "{status}");
+
+    machine.git(&machine.setup.folder, &["checkout", "-q", "--detach"]);
+    let status = json(&machine);
+    let end = "\"version\":\"not-on-a-branch\",\"to_get\":null,\"to_send\":null}\n";
+    assert!(status.ends_with(end), "{status}");
+}
