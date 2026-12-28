@@ -25,7 +25,8 @@ If there is no such file yet, make it. If it is a link, another dotfiles tool ma
 
 ## How to
 
-- **Before:** look at what is there, and change only what was asked. Copy the file to `<file>.bak` first, or `.bak.2` and so on if that is taken. Show the difference to it, and tell the person where it is.
+- **Before:** look at what is there, and change only what was asked. Copy the file with `cp -p` to `~/.local/state/one-before/` first (`mkdir -p -m 700`), under a new name with the time in it. Never beside the file: what is in `~/.config/one/` gets synced.
+- **After:** show the difference with `diff -U0`, as the lines around a change may have keys in them, and tell the person where the copy is. If a changed line itself has a key in it, describe the change instead.
 - **Search shell files, don't print them:** `grep -nE '^ *alias ' ~/.zshrc`, for example.
 - **Prompt:** without a file, starship shows its defaults. A `format` with only the parts to keep makes it short, for example `format = "$directory$git_branch$git_status$character"`. Say what you took out. Check it with `starship prompt`, if it is installed.
 - **Shell files:** check with `zsh -n <file>`. New windows have the change; an open one needs `exec zsh`.

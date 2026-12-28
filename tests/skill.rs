@@ -65,6 +65,10 @@ fn every_command_in_the_skill_works() {
             let output = Machine::synced().one(&args);
             // 2 is for a command that there isn't. `<theme>` is no theme, but `one theme` is there.
             assert_ne!(output.status.code(), Some(2), "{file}: `{command}`");
+            // `one theme` takes any word for a theme, and fails with 1 if there is none.
+            if args[0] == "theme" && !command.contains('<') {
+                assert!(output.status.success(), "{file}: `{command}`");
+            }
         }
     }
 }
