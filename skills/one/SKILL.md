@@ -35,7 +35,7 @@ To change a setting, read [settings.md](settings.md) first: it says which file h
 `one status --json` prints one line like this:
 
 ```json
-{"theme":"nord","own_theme":"nord","shared_theme":"tokyo-night","missing_tools":[],"syncs":true,"changed":["tools"],"server":"reached","version":"compared","to_get":0,"to_send":1}
+{"theme":"nord","own_theme":"nord","shared_theme":"tokyo-night","missing_tools":[],"old_defaults":false,"syncs":true,"changed":["tools"],"server":"reached","version":"compared","to_get":0,"to_send":1}
 ```
 
 It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and `to_send` are 0, and `changed` and `missing_tools` are empty.
@@ -44,6 +44,7 @@ It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and
 - `server` is `wants-login`, `not-found` or `not-reached`: nobody can tell now, and the numbers are from the last time. Say that, not "up to date".
 - `version` is anything but `compared`: it can't be compared, and the word says why.
 - `missing_tools`: `one pull` installs them, or `one init` if `syncs` is false. co-herdr always comes with `one init`.
+- `old_defaults`: `one` was updated, and the settings that come with it weren't yet. `one pull` does that, or `one init` if `syncs` is false.
 - `changed`: files that were changed here and not sent. `to_send` is how many.
 - `own_theme`: a theme for this machine only. That is a choice, not a fault.
 

@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use super::{Setup, System, json};
+use super::{Setup, System, json, plain};
 
 /// Whose colors these are: themes/LICENSES.md.
 const THEMES: &str = include_str!("../../themes/themes.txt");
@@ -116,6 +116,7 @@ pub fn switch(
     apps: &[&dyn App],
     name: &str,
 ) -> io::Result<Switched> {
+    plain::mend(setup, system, apps)?;
     let shared = name == SHARED;
     let theme = if shared {
         let name = setup.shared_theme()?.ok_or_else(|| {

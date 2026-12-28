@@ -16,7 +16,9 @@ use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::git::{Git, Public, SERVER};
 use super::plain;
 use super::setup::entries;
-use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, THEME, Yes, at};
+use super::sync::{
+    BASE, CO_HERDR, Incoming, Missing, Person, Syncing, THEME, Yes, at, write_whole,
+};
 use super::theme::{SHARED, switch};
 use super::zshrc::{self, Zshrc};
 
@@ -33,8 +35,7 @@ const SKILL_LINK: &str = ".claude/skills/one";
 /// In the state folder: what `one init` did, and how to undo it.
 const UNDO: &str = "undo";
 const COLORS: &str = "## Colors";
-const SHARED_FILES: &str =
-    "## Files from your shared setup. Delete the new ones, and put the copies back";
+const SHARED_FILES: &str = "## Files from your shared setup. Delete the new ones, and put the copies back: of each file the first, which is the oldest";
 
 /// In the state folder while something is under way that may fail or be stopped, and that can't be
 /// told from what is there.
@@ -60,6 +61,8 @@ struct Plan {
     missing: Missing,
     ours: bool,
     starts: Vec<&'static Start>,
+    /// Ours still, but as an older version had them.
+    outdated: Vec<&'static str>,
     /// What stays as it is.
     theirs: Vec<String>,
     /// The theme to put into the apps, and if it's this machine's own.
@@ -83,9 +86,6 @@ impl Syncing<'_> {
             )));
         }
         let lock = self.lock()?;
-        for place in self.places() {
-            plain::mend(self.setup, place)?;
-        }
         self.check_installer()?;
 
         let new = self.setup.repo.with_extension("new");
@@ -192,8 +192,10 @@ impl Syncing<'_> {
                     "rm -rf ~/{path} && ln -s {} ~/{path}",
                     quoted(&self.leads(path)?)
                 );
-                self.undo("## Links that are plain files now", &how)?;
-                plain::make_plain(self.setup, self.system, path)?;
+                self.undo("## Links that are plain files now. This deletes what you changed in them since", &how)?;
+                if let Err(error) = plain::make_plain(self.setup, self.system, path) {
+                    person.say(&format!("{error}\n~/{path} stays a link\n"))?;
+                }
             }
             self.forget_left_alone()?;
             // More of the shared setup comes in now than was shown.
@@ -344,6 +346,7 @@ impl Syncing<'_> {
             missing,
             ours: !defaults::has_ours(setup),
             starts,
+            outdated: self.outdated()?.iter().map(|file| file.path).collect(),
             theirs,
             theme: theme.filter(|_| again),
             zshrc: zshrc::look(zshrc, &self.setup.home, self.system)?,
@@ -385,6 +388,17 @@ impl Syncing<'_> {
             line(
                 "new files",
                 &format!("{}. They are yours to change", paths.join(", ")),
+            );
+        }
+        if !plan.outdated.is_empty() {
+            let paths: Vec<String> = plan
+                .outdated
+                .iter()
+                .map(|path| format!("~/{path}"))
+                .collect();
+            line(
+                "updates",
+                &format!("{}. You never changed them", paths.join(", ")),
             );
         }
         if let Some((theme, _)) = &plan.theme {
@@ -504,9 +518,6 @@ impl Syncing<'_> {
                 theme: None,
                 copies: Vec::new(),
             };
-            for path in found.brings() {
-                self.undo(SHARED_FILES, &format!("New: ~/{}", visible(&path)))?;
-            }
             let taken = self.take_setup(&mut person, found, &started);
             // Also if it failed: there may be copies already.
             for copy in person.copies.drain(..) {
@@ -522,6 +533,7 @@ impl Syncing<'_> {
                 }
             }
         }
+        self.update_ours(person)?;
         if !started.is_empty() {
             let paths: Vec<String> = started.iter().map(|path| format!("~/{path}")).collect();
             person.say(&format!("new: {}\n", paths.join(", ")))?;
@@ -636,6 +648,9 @@ impl Syncing<'_> {
                 ));
             }
         }
+        for path in now.brings() {
+            self.undo(SHARED_FILES, &format!("New: ~/{}", visible(&path)))?;
+        }
         self.take(person, &now)
     }
 
@@ -658,14 +673,8 @@ impl Syncing<'_> {
             "## The shell. Do this first, as the rest is loaded from there",
             &how,
         )?;
-        zshrc::write(zshrc, &self.setup.state, &text)?;
+        write_whole(zshrc, &self.setup.state, &text)?;
         person.say(&format!("{short} loads it all now\n"))
-    }
-
-    /// Where the parts of the setup are that could be links.
-    fn places(&self) -> Vec<&'static str> {
-        let apps = self.apps.iter().filter_map(|app| app.place());
-        apps.chain([NEOVIM.trim_end_matches('/')]).collect()
     }
 
     fn leads(&self, path: &str) -> io::Result<PathBuf> {
@@ -681,7 +690,7 @@ impl Syncing<'_> {
         Ok(format!(
             "\nThese are links, so something else may look after them, and `one` doesn't sync them:\n{list}\
              Put a copy in the place of each link? What it leads to stays as it is, and is no longer \
-             used from here."
+             used from here. Without that, `one` only writes herdr's colors, through its link."
         ))
     }
 
@@ -826,17 +835,17 @@ impl Syncing<'_> {
         }
         let title = format!("\n{title}\n\n");
         match text.find(&title) {
-            Some(place) => text.insert_str(place + title.len(), &format!("{how}\n")),
+            // At the end of its part, so the oldest copy of a file is the first.
+            Some(place) => {
+                let start = place + title.len();
+                let end = text[start..].find("\n\n## ").map(|end| start + end + 1);
+                text.insert_str(end.unwrap_or(text.len()), &format!("{how}\n"));
+            }
             None => text += &format!("{title}{how}\n"),
         }
         let new = self.setup.state.join("undo.new");
         fs::write(&new, text).map_err(|error| at(&new, error))?;
         fs::rename(&new, &file).map_err(|error| at(&file, error))
-    }
-
-    /// Did `one` start this file here?
-    pub(super) fn has_started(&self, path: &str) -> io::Result<bool> {
-        self.undo_has(&format!("rm ~/{path}"))
     }
 
     fn undo_has(&self, title: &str) -> io::Result<bool> {
@@ -898,6 +907,7 @@ impl Plan {
         self.missing.tools.is_empty()
             && !self.ours
             && self.starts.is_empty()
+            && self.outdated.is_empty()
             && self.theme.is_none()
             && !matches!(self.zshrc, Zshrc::Write(_))
     }

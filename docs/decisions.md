@@ -30,20 +30,25 @@ Some people won't want to give their settings away at all, or to let a tool into
 - `one init` alone sets the machine up and stays off the network but for installing. It then says how to share.
 - `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
 - The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: `docs/sync-trial.md` on the branch `test/chezmoi`.
-- Saved is only what `one` manages: the theme's name, aliases, the prompt, the list of tools, and the settings of the apps that it manages. And files that the person adds with `one add <file>`.
-- **What syncs by itself**, without `one add`, is the settings of `one` and of the apps that it manages, herdr and Neovim. For the files in [defaults.md](defaults.md):
+- **Decided by the user: `one` comes with everything set up, unless you modify it. The setup repo only holds what is yours.** In their words: "one terminal should have everything btw, live only holds the current settings thats all. We wanna ship one-terminal with everything preconfigured for you unless you modify?" So:
+  - In the repo is only what the person changed or added, and small choices such as the theme's name. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the theme's name in it, and still gets the full look on every machine.
+  - A file that `one` starts from its defaults stays ours until the person changes it: an update of `one` brings its new version, and it isn't sent. Once they change it, it's theirs: it wins, it syncs, and no update touches it. Made the same as ours again, it is ours again, and goes from the repo.
+  - `one` tells them apart by comparing with each version that it has put on that machine.
+- Files that the person adds with `one add <file>` go along too.
+- **What syncs by itself**, without `one add`, once it isn't as `one` put it there. For the files in [defaults.md](defaults.md):
 
   | File | Syncs |
   |---|---|
   | `~/.config/one/`: `shell.zsh`, `theme`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
-  | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json` and `lazyvim.json`. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
+  | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json`, and with `lazyvim.json` once it has extras in it, as LazyVim writes the rest by itself. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
   | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
-  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/starship.toml`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | after `one add` |
+  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | by itself if `one` started it on that machine. If the person had one before: after `one add` |
+  | `~/.config/starship.toml` | after `one add` |
   | `~/.config/btop/btop.conf` | after `one add`, but btop writes it anew each time it ends, so machines would keep changing it for each other |
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
   | `~/.zshrc`, and what is made for secrets | never: see below |
 
-- If something else looks after one of them, a link to a dotfiles folder or a git repo of its own, `one` leaves it alone on that machine, and says so: nothing of it is sent, written or taken for deleted. Once it's a plain folder or file, the next `one pull` brings it in.
+- If something else looks after one of them, a link to a dotfiles folder or a git repo of its own, `one` leaves it alone on that machine, and says so: nothing of it is sent, written or taken for deleted. Only `one theme` writes herdr's colors, through its link. Once it's a plain folder or file, the next `one pull` brings it in.
 - If a second machine has a version of its own, the first `one pull` puts the shared one there, keeps a copy of the other, and says where.
 - `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
 - What looks like a key and isn't one: the person can say so, in a terminal only, for exactly that text. `one` remembers a code of it, not the text, and never shows the line. An agent is told to ask the person.

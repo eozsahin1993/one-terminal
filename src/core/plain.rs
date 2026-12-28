@@ -4,8 +4,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::files::NEOVIM;
 use super::sync::at;
-use super::{Setup, System};
+use super::{App, Setup, System};
 
 /// Beside the place: a copy that isn't whole yet, and one that is.
 fn beside(place: &Path) -> [PathBuf; 2] {
@@ -21,27 +22,47 @@ pub fn make_plain(setup: &Setup, system: &dyn System, path: &str) -> io::Result<
     let place = setup.home.join(path);
     let real = place.canonicalize().map_err(|error| at(&place, error))?;
     let [copying, copied] = beside(&place);
-    remove(&copying)?;
+    remove(system, &copying)?;
     copy(system, &real, &real, &copying)?;
     fs::rename(&copying, &copied).map_err(|error| at(&copied, error))?;
     let kept = setup.next_kept()?.join(path);
     fs::create_dir_all(kept.parent().expect("it's in `kept`")).map_err(|error| at(&kept, error))?;
     fs::rename(&place, &kept).map_err(|error| at(&place, error))?;
-    fs::rename(&copied, &place).map_err(|error| at(&place, error))
+    fs::rename(&copied, &place).map_err(|error| {
+        _ = fs::rename(&kept, &place);
+        at(&place, error)
+    })
 }
 
-/// After a stop: the copy takes the place if the link is gone already.
-pub fn mend(setup: &Setup, path: &str) -> io::Result<()> {
-    let place = setup.home.join(path);
-    let [copying, copied] = beside(&place);
-    remove(&copying)?;
-    if copied.symlink_metadata().is_err() {
-        return Ok(());
+/// Where the parts of the setup are that could be links.
+fn places(apps: &[&dyn App]) -> Vec<&'static str> {
+    let apps = apps.iter().filter_map(|app| app.place());
+    apps.chain([NEOVIM.trim_end_matches('/')]).collect()
+}
+
+/// After a stop: the copy takes the place if the link is gone already. Before anything else is put
+/// there.
+pub fn mend(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<()> {
+    for path in places(apps) {
+        let place = setup.home.join(path);
+        let [copying, copied] = beside(&place);
+        // Half a copy is in nobody's way: if it can't go, the next copy says why.
+        _ = remove(system, &copying);
+        if copied.symlink_metadata().is_err() {
+            continue;
+        }
+        if place.symlink_metadata().is_err() {
+            fs::rename(&copied, &place).map_err(|error| at(&place, error))?;
+        } else if place.is_symlink() {
+            _ = remove(system, &copied);
+        } else {
+            // Something else is there by now.
+            let kept = setup.next_kept()?.join(path);
+            fs::create_dir_all(kept.parent().expect("it's in `kept`"))?;
+            fs::rename(&copied, &kept).map_err(|error| at(&kept, error))?;
+        }
     }
-    if place.symlink_metadata().is_err() {
-        return fs::rename(&copied, &place).map_err(|error| at(&place, error));
-    }
-    remove(&copied)
+    Ok(())
 }
 
 fn copy(system: &dyn System, top: &Path, from: &Path, to: &Path) -> io::Result<()> {
@@ -81,9 +102,9 @@ fn copy(system: &dyn System, top: &Path, from: &Path, to: &Path) -> io::Result<(
 }
 
 /// Takes one of our own copies away.
-fn remove(copy: &Path) -> io::Result<()> {
+fn remove(system: &dyn System, copy: &Path) -> io::Result<()> {
     match copy.symlink_metadata() {
-        Ok(about) if about.is_dir() => fs::remove_dir_all(copy),
+        Ok(about) if about.is_dir() => system.remove_folder(copy),
         Ok(_) => fs::remove_file(copy),
         Err(_) => Ok(()),
     }

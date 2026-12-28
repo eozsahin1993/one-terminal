@@ -5,13 +5,14 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use common::{Machine, stand_in, write};
+use common::{Machine, ended, stand_in, wait_for_question, write};
 use one_terminal::core::defaults::{OURS, SKILL, STARTS};
 
 const SECTION: &str = "\
@@ -267,6 +268,21 @@ fn first() -> Option<Machine> {
     let shown = init(&machine, &["me"], "y\ny\ny\n");
     println!("{shown}");
     assert!(shown.contains("To send to all your machines:"), "{shown}");
+    // Something of the person's own in each of these: only that is shared.
+    let herdr = machine.home(".config/herdr/config.toml");
+    let text = fs::read_to_string(&herdr).unwrap();
+    write(
+        &herdr,
+        &text.replace("sidebar_width = 28", "sidebar_width = 30"),
+    );
+    for (file, line) in [
+        (".config/nvim/init.lua", "-- changed\n"),
+        (".config/one/shell.zsh", "# changed\n"),
+    ] {
+        write(&machine.home(file), &(read(&machine, file) + line));
+    }
+    let (shown, code) = machine.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
     assert!(machine.status().ends_with("version  up to date\n"));
     Some(machine)
 }
@@ -302,7 +318,7 @@ fn a_first_and_a_second_machine() {
     assert!(!stays.contains("git/config"), "it is replaced: {stays}");
     let herdr = read(&second, ".config/herdr/config.toml");
     assert!(
-        herdr.contains("sidebar_width = 28"),
+        herdr.contains("sidebar_width = 30"),
         "the shared one: {herdr}"
     );
     assert!(shown.contains("this didn't work: no-such-tool"), "{shown}");
@@ -737,7 +753,7 @@ fn links_become_plain_files_after_a_yes() {
         after.contains_key(".config/nvim/init.lua"),
         "from the shared setup"
     );
-    assert!(read(&machine, ".config/herdr/config.toml").contains("sidebar_width = 28"));
+    assert!(read(&machine, ".config/herdr/config.toml").contains("sidebar_width = 30"));
     let undo = &after[".local/state/one/undo"];
     assert!(undo.contains("rm -rf ~/.config/nvim && ln -s '"), "{undo}");
     let status = machine.status();
@@ -793,6 +809,51 @@ fn a_link_that_was_being_replaced() {
 }
 
 #[test]
+fn a_copy_that_cant_be_made() {
+    let Some(machine) = with_links() else { return };
+    let folder = machine.home("dots/nvim/lua");
+    let secret = machine.home("dots/nvim/lua/mine.lua");
+    let mode = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(&secret, 0o000);
+    mode(&folder, 0o555);
+    let shown = init(&machine, &[], "y\nn\nn\ny\n");
+    assert!(shown.contains("~/.config/nvim stays a link"), "{shown}");
+    assert!(machine.home(".config/nvim").is_symlink());
+    // What is left of it is in nobody's way.
+    init(&machine, &[], "n\nn\nn\n");
+    assert!(!machine.home(".config/nvim.one-copying").exists());
+    mode(&folder, 0o755);
+    mode(&secret, 0o644);
+}
+
+#[test]
+fn a_link_that_goes_while_it_asks_deletes_nothing() {
+    let Some(first) = first() else { return };
+    let mut second = with_links().unwrap();
+    second.share_github(&first);
+    init(&second, &["me"], "y\nn\nn\nn\ny\n");
+    write(&first.home(".config/one/shell.zsh"), "alias new=ls\n");
+    assert_eq!(first.typed(&["push"], "y\n").1, 0);
+    let mut pull = second.in_terminal(&["pull"]);
+    let mut shown = Vec::new();
+    assert!(wait_for_question(&mut pull, &mut shown));
+    fs::remove_file(second.home(".config/nvim")).unwrap();
+    write(&second.home(".config/nvim/mine.lua"), "-- mine\n");
+    pull.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
+    assert_eq!(ended(pull).1, 0);
+    let diff = String::from_utf8(second.one(&["diff"]).stdout).unwrap();
+    assert!(!diff.contains("deleted"), "{diff}");
+    let (shown, code) = second.typed(&["pull"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    assert!(
+        read(&second, ".config/nvim/init.lua").contains("-- changed"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn a_second_machine_can_go_back_and_is_done() {
     let Some(first) = first() else { return };
     let mut second = lived_in().unwrap();
@@ -844,4 +905,212 @@ fn a_file_in_the_place_of_a_folder() {
     );
     assert_eq!(read(&machine, ".zshrc"), SECTION);
     assert_eq!(read(&machine, ".config/btop"), "mine\n");
+}
+
+/// The files that stay ours until the person changes them.
+fn owned() -> Vec<String> {
+    let starts = STARTS.iter().map(|start| start.file.path.to_string());
+    let mut all: Vec<String> = starts.filter(|path| !path.ends_with("one/theme")).collect();
+    all.push(".config/nvim/lazy-lock.json".to_string());
+    all
+}
+
+/// Has the machine be as an older version of `one` left it: each of these files had another text.
+fn as_an_older_version(machine: &Machine) {
+    let ours = ".local/share/one/defaults";
+    // Neovim copies it at its first start.
+    let lock = read(machine, &format!("{ours}/nvim/lazy-lock.json"));
+    write(&machine.home(".config/nvim/lazy-lock.json"), &lock);
+    for path in owned() {
+        let noted = format!(".local/state/one/defaults/{path}/1");
+        for file in [&path, &noted] {
+            write(
+                &machine.home(file),
+                &format!("# old\n{}", read(machine, file)),
+            );
+        }
+    }
+    write(&machine.home(&format!("{ours}/shell.zsh")), "# old\n");
+}
+
+/// The files in the setup repo.
+fn sent(repo: &Path) -> Vec<String> {
+    let sent = Command::new("git")
+        .arg("--git-dir")
+        .arg(repo)
+        .args(["ls-tree", "-r", "--name-only", "main"])
+        .output()
+        .unwrap();
+    let sent = String::from_utf8(sent.stdout).unwrap();
+    sent.lines().map(String::from).collect()
+}
+
+#[test]
+fn an_update_where_nothing_was_changed() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let repo = machine.github_repo("me");
+    init(&machine, &["me"], "y\ny\ny\n");
+    assert_eq!(sent(&repo), ["dot_config/one/theme"], "nothing of ours");
+    let new = all(&machine);
+    as_an_older_version(&machine);
+    let status = machine.status();
+    assert!(
+        status.contains("defaults from another version of `one`: one pull"),
+        "{status}"
+    );
+    assert!(!status.contains("changed"), "{status}");
+
+    let (shown, code) = machine.typed(&["pull"], "");
+    assert_eq!(code, 0, "{shown}");
+    assert!(
+        shown.contains("updated, as you never changed them: "),
+        "{shown}"
+    );
+    let after = all(&machine);
+    for path in owned() {
+        assert_eq!(
+            after.get(&path).map(|text| text.contains("# old")),
+            Some(false),
+            "{path}"
+        );
+        if let Some(text) = new.get(&path) {
+            assert_eq!(&after[&path], text, "{path}, with its theme");
+        }
+    }
+    let (shown, _) = machine.typed(&["push"], "");
+    assert!(shown.contains("nothing to send"), "{shown}");
+    assert!(machine.status().ends_with("version  up to date\n"));
+
+    // Without a repo, `one init` does it.
+    let alone = Machine::new();
+    init(&alone, &[], "y\n");
+    as_an_older_version(&alone);
+    let shown = init(&alone, &[], "y\nn\n");
+    assert!(shown.contains("  updates    ~/"), "{shown}");
+    assert!(!read(&alone, ".config/herdr/config.toml").contains("# old"));
+    assert!(read(&alone, ".config/herdr/config.toml").contains("name = \"tokyo-night\""));
+}
+
+#[test]
+fn an_update_where_one_file_was_changed() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    let repo = first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    as_an_older_version(&first);
+    let herdr = ".config/herdr/config.toml";
+    let mine = read(&first, herdr).replace("sidebar_width = 28", "sidebar_width = 50");
+    write(&first.home(herdr), &mine);
+    let (shown, code) = first.typed(&["pull"], "");
+    assert_eq!(code, 0, "{shown}");
+    assert_eq!(read(&first, herdr), mine, "theirs stays");
+    assert!(!read(&first, ".config/tmux/tmux.conf").contains("# old"));
+    let (shown, code) = first.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    assert_eq!(
+        sent(&repo),
+        ["dot_config/herdr/config.toml", "dot_config/one/theme"]
+    );
+
+    // The others get that one, and have ours for all else. No copy of what nobody wrote is kept.
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    init(&second, &[], "y\nn\n");
+    let shown = init(&second, &["me"], "y\nn\n");
+    assert!(
+        read(&second, herdr).contains("sidebar_width = 50"),
+        "{shown}"
+    );
+    assert!(!shown.contains("is kept: "), "{shown}");
+    for path in owned()
+        .iter()
+        .filter(|path| !path.contains("herdr") && !path.contains("lock"))
+    {
+        assert_eq!(
+            second.home(path).exists(),
+            !path.contains("co-herdr"),
+            "{path}"
+        );
+    }
+
+    // As ours again: it goes from the setup, and all have ours.
+    let start = STARTS
+        .iter()
+        .find(|start| start.file.path == herdr)
+        .unwrap();
+    write(&first.home(herdr), start.file.text);
+    first.one(&["theme", "shared"]);
+    let (shown, code) = first.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    assert_eq!(sent(&repo), ["dot_config/one/theme"]);
+    let (shown, code) = second.typed(&["pull"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    let now = read(&second, herdr);
+    assert!(
+        now.contains("sidebar_width = 28") && now.contains("tokyo-night"),
+        "{now}"
+    );
+    assert!(
+        second.status().ends_with("version  up to date\n"),
+        "{}",
+        second.status()
+    );
+}
+
+#[test]
+fn an_update_where_every_file_was_changed() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let repo = machine.github_repo("me");
+    init(&machine, &["me"], "y\ny\ny\n");
+    as_an_older_version(&machine);
+    for path in owned() {
+        let text = format!("# mine\n{}", read(&machine, &path));
+        write(&machine.home(&path), &text);
+    }
+    let before = all(&machine);
+    let (shown, code) = machine.typed(&["pull"], "");
+    assert_eq!(code, 0, "{shown}");
+    let after = all(&machine);
+    for path in owned() {
+        assert_eq!(after[&path], before[&path], "{path}");
+    }
+    let (shown, code) = machine.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    // Not what btop writes by itself, and not what is only for this machine.
+    assert_eq!(
+        sent(&repo),
+        [
+            "dot_claude/co-herdr/settings.md",
+            "dot_config/fastfetch/config.jsonc",
+            "dot_config/git/config",
+            "dot_config/herdr/config.toml",
+            "dot_config/nvim/init.lua",
+            "dot_config/nvim/lazy-lock.json",
+            "dot_config/one/shell.zsh",
+            "dot_config/one/theme",
+            "dot_config/tmux/tmux.conf",
+        ]
+    );
+}
+
+#[test]
+fn what_lazyvim_writes_is_no_choice() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    machine.github_repo("me");
+    init(&machine, &["me"], "y\ny\ny\n");
+    let file = machine.home(".config/nvim/lazyvim.json");
+    write(&file, "{\n  \"extras\": [\n\n  ],\n  \"version\": 8\n}\n");
+    assert!(!machine.status().contains("changed"));
+    write(
+        &file,
+        "{\n  \"extras\": [\n    \"lazyvim.plugins.extras.lang.rust\"\n  ]\n}\n",
+    );
+    assert!(machine.status().contains("nvim/lazyvim.json"));
 }

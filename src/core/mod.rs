@@ -46,6 +46,11 @@ pub trait System {
         fs::create_dir_all(folder)
     }
 
+    /// Takes a folder away, also if it has some in it that can't be written to.
+    fn remove_folder(&self, folder: &Path) -> io::Result<()> {
+        fs::remove_dir_all(folder)
+    }
+
     /// Makes a link at `to` that leads to `from`. Fails if something is there.
     fn link(&self, _from: &Path, _to: &Path) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())

@@ -13,9 +13,17 @@ All three of these repos are MIT. Their notices come with the files, in `default
 | In this repo | On the machine | Whose |
 |---|---|---|
 | `defaults/share/` | `~/.local/share/one/defaults/` | ours: each version of `one` replaces all of it. Only this folder: the setup's own repo is beside it |
-| `defaults/home/` | the home folder | theirs: a start, written only where there is none, and never again |
+| `defaults/home/` | the home folder | a start, written only where there is none. Ours until the person changes it, and then theirs: see "Whose is it now" |
 
 `src/core/defaults.rs` has the list of both, for `one init`. `one pull` replaces ours too, once there is a new version of `one`. It also says which other files mean that someone has their own already: any `~/.config/nvim`, or a `~/.tmux.conf`.
+
+### Whose is it now
+
+A start that nobody has changed is replaced when `one` gets a new version of it, by `one pull` or `one init`, and is never sent to the setup repo. For that, `~/.local/state/one/defaults/<path>/1`, `2` and so on have each version that was put on this machine. A file that is the same as one of them is ours. herdr's theme doesn't count, as `one` writes it. Any other text is the person's, and stays.
+
+- `~/.config/nvim/lazy-lock.json`, which Neovim copies from ours, is treated the same. `:Lazy restore` in Neovim then gets the plugins in these versions.
+- btop writes its file anew each time it ends, so it soon counts as changed. It never syncs by itself, nor does `~/.gitconfig`.
+- `~/.config/one/theme` is a choice, and always the person's.
 
 Theirs load ours first, so what is in theirs wins:
 
@@ -26,7 +34,7 @@ Theirs load ours first, so what is in theirs wins:
 | `~/.config/git/config` | `git.conf` | below the include. Name, email and what is only for this machine: `~/.gitconfig`, which `one` starts too, so that `git config --global` writes there |
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
 | `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml` | there: copy ours to start from it. The first one syncs |
-| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | nothing: these tools can't load a second file | anywhere in it. An update of `one` can't change these |
+| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | nothing: these tools can't load a second file | anywhere in it. From then on, an update of `one` doesn't change that file |
 
 In the shell, whatever someone has set wins, before our line or after it:
 

@@ -121,28 +121,6 @@ fn with_section(text: &[u8]) -> Zshrc {
     Zshrc::Write(new)
 }
 
-/// Writes it in one go. A stop halfway leaves the old one. `state` is where only the person can
-/// look into, for the new one until then.
-pub fn write(file: &Path, state: &Path, text: &[u8]) -> io::Result<()> {
-    let put = |new: &Path| {
-        fs::write(new, "")?;
-        // First, as it may hold keys.
-        if let Ok(before) = file.metadata() {
-            fs::set_permissions(new, before.permissions())?;
-        }
-        fs::write(new, text)?;
-        fs::rename(new, file)
-    };
-    let mut beside = file.as_os_str().to_owned();
-    beside.push(".one-new");
-    // Beside it only if the state folder is on another disk.
-    let new = [state.join("zshrc.new"), beside.into()];
-    put(&new[0])
-        .or_else(|_| put(&new[1]))
-        .inspect_err(|_| new.iter().for_each(|new| _ = fs::remove_file(new)))
-        .map_err(|error| at(file, error))
-}
-
 /// Lines of theirs that start a tool which ours starts too, by their numbers.
 pub fn starts_too(text: &[u8]) -> Vec<(usize, &'static str)> {
     const SIGNS: &[(&str, &str)] = &[

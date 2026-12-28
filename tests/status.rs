@@ -227,7 +227,7 @@ fn json_without_a_setup() {
     assert_eq!(
         json(&machine),
         "{\"theme\":null,\"own_theme\":null,\"shared_theme\":null,\"missing_tools\":[\"fzf\"],\
-         \"syncs\":false,\"changed\":null,\"server\":null,\"version\":null,\
+         \"old_defaults\":false,\"syncs\":false,\"changed\":null,\"server\":null,\"version\":null,\
          \"to_get\":null,\"to_send\":null}\n"
     );
 }

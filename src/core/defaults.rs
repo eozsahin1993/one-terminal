@@ -5,7 +5,7 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use super::Setup;
-use super::sync::at;
+use super::sync::{THEME, at};
 
 /// Where ours are, from the home folder. All in it is replaced by each version of `one`.
 pub const FOLDER: &str = ".local/share/one/defaults";
@@ -164,6 +164,83 @@ pub fn put_ours(setup: &Setup) -> io::Result<bool> {
     Ok(true)
 }
 
+/// The file that Neovim starts from ours by itself: which version each plugin has.
+const LOCK: File = File {
+    path: ".config/nvim/lazy-lock.json",
+    text: include_str!("../../defaults/share/nvim/lazy-lock.json"),
+};
+
+/// LazyVim writes it by itself. Only the extras in it are a choice.
+const EXTRAS: &str = ".config/nvim/lazyvim.json";
+
+/// The files that stay ours until the person changes them. Not the theme's name: that is a choice,
+/// and always the person's.
+pub fn owned() -> impl Iterator<Item = &'static File> {
+    let starts = STARTS.iter().map(|start| &start.file);
+    starts
+        .filter(|file| file.path != THEME)
+        .chain([&LOCK as &'static File])
+}
+
+/// Does it sync once it's changed? Not what a tool writes anew by itself, or what is only for one
+/// machine.
+pub fn can_sync(path: &str) -> bool {
+    ![".config/btop/btop.conf", ".gitconfig"].contains(&path)
+}
+
+/// In the state folder: each version of such a file that was put on this machine, as `<path>/1`
+/// and so on. This is how a file that nobody has changed is told from one of the person's own.
+fn versions(setup: &Setup, path: &str) -> std::path::PathBuf {
+    setup.state.join("defaults").join(path)
+}
+
+/// The texts that were put here for this file, from old to new.
+pub fn put_before(setup: &Setup, path: &str) -> Vec<String> {
+    let folder = versions(setup, path);
+    (1..)
+        .map_while(|number| fs::read_to_string(folder.join(number.to_string())).ok())
+        .collect()
+}
+
+/// Notes a version, before it's put in place.
+pub fn remember(setup: &Setup, file: &File) -> io::Result<()> {
+    let before = put_before(setup, file.path);
+    if before.iter().any(|text| text == file.text) {
+        return Ok(());
+    }
+    let folder = versions(setup, file.path);
+    let to = folder.join((before.len() + 1).to_string());
+    let new = folder.join("new");
+    fs::create_dir_all(&folder)
+        .and_then(|()| fs::write(&new, file.text))
+        .and_then(|()| fs::rename(&new, &to))
+        .map_err(|error| at(&to, error))
+}
+
+/// Is this as `one` put it there, now or in an older version? `plain` takes a theme out.
+pub fn is_ours(
+    setup: &Setup,
+    path: &str,
+    text: &[u8],
+    plain: impl Fn(&str) -> Option<String>,
+) -> bool {
+    let Ok(text) = std::str::from_utf8(text) else {
+        return false;
+    };
+    if path == EXTRAS {
+        let extras = text.split_once("\"extras\"").map(|(_, rest)| rest);
+        let list = extras.map(|rest| rest.trim_start_matches([':', ' ', '\n', '\t', '\r', '[']));
+        return list.is_none_or(|list| list.starts_with(']'));
+    }
+    let Some(file) = owned().find(|file| file.path == path) else {
+        return false;
+    };
+    let text = plain(text);
+    let before = put_before(setup, path);
+    let mut all = before.iter().map(String::as_str).chain([file.text]);
+    text.is_some() && all.any(|ours| plain(ours) == text)
+}
+
 /// Has the person something of their own for this, and what?
 pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
     let has = |path: &&'static str| {
@@ -192,6 +269,7 @@ pub fn put_start(setup: &Setup, start: &Start) -> io::Result<bool> {
     }
     fs::create_dir_all(to.parent().expect("it's in the home folder"))
         .map_err(|error| at(&to, error))?;
+    remember(setup, &start.file)?;
     let new = setup.state.join("start.new");
     // Not written over: after a stop it may still be another name of a file that is in place.
     match fs::remove_file(&new) {

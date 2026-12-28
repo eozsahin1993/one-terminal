@@ -5,13 +5,15 @@ use std::io;
 
 use super::git::{Fetched, Git, SERVER};
 use super::sync::{BASE, changed_here};
-use super::{App, Setup, System, json};
+use super::{App, Setup, System, defaults, json};
 
 #[derive(Debug, PartialEq)]
 pub struct Status {
     pub shared_theme: Option<String>,
     pub own_theme: Option<String>,
     pub missing_tools: Vec<String>,
+    /// The settings that come with `one` are here as another version of it has them.
+    pub old_defaults: bool,
     pub sync: Sync,
 }
 
@@ -46,6 +48,7 @@ pub fn status(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Resu
         shared_theme: setup.shared_theme()?,
         own_theme: setup.own_theme()?,
         missing_tools,
+        old_defaults: setup.home.join(defaults::FOLDER).is_dir() && !defaults::has_ours(setup),
         sync: sync(setup, system, apps)?,
     })
 }
@@ -116,6 +119,7 @@ impl Status {
             ("own_theme", json::string_or_null(own)),
             ("shared_theme", json::string_or_null(shared)),
             ("missing_tools", json::array(missing)),
+            ("old_defaults", self.old_defaults.to_string()),
             ("syncs", (self.sync != Sync::Off).to_string()),
             ("changed", changed),
             ("server", server),
@@ -146,6 +150,14 @@ impl fmt::Display for Status {
                 Sync::On { .. } => "one pull",
             };
             writeln!(f, "tools    missing: {missing}  ({hint})")?;
+        }
+        if self.old_defaults {
+            let command = if self.sync == Sync::Off {
+                "one init"
+            } else {
+                "one pull"
+            };
+            writeln!(f, "defaults from another version of `one`: {command}")?;
         }
         self.sync.fmt(f)
     }

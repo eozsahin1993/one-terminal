@@ -182,6 +182,10 @@ impl System for Mac {
         unix::private_folder(folder)
     }
 
+    fn remove_folder(&self, folder: &Path) -> io::Result<()> {
+        unix::remove_folder(folder)
+    }
+
     fn link(&self, from: &Path, to: &Path) -> io::Result<()> {
         unix::link(from, to)
     }

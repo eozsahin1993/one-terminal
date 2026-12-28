@@ -24,7 +24,7 @@ use super::git::{Git, Public, SERVER};
 use super::merge::{Merged, merge};
 use super::setup::{entries, is_base, tools_with};
 use super::theme::{SHARED, Theme, switch};
-use super::{App, Setup, System, chezmoi, defaults, keys};
+use super::{App, Setup, System, chezmoi, defaults, keys, plain};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
@@ -100,6 +100,8 @@ pub(super) struct Incoming {
     theirs: Files,
     here: Files,
     merged: Merged,
+    /// What was left alone in this.
+    alone: Parts,
 }
 
 /// Tools that belong here and aren't there.
@@ -186,7 +188,8 @@ impl Syncing<'_> {
             ));
         }
         let base = self.files_at(refs.get(BASE))?;
-        let here = self.here(&[&base], &self.left_alone()?)?;
+        let mut here = self.here(&[&base], &self.left_alone()?)?;
+        self.leave_ours(&mut here.files, &mut base.clone(), &Files::new());
         person.say(&here.left_out.concat())?;
         let diff = diff(&base, &here.files);
         person.say(if diff.is_empty() {
@@ -298,6 +301,7 @@ impl Syncing<'_> {
             person.say("updated the settings that come with `one`\n")?;
         }
         self.take(person, &found)?;
+        self.update_ours(person)?;
         if news.is_empty() {
             person.say("up to date\n")?;
         }
@@ -352,7 +356,7 @@ impl Syncing<'_> {
         let mut start = match refs.get(BACK).or(refs.get(BASE)) {
             Some(commit) => self.git().files(commit)?,
             // Never synced. What `one` itself has put here is no change by the person.
-            None => self.started(&theirs)?,
+            None => self.started(&theirs),
         };
         // What isn't left alone any more is new here: that it's missing doesn't mean that it was
         // deleted.
@@ -361,6 +365,7 @@ impl Syncing<'_> {
         again.retain(|part| !alone.contains(part));
         start.retain(|path, _| !is_in(path, &again));
         let mut here = self.here(&[&start, &base, &theirs], &alone)?;
+        self.leave_ours(&mut here.files, &mut start, &theirs);
         person.say(&here.left_out.concat())?;
         let mut merged = self.merge(&start, &here.files, &theirs)?;
         self.decide(person, yes, &mut merged)?;
@@ -371,23 +376,19 @@ impl Syncing<'_> {
             theirs,
             here: here.files,
             merged,
+            alone,
         })
     }
 
-    /// The files that `one init` started here, as they were then, if the shared setup has them too.
-    fn started(&self, theirs: &Files) -> io::Result<Files> {
+    /// The files that `one` started here, as it did, if the shared setup has them too.
+    fn started(&self, theirs: &Files) -> Files {
         let mut files = Files::new();
-        for start in defaults::STARTS {
-            let path = start.file.path;
-            if let Some(their) = theirs.get(path)
-                && self.setup.home.join(path).exists()
-                && self.has_started(path)?
-            {
-                let text = start.file.text;
-                let shared = self.app(path).and_then(|app| app.without_theme(text));
-                let content = shared.unwrap_or(text.to_string()).into();
+        for file in defaults::owned() {
+            let put = defaults::put_before(self.setup, file.path).pop();
+            if let (Some(put), Some(their)) = (put, theirs.get(file.path)) {
+                let content = self.without_theme(file.path, &put).unwrap_or(put).into();
                 files.insert(
-                    path.to_string(),
+                    file.path.to_string(),
                     File {
                         content,
                         ..their.clone()
@@ -395,7 +396,136 @@ impl Syncing<'_> {
                 );
             }
         }
-        Ok(files)
+        files
+    }
+
+    fn without_theme(&self, path: &str, text: &str) -> Option<String> {
+        match self.app(path) {
+            Some(app) => app.without_theme(text),
+            None => Some(text.to_string()),
+        }
+    }
+
+    fn is_ours(&self, path: &str, content: &[u8]) -> bool {
+        defaults::is_ours(self.setup, path, content, |text| {
+            self.without_theme(path, text)
+        })
+    }
+
+    /// Files that are still as `one` put them there aren't the person's: they are no part of the
+    /// setup. `start` is what counts as the start of both sides, for a merge.
+    fn leave_ours(&self, here: &mut Files, start: &mut Files, theirs: &Files) {
+        here.retain(|path, file| {
+            if !self.is_ours(path, &file.content) {
+                return true;
+            }
+            match start.get(path) {
+                // Shared as it is.
+                Some(shared) if shared == file => true,
+                // It was changed once, and is as ours again.
+                Some(_) => false,
+                // The shared one takes its place. That is no change that gets lost.
+                None if theirs.contains_key(path) => {
+                    start.insert(path.clone(), file.clone());
+                    true
+                }
+                None => false,
+            }
+        });
+    }
+
+    /// The files of ours that nobody has changed, and of which this version of `one` has another.
+    pub(super) fn outdated(&self) -> io::Result<Vec<&'static defaults::File>> {
+        let shared = if self.setup.is_shared() {
+            self.files_at(self.git().refs()?.get(BASE))?
+        } else {
+            Files::new()
+        };
+        let mut outdated = Vec::new();
+        for file in defaults::owned() {
+            let Ok(Some(live)) = self.plain_file(file.path) else {
+                continue;
+            };
+            let is_shared = shared
+                .get(file.path)
+                .is_some_and(|its| its.content == live.content);
+            let new = self.without_theme(file.path, file.text);
+            let is_new = new.is_some_and(|new| new.as_bytes() == live.content);
+            if !is_shared && !is_new && self.is_ours(file.path, &live.content) {
+                outdated.push(file);
+            }
+        }
+        Ok(outdated)
+    }
+
+    /// Puts this version's in their place, and says so.
+    pub(super) fn update_ours(&self, person: &mut dyn Person) -> io::Result<()> {
+        let mut done = Vec::new();
+        for file in self.outdated()? {
+            let text = self.with_own_theme(file.path, file.text.as_bytes())?;
+            defaults::remember(self.setup, file)?;
+            write_whole(&self.setup.home.join(file.path), &self.setup.state, &text)?;
+            if let Some(app) = self.app(file.path) {
+                app.reload(self.system);
+            }
+            done.push(format!("~/{}", file.path));
+        }
+        for file in defaults::owned() {
+            // Neovim puts the list of plugins there by itself, so that is noted in any case.
+            let is_lock = file.path.ends_with("lazy-lock.json")
+                && self.setup.home.join(defaults::FOLDER).is_dir();
+            let is_there = |live: File| self.is_ours(file.path, &live.content);
+            if is_lock
+                || self
+                    .plain_file(file.path)
+                    .ok()
+                    .flatten()
+                    .is_some_and(is_there)
+            {
+                defaults::remember(self.setup, file)?;
+            }
+        }
+        if done.is_empty() {
+            return Ok(());
+        }
+        person.say(&format!(
+            "updated, as you never changed them: {}\n",
+            done.join(", ")
+        ))?;
+        if done.iter().any(|path| path.ends_with("lazy-lock.json")) {
+            person.say("In Neovim, :Lazy restore gets the plugins in these versions\n")?;
+        }
+        Ok(())
+    }
+
+    /// The file as it is now, if nothing else looks after it.
+    fn plain_file(&self, path: &str) -> io::Result<Option<File>> {
+        let alone: Parts = self.looked_after()?.into_keys().collect();
+        if self.is_linked(path) || is_in(path, &alone) {
+            return Ok(None);
+        }
+        self.live(path, None)
+    }
+
+    /// A file that went from the setup is as `one` starts it again, if it starts that one.
+    fn start_again(&self, path: &str) -> io::Result<()> {
+        let start = defaults::STARTS
+            .iter()
+            .find(|start| start.file.path == path);
+        let Some(start) = start.filter(|_| self.setup.home.join(defaults::FOLDER).is_dir()) else {
+            return Ok(());
+        };
+        if self.live(path, None)?.is_some() || path == THEME {
+            return Ok(());
+        }
+        defaults::remember(self.setup, &start.file)?;
+        let text = self.with_own_theme(path, start.file.text.as_bytes())?;
+        write_whole(&self.setup.home.join(path), &self.setup.state, &text)?;
+        if let Some(app) = self.app(path) {
+            self.give_theme(app);
+            app.reload(self.system);
+        }
+        Ok(())
     }
 
     /// All that would change, in words and lines. Fails if it can't be put in place.
@@ -417,8 +547,10 @@ impl Syncing<'_> {
     pub(super) fn take(&self, person: &mut dyn Person, found: &Incoming) -> io::Result<()> {
         self.check(&found.change())?;
         self.change(person, &found.change())?;
-        // As it is now, and not as it was before the question.
-        self.set_list(LEFT_ALONE, &self.looked_after()?.into_keys().collect())
+        // What was left alone didn't come, also if it's a plain folder by now.
+        let mut alone = found.alone.clone();
+        alone.extend(self.looked_after()?.into_keys());
+        self.set_list(LEFT_ALONE, &alone)
     }
 
     /// Parts of the setup that are links to somewhere else, and so are left alone. By their places,
@@ -522,8 +654,10 @@ impl Syncing<'_> {
         let base = self.files_at(refs.get(BASE))?;
         let alone = self.left_alone()?;
         let mut here = self.here(&[&base, &theirs], &alone)?;
+        let mut start = base.clone();
+        self.leave_ours(&mut here.files, &mut start, &theirs);
         person.say(&here.left_out.concat())?;
-        let mut merged = self.merge(&base, &here.files, &theirs)?;
+        let mut merged = self.merge(&start, &here.files, &theirs)?;
         self.decide(person, yes, &mut merged)?;
         leave(&mut here.files, &merged.files, &alone);
         self.keep_if_rewritten(person, &refs, &here.files, &mut merged)?;
@@ -623,6 +757,7 @@ impl Syncing<'_> {
         let was = git.files(now)?;
         let alone = self.left_alone()?;
         let mut here = self.here(&[&was, &git.files(base)?], &alone)?;
+        self.leave_ours(&mut here.files, &mut was.clone(), &Files::new());
         let mut keep = changed(&was, &here.files);
         // What Neovim and herdr have here and was never shared is no change to undo: it stays.
         let mut only_here = self.by_itself()?;
@@ -756,7 +891,10 @@ impl Syncing<'_> {
         let path = self.setup.state.join("lock");
         let lock = fs::File::create(&path).map_err(|error| at(&path, error))?;
         match lock.try_lock() {
-            Ok(()) => Ok(lock),
+            Ok(()) => {
+                plain::mend(self.setup, self.system, self.apps)?;
+                Ok(lock)
+            }
             Err(TryLockError::WouldBlock) => Err(io::Error::other(
                 "another `one` is at work. Try again after it",
             )),
@@ -1112,6 +1250,17 @@ impl Syncing<'_> {
         if !alone.contains(NEOVIM) && neovim.is_dir() {
             self.look_in(&neovim, NEOVIM, paths, left_out)?;
         }
+        // What `one` started, for when the person changes it.
+        for file in defaults::owned().filter(|file| defaults::can_sync(file.path)) {
+            if !paths.contains(file.path)
+                && !is_in(file.path, alone)
+                && !defaults::put_before(self.setup, file.path).is_empty()
+                && self.setup.home.join(file.path).is_file()
+                && !self.is_linked(file.path)
+            {
+                paths.insert(file.path.to_string());
+            }
+        }
         for place in self.apps.iter().filter_map(|app| app.place()) {
             if alone.contains(place) || paths.contains(place) {
                 continue;
@@ -1412,6 +1561,9 @@ impl Syncing<'_> {
                     visible(path)
                 )));
             }
+        }
+        for path in paths.iter().filter(|path| !to.contains_key(*path)) {
+            self.start_again(path)?;
         }
         let report = if paths.iter().any(|path| path == THEME) && to.contains_key(THEME) {
             self.take_theme(&mut kept)?
@@ -1717,7 +1869,9 @@ pub fn changed_here(
     let paths = match refs.get(UNFINISHED) {
         None => {
             let base = syncing.files_at(refs.get(BASE))?;
-            changed(&base, &syncing.here(&[&base], &alone)?.files)
+            let mut here = syncing.here(&[&base], &alone)?.files;
+            syncing.leave_ours(&mut here, &mut base.clone(), &Files::new());
+            changed(&base, &here)
         }
         // What isn't in place yet counts as if it were.
         Some(unfinished) => {
@@ -1733,7 +1887,9 @@ pub fn changed_here(
                     };
                 }
             }
-            changed(&syncing.files_at(parents.get(1))?, &here)
+            let base = syncing.files_at(parents.get(1))?;
+            syncing.leave_ours(&mut here, &mut base.clone(), &Files::new());
+            changed(&base, &here)
         }
     };
     Ok(paths
@@ -1748,6 +1904,29 @@ fn leave(here: &mut Files, to: &Files, alone: &Parts) {
     here.retain(|path, _| !is_in(path, alone));
     let theirs = to.iter().filter(|(path, _)| is_in(path, alone));
     here.extend(theirs.map(|(path, file)| (path.clone(), file.clone())));
+}
+
+/// Writes a file in one go. A stop halfway leaves the old one. `state` is where only the person can
+/// look into, for the new one until then.
+pub(super) fn write_whole(file: &Path, state: &Path, text: &[u8]) -> io::Result<()> {
+    let put = |new: &Path| {
+        fs::write(new, "")?;
+        // First, as it may hold keys.
+        if let Ok(before) = file.metadata() {
+            fs::set_permissions(new, before.permissions())?;
+        }
+        fs::write(new, text)?;
+        fs::rename(new, file)
+    };
+    fs::create_dir_all(file.parent().unwrap_or(file)).map_err(|error| at(file, error))?;
+    let mut beside = file.as_os_str().to_owned();
+    beside.push(".one-new");
+    // Beside it only if the state folder is on another disk.
+    let new = [state.join("file.new"), beside.into()];
+    put(&new[0])
+        .or_else(|_| put(&new[1]))
+        .inspect_err(|_| new.iter().for_each(|new| _ = fs::remove_file(new)))
+        .map_err(|error| at(file, error))
 }
 
 fn short(path: &str) -> String {
