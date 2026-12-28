@@ -40,6 +40,7 @@ git commit -q --allow-empty -m "old history"
 git tag old-tag
 git branch old-branch
 (cd "$here" && git ls-files -z --cached --others --exclude-standard | tar --null -cf - -T -) | tar -xf -
+rm -rf docs/pictures # They take the most time, and the cases below have their own.
 mkdir -p target
 ln -s "$here/target/tools" target/tools
 git add -A
