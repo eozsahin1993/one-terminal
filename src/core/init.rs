@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use super::defaults::{self, STARTS, Start};
 use super::files::{FOLDER, Files, NEOVIM, visible};
+use super::first_version::{self, First};
 use super::git::{Git, Public, SERVER};
 use super::plain;
 use super::setup::entries;
@@ -23,7 +24,7 @@ use super::sync::{
 };
 use super::theme::{SHARED, switch};
 use super::zshrc::{self, Zshrc};
-use super::{Need, Setup};
+use super::{App, Need, Setup};
 
 /// How often to try to delete a folder that something writes in, and how long to wait in between.
 const TRIES: usize = 10;
@@ -41,7 +42,8 @@ const SKILL_LINK: &str = ".claude/skills/one";
 
 /// In the state folder: what `one init` did, and how to undo it.
 const UNDO: &str = "undo";
-const COLORS: &str = "## Colors";
+pub(super) const COLORS: &str = "## Colors";
+pub(super) const NEW_FILES: &str = "## New files, with what you have added since";
 const SHARED_FILES: &str = "## Files from your shared setup. Delete the new ones, and put the copies back: of each file the first, which is the oldest";
 
 /// In the state folder while something is under way that may fail or be stopped, and that can't be
@@ -60,12 +62,16 @@ enum Repo {
     Synced,
     /// The repo is empty.
     Empty(Public),
+    /// It has the first version of one-terminal, which this one replaces.
+    First(Public),
     /// This is in it, and isn't here yet.
     Setup(Box<Incoming>, Public),
 }
 
 /// What is to do.
 struct Plan {
+    /// The first version of one-terminal is here, and this one takes its place.
+    first: Option<First>,
     missing: Missing,
     /// Missing too, but can't be installed: the person said no to what that needs.
     later: Vec<String>,
@@ -88,12 +94,12 @@ impl Syncing<'_> {
     pub fn init(&self, person: &mut dyn Person, place: Option<&str>, ssh: bool) -> io::Result<()> {
         let address = place.map(|place| address(place, ssh)).transpose()?;
         let zshrc = zshrc_file(&self.setup.home);
-        if fs::read(&zshrc).is_ok_and(|text| zshrc::has_bash_model(&text)) {
-            return Err(io::Error::other(format!(
-                "{} loads the first version of one-terminal, which was a clone of a repo. Taking its \
-                 place isn't built yet, so nothing was changed",
-                self.short(&zshrc)
-            )));
+        if self.first_version(&zshrc)?.is_some() && address.is_some() {
+            return Err(io::Error::other(
+                "this machine still has the first version of one-terminal. Nothing was changed.\n\
+                 To replace it, on each of your machines: one init\n\
+                 Only once all of them have this version, on each: the same command again",
+            ));
         }
         if address.is_some() && !self.setup.is_shared() {
             self.check_folder()?;
@@ -168,8 +174,8 @@ impl Syncing<'_> {
         let sends = done?;
         // `push` takes the lock itself.
         drop(lock);
-        if sends {
-            person.say("\nYour setup repo is still empty.\n")?;
+        if let Some(about_repo) = sends {
+            person.say(about_repo)?;
             self.push(person, Yes::Ask)?;
             if !self.git().refs()?.contains_key(BASE) {
                 person.say("To send it later: one push\n")?;
@@ -178,7 +184,7 @@ impl Syncing<'_> {
         Ok(())
     }
 
-    /// True if the setup of this machine is the first one, and is to be sent.
+    /// If the setup of this machine is the first one, and is to be sent: what to say before that.
     fn plan_and_do(
         &self,
         person: &mut dyn Person,
@@ -186,7 +192,7 @@ impl Syncing<'_> {
         connects: bool,
         zshrc: &Path,
         got: bool,
-    ) -> io::Result<bool> {
+    ) -> io::Result<Option<&'static str>> {
         let setup = Setup {
             repo: if connects { new } else { &self.setup.repo }.to_path_buf(),
             home: self.setup.home.clone(),
@@ -198,10 +204,21 @@ impl Syncing<'_> {
             ..*self
         };
         let mut repo = there.look_at_repo(person)?;
+        if matches!(repo, Repo::First(_))
+            && !person.ask(
+                "Your setup repo holds the first version of one-terminal. `one` takes its files out and \
+                 puts your setup there. Its history stays.\n\
+                 A machine that still has the first version breaks at its next `one pull` then. Do all \
+                 your machines have this version by now?",
+            )?
+        {
+            person.say("nothing was changed. On each of the others first: one init\n")?;
+            return Ok(None);
+        }
         let mut plan = self.plan(&repo, zshrc)?;
         let (shown, public) = match &repo {
             Repo::Setup(found, public) => (there.shown(found)?, *public),
-            Repo::Empty(public) => (String::new(), *public),
+            Repo::Empty(public) | Repo::First(public) => (String::new(), *public),
             _ => (String::new(), Public::No),
         };
         if !shown.is_empty() {
@@ -236,7 +253,7 @@ impl Syncing<'_> {
                 } else {
                     "nothing was changed\n"
                 })?;
-                return Ok(false);
+                return Ok(None);
             }
         }
         // All questions come first, so that nobody has to wait for the next one.
@@ -248,7 +265,10 @@ impl Syncing<'_> {
                 "Claude Code is here. Link the skill that tells it how to use `one`, to ~/{SKILL_LINK}?"
             ))?;
         }
-        let links = self.links()?;
+        let mut links = self.links()?;
+        if let Some(first) = &plan.first {
+            links.retain(|path| !first.has_link(path));
+        }
         if !links.is_empty() && person.ask(&self.about_links(&links)?)? {
             for path in &links {
                 let how = format!(
@@ -273,7 +293,7 @@ impl Syncing<'_> {
                     ))?;
                     if !person.ask("Take it over?")? {
                         person.say("The links are plain files now. Nothing else was changed\n")?;
-                        return Ok(false);
+                        return Ok(None);
                     }
                     repo = Repo::Setup(Box::new(now), *public);
                 }
@@ -404,6 +424,9 @@ impl Syncing<'_> {
             }
             return Ok(Repo::Empty(public));
         };
+        if git.has_first_version(server)? {
+            return Ok(Repo::First(public));
+        }
         // First: names that `one` doesn't know may only mean that it's another kind of repo.
         if !git.has_folder(server, "dot_config/one")? {
             return not_ours("isn't a setup");
@@ -414,6 +437,15 @@ impl Syncing<'_> {
 
     fn plan(&self, repo: &Repo, zshrc: &Path) -> io::Result<Plan> {
         let setup = self.setup;
+        let first = self.first_version(zshrc)?;
+        let section = zshrc::look(zshrc, &setup.home, self.system)?;
+        if let (Some(_), Zshrc::Leave(why)) = (&first, &section) {
+            return Err(io::Error::other(format!(
+                "{} loads the first version of one-terminal, and `one` can't change that file: {why}. \
+                 Nothing was changed",
+                self.short(zshrc)
+            )));
+        }
         let nothing = Files::new();
         let (own, comes) = match repo {
             Repo::Setup(found, _) => (found.tools(), found.files()),
@@ -440,6 +472,13 @@ impl Syncing<'_> {
         let mut starts = Vec::new();
         for start in STARTS {
             let path = start.file.path;
+            // What the first version has there, or ours in its place
+            if let Some(takes) = first.as_ref().and_then(|first| first.takes_start(path)) {
+                if takes {
+                    starts.push(start);
+                }
+                continue;
+            }
             if comes_with(start, comes) || (is_co_herdrs(start) && no_co_herdr) {
                 continue;
             }
@@ -472,6 +511,9 @@ impl Syncing<'_> {
                 .into_iter()
                 .next()
                 .map(|theme| (theme, false)),
+            _ if first.as_ref().is_some_and(First::knows_theme) => {
+                first.as_ref().and_then(First::theme)
+            }
             (None, None) => {
                 let start = STARTS.iter().find(|start| start.file.path == THEME);
                 let start = start.map(|start| start.file.text.trim().to_string());
@@ -482,6 +524,7 @@ impl Syncing<'_> {
             || !self.undo_has(COLORS)?
             || setup.state.join(THEME_BEGUN).exists();
         Ok(Plan {
+            first,
             missing,
             later,
             ours: !defaults::has_ours(setup),
@@ -489,7 +532,7 @@ impl Syncing<'_> {
             outdated: self.outdated()?.iter().map(|file| file.path).collect(),
             theirs,
             theme: theme.filter(|_| again),
-            zshrc: zshrc::look(zshrc, &self.setup.home, self.system)?,
+            zshrc: section,
             co_herdr: false,
             skill: false,
         })
@@ -503,6 +546,11 @@ impl Syncing<'_> {
                 list += &format!("  {:<10} {text}\n", if number == 0 { what } else { "" });
             }
         };
+        if let Some(first) = &plan.first {
+            for (what, text) in self.switch_steps(first) {
+                line(what, &text);
+            }
+        }
         if !plan.missing.tools.is_empty() {
             line(
                 "installs",
@@ -537,7 +585,11 @@ impl Syncing<'_> {
             );
         }
         let mut through = BTreeMap::new();
-        for start in &plan.starts {
+        let stays = |start: &&&Start| {
+            let first = plan.first.as_ref();
+            first.is_none_or(|first| first.takes_start(start.file.path).is_none())
+        };
+        for start in plan.starts.iter().filter(stays) {
             if let Some(link) = self.link_to(start.file.path)
                 && let Ok(leads) = self.leads(&link)
             {
@@ -565,8 +617,8 @@ impl Syncing<'_> {
                 &format!("{}. You never changed them", paths.join(", ")),
             );
         }
-        if let Some((theme, _)) = &plan.theme {
-            let apps: Vec<&str> = self.apps.iter().map(|app| app.name()).collect();
+        if let Some((theme, _)) = plan.theme.as_ref().filter(|_| plan.first.is_none()) {
+            let apps: Vec<&str> = self.apps_to_color().iter().map(|app| app.name()).collect();
             line(
                 "colors",
                 &format!(
@@ -582,8 +634,13 @@ impl Syncing<'_> {
             Zshrc::Write(_) => line(
                 "shell",
                 &format!(
-                    "a section of its own in {zshrc}, which loads all this. The rest of that file \
-                     stays as it is"
+                    "a section of its own in {zshrc}, which loads all this{}. The rest of that file \
+                     stays as it is",
+                    if plan.first.is_some() {
+                        ", in the place of the line for the first version"
+                    } else {
+                        ""
+                    }
                 ),
             ),
             Zshrc::Leave(why) => line(
@@ -649,6 +706,9 @@ impl Syncing<'_> {
         if defaults::put_ours(self.setup)? {
             person.say("the settings that come with `one` are in place\n")?;
         }
+        if let Some(first) = &plan.first {
+            self.take_over(person, first, &plan.starts, zshrc)?;
+        }
         let has_co_herdr = self.system.has(CO_HERDR);
         let co_herdrs = STARTS.iter().filter(|start| {
             is_co_herdrs(start) && has_co_herdr && defaults::theirs(self.setup, start).is_none()
@@ -661,10 +721,7 @@ impl Syncing<'_> {
                 continue;
             }
             // Before it's done, here and below: or else a stop in between would leave it unsaid.
-            self.undo(
-                "## New files, with what you have added since",
-                &format!("rm ~/{path}"),
-            )?;
+            self.undo(NEW_FILES, &format!("rm ~/{path}"))?;
             match defaults::put_start(self.setup, start) {
                 Ok(true) => started.push(path),
                 Ok(false) => {}
@@ -710,7 +767,7 @@ impl Syncing<'_> {
         if let Some((theme, own)) = theme {
             let name = if own { &theme } else { SHARED };
             self.begin_theme()?;
-            match switch(self.setup, self.system, self.apps, name) {
+            match switch(self.setup, self.system, &self.apps_to_color(), name) {
                 Ok(switched) => {
                     person.say(&format!("theme: {switched}"))?;
                     self.undo(COLORS, &switched.to_string())?;
@@ -731,6 +788,7 @@ impl Syncing<'_> {
         }
         // Last, when all that it loads is there.
         self.put_section(person, zshrc)?;
+        self.end_switch()?;
         if plan.skill
             && let Err(error) = self.link_skill()
         {
@@ -738,11 +796,14 @@ impl Syncing<'_> {
             failed.push("the skill for Claude Code".to_string());
         }
         self.tell(person)?;
-        let first = matches!(repo, Repo::Empty(_));
         Ok(Outcome {
             failed,
             later: plan.later,
-            first,
+            sends: match repo {
+                Repo::Empty(_) => Some("\nYour setup repo is still empty.\n"),
+                Repo::First(_) => Some("\nNow your setup goes into your repo.\n"),
+                _ => None,
+            },
             alone: matches!(repo, Repo::None),
         })
     }
@@ -752,7 +813,7 @@ impl Syncing<'_> {
         person: &mut dyn Person,
         zshrc: &Path,
         done: &Outcome,
-    ) -> io::Result<bool> {
+    ) -> io::Result<Option<&'static str>> {
         let short = self.short(zshrc);
         let text = fs::read(zshrc).unwrap_or_default();
         for (number, tool) in zshrc::starts_too(&text) {
@@ -760,7 +821,8 @@ impl Syncing<'_> {
                 "{short}, line {number}, starts {tool}. Yours wins, and `one` would start it too: you can take that line out\n"
             ))?;
         }
-        if let Zshrc::Leave(why) = zshrc::look(zshrc, &self.setup.home, self.system)? {
+        let section = zshrc::look(zshrc, &self.setup.home, self.system)?;
+        if let Zshrc::Leave(why) = &section {
             person.say(&format!(
                 "\n{short} is left alone: {why}. Put this at its end yourself:\n\n{}\n",
                 zshrc::SECTION
@@ -786,7 +848,14 @@ impl Syncing<'_> {
             )));
         }
         if done.later.is_empty() {
-            person.say("Done. A new terminal window has it all.\n")?;
+            person.say(&if matches!(section, Zshrc::Leave(_)) {
+                format!(
+                    "Done, but for {short}. Once the lines above are in it, a new terminal window has \
+                     it all.\n"
+                )
+            } else {
+                "Done. A new terminal window has it all.\n".to_string()
+            })?;
         } else {
             person.say(&format!(
                 "Done, but for what isn't installed: {}. It all works without them, with less in it. {}\n",
@@ -797,7 +866,9 @@ impl Syncing<'_> {
                 }
             ))?;
         }
-        if done.alone {
+        if done.alone && first_version::was_here(self.setup) {
+            person.say(&self.after_switch())?;
+        } else if done.alone {
             person.say(&format!(
                 "\nNothing leaves this machine. To have your other machines the same:\n  \
                  1. Make a private repo, and leave it empty: {FORM}\n  \
@@ -805,7 +876,7 @@ impl Syncing<'_> {
                  Any other git server works too: one init <git address>\n"
             ))?;
         }
-        Ok(done.first)
+        Ok(done.sends)
     }
 
     /// Puts the shared setup in place, unless something is different from what the person saw.
@@ -1007,7 +1078,7 @@ impl Syncing<'_> {
     }
 
     /// Notes how to undo something, right before it's done.
-    fn undo(&self, title: &str, how: &str) -> io::Result<()> {
+    pub(super) fn undo(&self, title: &str, how: &str) -> io::Result<()> {
         let file = self.setup.state.join(UNDO);
         let mut text = match fs::read_to_string(&file) {
             Ok(text) => text,
@@ -1047,8 +1118,17 @@ impl Syncing<'_> {
         }
     }
 
+    /// Where the theme goes here. If the machine comes from the first version, its look stays.
+    fn apps_to_color(&self) -> Vec<&dyn App> {
+        if first_version::was_here(self.setup) {
+            self.quiet_apps()
+        } else {
+            self.apps.to_vec()
+        }
+    }
+
     /// A path as people write it.
-    fn short(&self, path: &Path) -> String {
+    pub(super) fn short(&self, path: &Path) -> String {
         match path.strip_prefix(&self.setup.home) {
             Ok(path) => format!("~/{}", visible(&path.to_string_lossy())),
             Err(_) => visible(&path.to_string_lossy()),
@@ -1089,8 +1169,8 @@ struct Outcome {
     failed: Vec<String>,
     /// Not tried.
     later: Vec<String>,
-    /// The repo is still empty.
-    first: bool,
+    /// The repo has no setup yet, so this machine's is sent next: what to say before that.
+    sends: Option<&'static str>,
     /// No repo.
     alone: bool,
 }
@@ -1103,6 +1183,7 @@ impl Plan {
             && self.outdated.is_empty()
             && self.theme.is_none()
             && !matches!(self.zshrc, Zshrc::Write(_))
+            && self.first.is_none()
     }
 }
 
@@ -1120,11 +1201,12 @@ fn is_co_herdrs(start: &Start) -> bool {
     start.file.path.starts_with(".claude/co-herdr/")
 }
 
-/// zsh reads another one if ZDOTDIR says so.
+/// zsh reads another one if ZDOTDIR says so. Outside of the home folder, `zshrc::look` leaves it alone.
 fn zshrc_file(home: &Path) -> PathBuf {
-    let folder = env::var_os("ZDOTDIR").map(PathBuf::from);
-    let folder = folder.filter(|folder| folder.starts_with(home) && folder.is_dir());
-    folder.unwrap_or(home.to_path_buf()).join(".zshrc")
+    let folder = env::var_os("ZDOTDIR").filter(|folder| !folder.is_empty());
+    folder
+        .map_or_else(|| home.to_path_buf(), PathBuf::from)
+        .join(".zshrc")
 }
 
 /// The git address for what the person typed.

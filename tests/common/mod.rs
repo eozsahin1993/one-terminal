@@ -100,7 +100,9 @@ END"#,
         r#"[ "$2" = com.apple.Terminal ] || exit 9
         case $1 in
           export) plutil -convert xml1 -o - "$ROOT/terminal.plist" ;;
-          write) plutil -replace "$3" -string "$4" "$ROOT/terminal.plist" ;;
+          read) plutil -extract "$3" raw "$ROOT/terminal.plist" ;;
+          write) [ "$4" != -string ] || set -- "$1" "$2" "$3" "$5"
+            plutil -replace "$3" -string "$4" "$ROOT/terminal.plist" ;;
           *) exit 9 ;;
         esac"#,
     ),
@@ -417,7 +419,17 @@ impl Machine {
 
     /// Runs `one` in a terminal, with someone who types these answers. What it shows, and its code.
     pub fn typed(&self, args: &[&str], answers: &str) -> (String, i32) {
-        let mut one = self.in_terminal(args);
+        self.typed_with(args, answers, &[])
+    }
+
+    /// The same, with these folders in the environment.
+    pub fn typed_with(
+        &self,
+        args: &[&str],
+        answers: &str,
+        folders: &[(&str, &Path)],
+    ) -> (String, i32) {
+        let mut one = self.in_terminal_with(args, folders);
         let mut shown = Vec::new();
         for answer in answers.lines() {
             if !wait_for_question(&mut one, &mut shown) {
@@ -435,13 +447,26 @@ impl Machine {
 
     /// The same, still running.
     pub fn in_terminal(&self, args: &[&str]) -> Child {
+        self.in_terminal_with(args, &[])
+    }
+
+    fn in_terminal_with(&self, args: &[&str], folders: &[(&str, &Path)]) -> Child {
         let mut script = Command::new("/usr/bin/script");
         script
             .args(["-q", "/dev/null", env!("CARGO_BIN_EXE_one")])
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
-        self.clean(&mut script).spawn().unwrap()
+        self.clean(&mut script)
+            .envs(folders.iter().copied())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Runs a line in a plain shell on this machine.
+    pub fn shell(&self, line: &str) -> Output {
+        let mut shell = Command::new("/bin/sh");
+        self.clean(shell.args(["-c", line])).output().unwrap()
     }
 
     pub fn git(&self, folder: &Path, args: &[&str]) {

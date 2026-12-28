@@ -4,3 +4,7 @@
 # What comes with `one`. Everything below it wins over it, and ~/.gitconfig over all.
 [include]
 	path = ~/.local/share/one/defaults/git.conf
+
+# `git pull` puts your commits on top of what is new. Without these lines, it does what git does.
+[pull]
+	rebase = true

@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::System;
 use super::files::{Files, decode, encode, visible};
+use super::first_version;
 
 /// How long a server may take to answer.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -244,6 +245,9 @@ impl<'a> Git<'a> {
             ids += id;
             ids.push('\n');
         }
+        if first_version::is_its_repo(&names) {
+            return Ok(Files::new());
+        }
         let output = self.output(&["cat-file", "--batch"], ids.as_bytes())?;
         let mut rest = &output[..];
         let mut files = Files::new();
@@ -269,6 +273,18 @@ impl<'a> Git<'a> {
             }
         }
         Ok(files)
+    }
+
+    /// Is this still the first version of one-terminal? It counts as a setup with nothing in it.
+    pub fn has_first_version(&self, commit: &str) -> io::Result<bool> {
+        let list = self.output(
+            &["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit],
+            b"",
+        )?;
+        let list = String::from_utf8_lossy(&list);
+        Ok(first_version::is_its_repo(
+            &list.split('\0').collect::<Vec<_>>(),
+        ))
     }
 
     /// Is there such a folder in it?
