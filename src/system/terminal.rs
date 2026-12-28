@@ -5,7 +5,7 @@
 //! They have names of their own, starting with "One": the person's profiles stay as they are.
 
 use std::env;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -98,6 +98,18 @@ impl App for Terminal {
         let root = entries(&settings, 1);
         let choice = format!("<string>{profile}</string>");
         let mut switched = false;
+        let back: Vec<String> = CHOICES
+            .iter()
+            .filter_map(|key| way_back(key, get(&root, key)))
+            .collect();
+        let kept = self.files.join("before");
+        if !back.is_empty() {
+            // Before the choices change, so that they are never only here. At the end, as earlier
+            // ones may be in it.
+            fs::create_dir_all(&self.files)?;
+            let mut file = File::options().create(true).append(true).open(&kept)?;
+            file.write_all((back.join("\n") + "\n").as_bytes())?;
+        }
         for key in CHOICES {
             if get(&root, key).map(str::trim) != Some(&choice) {
                 run(Command::new("defaults").args(["write", DOMAIN, key, &profile]))?;
@@ -124,6 +136,13 @@ impl App for Terminal {
                 "It has a new profile, {profile}, and opened a window with it."
             ));
         }
+        if !back.is_empty() {
+            took = took.note("New windows had a profile of your own. To go back to it:");
+            for command in back {
+                took = took.note(format!("  {command}"));
+            }
+            took = took.note(format!("Also kept in {}", kept.display()));
+        }
         if !windows_too {
             took = took.note(format!(
                 "For a window that was open: Cmd-I in it, then Profile > {profile}"
@@ -135,6 +154,31 @@ impl App for Terminal {
         }
         Ok(took)
     }
+}
+
+/// The command that sets a choice to what it is now. None if that is a profile of ours.
+fn way_back(key: &str, now: Option<&str>) -> Option<String> {
+    let Some(name) = now.and_then(text) else {
+        return Some(format!("defaults delete {DOMAIN} '{key}'"));
+    };
+    if Theme::all().any(|theme| profile_name(&theme) == name) {
+        return None;
+    }
+    let name = name.replace('\'', r"'\''");
+    Some(format!("defaults write {DOMAIN} '{key}' -string '{name}'"))
+}
+
+/// The text in a property list's `<string>`.
+fn text(value: &str) -> Option<String> {
+    let text = value
+        .trim()
+        .strip_prefix("<string>")?
+        .strip_suffix("</string>")?;
+    Some(
+        text.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
+    )
 }
 
 /// `One Rose Pine` for rose-pine.
@@ -362,6 +406,20 @@ mod tests {
         }
         assert_eq!(data(b"one"), "<data>b25l</data>");
         assert_eq!(data(b"on"), "<data>b24=</data>");
+    }
+
+    #[test]
+    fn the_way_back_to_a_profile() {
+        let back = |name| way_back("K", Some(name));
+        assert_eq!(back("\n\t<string>One Nord</string>"), None);
+        assert_eq!(
+            back("<string>A&amp;'s</string>").unwrap(),
+            r"defaults write com.apple.Terminal 'K' -string 'A&'\''s'"
+        );
+        assert_eq!(
+            way_back("K", None).unwrap(),
+            "defaults delete com.apple.Terminal 'K'"
+        );
     }
 
     #[test]

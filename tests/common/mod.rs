@@ -24,7 +24,17 @@ const HOMEBREW: &[&str] = &[
 /// `defaults` and `open` keep Terminal's settings in a file. All others are looked for only in the
 /// folders of macOS itself.
 const STAND_INS: &[(&str, &str)] = &[
-    ("herdr", "[ ! -e \"$ROOT/herdr-is-off\" ]"),
+    (
+        "herdr",
+        r#"case "$1 $2" in
+          "config check")
+            grep -q "not known" "$HERDR_CONFIG_PATH" 2>/dev/null && { echo "unknown config key"; exit 1; }
+            grep -q "not toml" "$HERDR_CONFIG_PATH" 2>/dev/null && { echo "config parse error"; exit 1; }
+            exit 0 ;;
+          "server reload-config") [ ! -e "$ROOT/herdr-is-off" ] ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
     ("coh", "exit 9"),
     ("osascript", "[ ! -e \"$ROOT/osascript-fails\" ]"),
     (
