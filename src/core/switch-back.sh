@@ -14,7 +14,7 @@ zshrc=@ZSHRC@
 line=@LINE@
 # Each link of the first version: its place in the home folder, a tab, and where it leads.
 links=@LINKS@
-# What wasn't there before. If `one` got to its end, it has a note of each that it put there.
+# What wasn't there before.
 files=@FILES@
 tab=$(printf '\t')
 
@@ -24,6 +24,10 @@ for file in bin/one shell/one.zsh my/herdr.toml; do
     exit 1
   fi
 done
+
+# As while the switch itself is under way: if this is stopped, `one init` goes on from there, and
+# leaves this script as it is. A new one would only know of the links that are back by then.
+printf '%s' "$clone" >"$state/switch-begun"
 
 number=1
 while [ -e "$state/kept/$number" ]; do number=$((number + 1)); done
@@ -51,7 +55,7 @@ if [ -f "$zshrc" ]; then
   if [ "$start" = 0 ] || [ "$end" -le "$start" ]; then start=0 end=0; fi
 fi
 if [ "$has" = 0 ] || [ "$start" != 0 ]; then
-  new=$zshrc.one-back
+  new=$state/zshrc.new
   if [ -f "$zshrc" ]; then
     mkdir -p "$kept"
     cp -p "$zshrc" "$kept/.zshrc"
@@ -96,7 +100,6 @@ END
 # --- What is new
 while read -r place; do
   [ -n "$place" ] || continue
-  if [ ! -e "$state/defaults/$place" ] && [ ! -e "$state/switch-begun" ]; then continue; fi
   away "$place"
   rmdir "$(dirname "$home/$place")" 2>/dev/null || :
 done <<END
@@ -118,14 +121,16 @@ fi
 @COLORS@
 if command -v herdr >/dev/null; then herdr server reload-config >/dev/null 2>&1 || :; fi
 
-# --- Last, what `one` knew about this machine: all above can be done again without it, but the new files
+# --- Last, what `one` knew about this machine: all above can be done again without it
 for file in "$state"/* "$state"/.[!.]*; do
-  case ${file##*/} in kept | lock | switch-back) continue ;; esac
+  case ${file##*/} in kept | lock | switch-back | switch-begun) continue ;; esac
   there "$file" || continue
   mkdir -p "$kept/state"
   mv "$file" "$kept/state/"
   changed=1
 done
+
+rm -f "$state/switch-begun"
 
 if [ -z "$changed" ]; then
   echo "The first version of one-terminal is in place already. Nothing was changed."

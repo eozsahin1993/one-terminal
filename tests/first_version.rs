@@ -355,6 +355,17 @@ fn what_was_changed_since_is_kept() {
 }
 
 #[test]
+fn gits_name_stays_on_the_way_back() {
+    let machine = first_version();
+    fs::remove_file(machine.home(".gitconfig")).unwrap();
+    init(&machine);
+    let mine = read(&machine, ".gitconfig") + "[user]\n\tname = Me\n";
+    write(&machine.home(".gitconfig"), &mine);
+    back(&machine);
+    assert_eq!(read(&machine, ".gitconfig"), mine);
+}
+
+#[test]
 fn what_someone_added_comes_along() {
     let machine = first_version();
     change(&machine, "shell.zsh", |text| {
@@ -579,29 +590,74 @@ fn stopped_anywhere_it_goes_back() {
     });
 }
 
+/// The way back, stopped when it moves something for the nth time. False if it got to its end.
+fn stop_way_back(machine: &Machine, nth: usize) -> bool {
+    let script = read(machine, ".local/state/one/switch-back");
+    let stop = format!(
+        "mv() {{ n=$((${{n:-0}} + 1)); [ $n != {nth} ] || kill -9 $$; command mv \"$@\"; }}\n{script}"
+    );
+    write(&machine.path("stop"), &stop);
+    let ended = machine.shell(&format!("sh '{}'", machine.path("stop").display()));
+    !ended.status.success()
+}
+
 #[test]
-fn a_way_back_that_is_stopped_can_be_run_again() {
+fn a_way_back_that_is_stopped_goes_either_way() {
     let machine = first_version();
     let before = all(&machine);
     init(&machine);
-    // `mv` ends the script when it's called for the nth time, until there are no more calls.
+    let whole = plain(&machine);
     for nth in 1.. {
-        let script = machine.home(".local/state/one/switch-back");
-        let stop = format!(
-            "mv() {{ n=$((${{n:-0}} + 1)); [ $n != {nth} ] || kill -9 $$; command mv \"$@\"; }}\n{}",
-            fs::read_to_string(&script).unwrap()
-        );
-        write(&machine.path("stop"), &stop);
-        let ended = machine.shell(&format!("sh '{}'", machine.path("stop").display()));
-        if ended.status.success() {
+        if !stop_way_back(&machine, nth) {
             assert!(nth > 5, "{nth}");
             break;
         }
         back(&machine);
-        assert_eq!(all(&machine), before, "{nth}");
+        assert_eq!(differ(&all(&machine), &before), [""; 0], "{nth}, back");
+        init(&machine);
+
+        assert!(stop_way_back(&machine, nth), "{nth}");
+        init(&machine);
+        assert_eq!(differ(&plain(&machine), &whole), [""; 0], "{nth}, forth");
+        back(&machine);
+        assert_eq!(
+            differ(&all(&machine), &before),
+            [""; 0],
+            "{nth}, forth and back"
+        );
         init(&machine);
     }
-    assert_eq!(all(&machine), before);
+    assert_eq!(differ(&all(&machine), &before), [""; 0]);
+}
+
+#[test]
+fn stopped_while_it_copies_neovim() {
+    for goes_on in [true, false] {
+        let machine = first_version();
+        change(&machine, "nvim/lua/plugins/mine.lua", |_| {
+            "return {}\n".to_string()
+        });
+        let before = all(&machine);
+        stop(&machine, || !machine.home(".config/nvim").is_symlink());
+        // The link is gone by then, and the copy may not be in its place yet.
+        let (place, copy) = (
+            machine.home(".config/nvim"),
+            machine.home(".config/nvim.one-copy"),
+        );
+        if !copy.exists() {
+            fs::rename(&place, &copy).unwrap();
+        }
+        if goes_on {
+            init(&machine);
+            assert_eq!(
+                read(&machine, ".config/nvim/lua/plugins/mine.lua"),
+                "return {}\n"
+            );
+            assert!(!read(&machine, ".config/nvim/init.lua").contains("one/defaults"));
+        }
+        back(&machine);
+        assert_eq!(differ(&all(&machine), &before), [""; 0], "{goes_on}");
+    }
 }
 
 #[test]

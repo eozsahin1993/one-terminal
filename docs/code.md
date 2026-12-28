@@ -98,7 +98,7 @@ The first version was a model in bash: a clone of the person's repo, with links 
 | `git pull` | does what it did: `~/.config/git/config` starts without our lines for it (`PULL`), so it counts as changed, and syncs |
 
 - **The way back** is `~/.local/state/one/switch-back`, written before anything else changes, with all that it needs in it. It runs without `one`, also after a switch that was stopped halfway, and can be stopped itself. It deletes nothing: what is in the way goes to the next folder in `kept/`. With it, `one`'s own records go there too, or else a second switch would take all that for deleted.
-- **Stopped halfway**: `switch-begun` is there until the end. `one init` goes on, and other commands that change something say so and stop.
+- **Stopped halfway**, there or back: `switch-begun` is there until the end. `one init` goes on with the switch, and other commands that change something say so and stop.
 - **The repo**: a Mac with the first version can't use the new form, and breaks at its next `one pull`. So `one init` first replaces the first version on each machine without the repo, and `one init <repo>` asks if that is done. A repo of the first version counts as a setup with nothing in it (`Git::files`): the first `one push` takes its files out, on top of its history.
 - **Before the clone is deleted**, restart the Mac once. What was started from an old window, as herdr, still hands on where the first version's prompt is.
 

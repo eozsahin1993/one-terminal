@@ -27,7 +27,7 @@ use super::{App, Setup, plain};
 
 /// In the state folder: the script that puts the first version back.
 const BACK: &str = "switch-back";
-/// In the state folder until all is done: where the clone is.
+/// In the state folder until all is done, of the switch or of the way back: where the clone is.
 const BEGUN: &str = "switch-begun";
 const SCRIPT: &str = include_str!("switch-back.sh");
 
@@ -566,7 +566,7 @@ impl Syncing<'_> {
         }
         let (home, state) = (&self.setup.home, &self.setup.state);
         let begun = state.join(BEGUN);
-        // Once something is changed, a new script wouldn't know of it.
+        // Once something is changed, a new script wouldn't know of all links.
         if !begun.exists() {
             let script = self.back_script(first, starts, zshrc);
             write_whole(&state.join(BACK), state, script.as_bytes())?;
@@ -708,8 +708,13 @@ impl Syncing<'_> {
         let started = starts.iter().map(|start| start.file.path);
         let files = started
             .chain(first.files.iter().map(|(path, _)| *path))
-            // Those would be looked for through a link that is back. The folder goes as a whole.
-            .filter(|path| first.takes_start(path).is_none() && !path.starts_with(FOLDER));
+            // Those would be looked for through a link that is back. The folder goes as a whole. And
+            // ~/.gitconfig may have the person's name by then: without it, git couldn't commit.
+            .filter(|path| {
+                first.takes_start(path).is_none()
+                    && !path.starts_with(FOLDER)
+                    && *path != ".gitconfig"
+            });
         let mut files: Vec<&str> = files.collect();
         files.sort_unstable();
         files.dedup();
