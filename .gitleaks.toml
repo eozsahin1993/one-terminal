@@ -1,4 +1,4 @@
-# What ./check.sh looks for in each commit: keys, by gitleaks' own rules, and what is someone's own,
+# What ./check.sh looks for in each commit and its message: keys, by gitleaks' own rules, and what is someone's own,
 # as this repo may be public. For a line that is fine, end it with the comment `gitleaks:allow`.
 [extend]
 useDefault = true
@@ -6,10 +6,14 @@ useDefault = true
 [[rules]]
 id = "home-folder"
 description = "A home folder with someone's name"
-regex = '''/(?:Users|home)/([A-Za-z0-9][A-Za-z0-9._-]*)'''
-secretGroup = 1
+# With what is before it, to tell a web address
+regex = '''([A-Za-z0-9._~:/-]*)/(?:Users|home)/([A-Za-z0-9][A-Za-z0-9._-]*)'''
+secretGroup = 2
 [[rules.allowlists]]
-regexes = ['''^(?:me|you|name|user|someone|runner|Shared)$''']
+regexes = ['''^(?:me|you|name|user|someone|runner|Shared|linuxbrew)$''']
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''^(?:https?://)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?::\d+)?/''']
 
 [[rules]]
 id = "email-address"
@@ -24,6 +28,9 @@ regexes = [
   '''@github\.com$''',
   '''github-actions''',
   '''^41898282\+''',
+  '''^noreply@''',
+  # A picture for sharp screens: icon@2x.png
+  '''@\d+x\.[a-z]+$''',
 ]
 [[rules.allowlists]]
 # The authors that their licenses want named
@@ -36,4 +43,4 @@ regex = '''\b((?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d))
 secretGroup = 1
 [[rules.allowlists]]
 # This machine itself, and those set aside for examples
-regexes = ['''^127\.''', '''^0\.0\.0\.0$''', '''^192\.0\.2\.''', '''^198\.51\.100\.''', '''^203\.0\.113\.''']
+regexes = ['''^127\.''', '''^0\.0\.0\.0$''', '''^1\.2\.3\.4$''', '''^192\.0\.2\.''', '''^198\.51\.100\.''', '''^203\.0\.113\.''']

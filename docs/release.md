@@ -12,8 +12,8 @@ The version, the owner, the description and the license are in `Cargo.toml`, and
 4. **Homebrew:** make a key with `ssh-keygen -t ed25519 -N "" -f tap-key`. `tap-key.pub` becomes a deploy key of `homebrew-tap`, with write access. `tap-key` becomes the secret `TAP_KEY` of the environment `release`, not of the repo. Then delete both files.
 5. **npm:** make an account with two-factor login, and own the scope `@<owner>`: it's your user name, or a free organization. npm lets a workflow publish only packages that exist, so the first version goes out by hand:
    - Set the version to `0.1.0-rc.1`, run the workflow by hand on `main`, and download its artifact `release`.
-   - `npm login`, then `npm publish <file> --access public --tag next` for each file in `npm/`, the one without a system in its name last.
-   - For each of the three packages: `npm trust github <package> --file release.yml --repo <owner>/one-terminal --env release --allow-publish`. This lapses if the workflow hasn't published within 2 days, so do it right before the first real release.
+   - `npm login`, then `npm publish ./npm/<file> --access public --tag next` for each file in the artifact's folder `npm`, the one without a system in its name last.
+   - For each of the three packages: `npm trust github <package> --file release.yml --repo <owner>/one-terminal --env release --allow-publish`. It needs npm 11.15.0 or newer: `npm --version`. The trust lapses if the workflow hasn't published within 2 days, so do it right before the first real release.
    - After that release, choose "Require two-factor authentication and disallow tokens" in each package's settings.
 6. **Last:** set the repo variable `PUBLISH` to `yes`. Without it, a tag only builds and tests.
 

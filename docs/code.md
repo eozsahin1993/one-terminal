@@ -76,7 +76,7 @@ This has files of its own, and shares only its lines in `src/main.rs`, `src/core
 | `lint` | `cargo fmt` and `cargo clippy`, no warnings |
 | `test` | all tests, with the real chezmoi, Neovim, starship, fzf and zoxide, in the versions in `packaging/tools.sh` |
 | `package` | the npm packages: built, installed in a throwaway folder, and run |
-| `secrets` | keys, home folders and addresses in every commit that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
+| `secrets` | keys, home folders and addresses in every commit, and its message, that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
 | `linux` | on Linux only: what works there |
 
 On Linux, all of it builds, and the tests of the core, of `one status` and of the layers pass. The others need a Mac: they use Terminal's settings (`plutil`, `PlistBuddy`), and macOS's `script` for a terminal.
