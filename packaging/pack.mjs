@@ -2,8 +2,8 @@
 //
 //   node packaging/pack.mjs <built> <out> [<tag>]
 //
-// <built> has a folder for each target in targets.json, with the program `one` in it, and
-// Rust's own notices, COPYRIGHT-library.html. <out> gets:
+// <built> has a folder for each target in targets.json (without a tag, some will do), with the
+// program `one` in it, and Rust's own notices, COPYRIGHT-library.html. <out> gets:
 //   npm/     one package per target with the program, and the one that people install
 //   github/  one archive per target, for the formula, and SHA256SUMS
 //   brew/    the formula
@@ -21,7 +21,10 @@ const [built, out, tag] = process.argv.slice(2);
 if (!built || !out) stop("usage: node packaging/pack.mjs <built> <out> [<tag>]");
 if (fs.existsSync(out)) stop(`${out} is there already`);
 
-const targets = JSON.parse(fs.readFileSync(join(root, "packaging/targets.json"), "utf8"));
+const all = JSON.parse(fs.readFileSync(join(root, "packaging/targets.json"), "utf8"));
+// To try the packages, the program for one system is enough. A release needs all.
+const targets = tag ? all : all.filter(({ target }) => fs.existsSync(join(built, target)));
+if (!targets.length) stop(`no program in ${built} for a target of packaging/targets.json`);
 // The version, the owner and the license are all in Cargo.toml, and only there.
 const cargo = JSON.parse(
   run("cargo", ["metadata", "--no-deps", "--locked", "--format-version", "1"], root),

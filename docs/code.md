@@ -54,7 +54,7 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 - **Keys** (`keys.rs`): in lines that aren't on the server yet. It knows the usual forms, and there is no way around it if it's wrong about one.
 - **Public** (`git.rs`): asks the server for the repo over HTTPS without any login, also for an SSH address.
 
-Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST_CHEZMOI=<program>`. Without it they are skipped, and say so. `ONE_TEST_NEEDS_CHEZMOI=1` makes that an error, as in CI.
+Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST_CHEZMOI=<program>`. Without it they are skipped, and say so, as are those in `tests/tools.rs` without Neovim, starship, fzf and zoxide. `ONE_TEST_NEEDS_TOOLS=1` makes that an error, as in `check.sh`, which gets all of them.
 
 ## What comes next
 
@@ -68,4 +68,14 @@ This has files of its own, and shares only its lines in `src/main.rs`, `src/core
 
 ## Checks
 
-`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`, the same as in CI.
+`./check.sh`, before each push: the same as in CI, which runs its parts. It keeps what it needs in `target/`, and installs nothing.
+
+| Part | What |
+|---|---|
+| `lint` | `cargo fmt` and `cargo clippy`, no warnings |
+| `test` | all tests, with the real chezmoi, Neovim, starship, fzf and zoxide, in the versions in `packaging/tools.sh` |
+| `package` | the npm packages: built, installed in a throwaway folder, and run |
+| `secrets` | keys, home folders and addresses in every commit that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
+| `linux` | on Linux only: what works there |
+
+On Linux, all of it builds, and the tests of the core, of `one status` and of the layers pass. The others need a Mac: they use Terminal's settings (`plutil`, `PlistBuddy`), and macOS's `script` for a terminal.
