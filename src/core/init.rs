@@ -14,6 +14,7 @@ use super::Setup;
 use super::defaults::{self, STARTS, Start};
 use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::git::{Git, Public, SERVER};
+use super::plain;
 use super::setup::entries;
 use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, THEME, Yes, at};
 use super::theme::{SHARED, switch};
@@ -32,6 +33,8 @@ const SKILL_LINK: &str = ".claude/skills/one";
 /// In the state folder: what `one init` did, and how to undo it.
 const UNDO: &str = "undo";
 const COLORS: &str = "## Colors";
+const SHARED_FILES: &str =
+    "## Files from your shared setup. Delete the new ones, and put the copies back";
 
 /// In the state folder while something is under way that may fail or be stopped, and that can't be
 /// told from what is there.
@@ -80,6 +83,9 @@ impl Syncing<'_> {
             )));
         }
         let lock = self.lock()?;
+        for place in self.places() {
+            plain::mend(self.setup, place)?;
+        }
         self.check_installer()?;
 
         let new = self.setup.repo.with_extension("new");
@@ -132,7 +138,7 @@ impl Syncing<'_> {
             setup: &setup,
             ..*self
         };
-        let repo = there.look_at_repo(person)?;
+        let mut repo = there.look_at_repo(person)?;
         let mut plan = self.plan(&repo, zshrc)?;
         let (shown, public) = match &repo {
             Repo::Setup(found, public) => (there.shown(found)?, *public),
@@ -142,7 +148,7 @@ impl Syncing<'_> {
         if !shown.is_empty() {
             person.say(&format!("From your shared setup:\n\n{shown}"))?;
         }
-        let list = self.list(&plan, zshrc);
+        let list = self.steps(&plan, zshrc);
         let nothing = shown.is_empty() && plan.is_done() && !connects;
         if nothing {
             person.say(&format!("this machine is set up already\n{list}"))?;
@@ -178,6 +184,37 @@ impl Syncing<'_> {
             plan.skill = person.ask(&format!(
                 "Claude Code is here. Link the skill that tells it how to use `one`, to ~/{SKILL_LINK}?"
             ))?;
+        }
+        let links = self.links()?;
+        if !links.is_empty() && person.ask(&self.about_links(&links)?)? {
+            for path in &links {
+                let how = format!(
+                    "rm -rf ~/{path} && ln -s {} ~/{path}",
+                    quoted(&self.leads(path)?)
+                );
+                self.undo("## Links that are plain files now", &how)?;
+                plain::make_plain(self.setup, self.system, path)?;
+            }
+            self.forget_left_alone()?;
+            // More of the shared setup comes in now than was shown.
+            if let Repo::Setup(found, public) = &repo {
+                let refs = there.git().refs()?;
+                let server = refs.get(SERVER).ok_or(ErrorKind::NotFound)?;
+                let now = there.compare(person, Yes::Ask, &refs, server)?;
+                if !now.is_like(found, &[]) {
+                    person.say(&format!(
+                        "\nWith plain files there, this is all that comes from your shared setup:\n\n{}",
+                        there.shown(&now)?
+                    ))?;
+                    if !person.ask("Take it over?")? {
+                        person.say("The links are plain files now. Nothing else was changed\n")?;
+                        return Ok(false);
+                    }
+                    repo = Repo::Setup(Box::new(now), *public);
+                }
+            } else if matches!(repo, Repo::Synced) {
+                person.say("To get what the other machines have for them: one pull\n")?;
+            }
         }
         person.say("\n")?;
         let done = self.carry_out(person, plan, repo, connects.then_some(new), zshrc)?;
@@ -309,14 +346,14 @@ impl Syncing<'_> {
             starts,
             theirs,
             theme: theme.filter(|_| again),
-            zshrc: zshrc::look(zshrc, self.system)?,
+            zshrc: zshrc::look(zshrc, &self.setup.home, self.system)?,
             co_herdr: false,
             skill: false,
         })
     }
 
     /// One line for each thing that it does.
-    fn list(&self, plan: &Plan, zshrc: &Path) -> String {
+    fn steps(&self, plan: &Plan, zshrc: &Path) -> String {
         let mut list = String::new();
         let mut line = |what: &str, text: &str| {
             for (number, text) in wrapped(text, 74).iter().enumerate() {
@@ -445,8 +482,14 @@ impl Syncing<'_> {
                 "## New files, with what you have added since",
                 &format!("rm ~/{path}"),
             )?;
-            if defaults::put_start(self.setup, start)? {
-                started.push(path);
+            match defaults::put_start(self.setup, start) {
+                Ok(true) => started.push(path),
+                Ok(false) => {}
+                // Something is in the way. The rest doesn't need it.
+                Err(error) => {
+                    person.say(&format!("{error}\n"))?;
+                    failed.push(format!("~/{path}"));
+                }
             }
         }
         let mut theme = plan.theme;
@@ -459,8 +502,17 @@ impl Syncing<'_> {
             let mut person = Listening {
                 person: &mut *person,
                 theme: None,
+                copies: Vec::new(),
             };
-            self.take_setup(&mut person, found, &started)?;
+            for path in found.brings() {
+                self.undo(SHARED_FILES, &format!("New: ~/{}", visible(&path)))?;
+            }
+            let taken = self.take_setup(&mut person, found, &started);
+            // Also if it failed: there may be copies already.
+            for copy in person.copies.drain(..) {
+                self.undo(SHARED_FILES, &copy)?;
+            }
+            taken?;
             if let Some(said) = person.theme {
                 self.undo(COLORS, &said)?;
                 if said.lines().any(|line| line.contains(" failed: ")) {
@@ -526,7 +578,7 @@ impl Syncing<'_> {
                 "{short}, line {number}, starts {tool}. Yours wins, and `one` would start it too: you can take that line out\n"
             ))?;
         }
-        if let Zshrc::Leave(why) = zshrc::look(zshrc, self.system)? {
+        if let Zshrc::Leave(why) = zshrc::look(zshrc, &self.setup.home, self.system)? {
             person.say(&format!(
                 "\n{short} is left alone: {why}. Put this at its end yourself:\n\n{}\n",
                 zshrc::SECTION
@@ -589,7 +641,7 @@ impl Syncing<'_> {
 
     fn put_section(&self, person: &mut dyn Person, zshrc: &Path) -> io::Result<()> {
         // Looked at anew: someone may have changed it since the question.
-        let Zshrc::Write(text) = zshrc::look(zshrc, self.system)? else {
+        let Zshrc::Write(text) = zshrc::look(zshrc, &self.setup.home, self.system)? else {
             return Ok(());
         };
         let short = self.short(zshrc);
@@ -606,8 +658,31 @@ impl Syncing<'_> {
             "## The shell. Do this first, as the rest is loaded from there",
             &how,
         )?;
-        zshrc::write(zshrc, &text)?;
+        zshrc::write(zshrc, &self.setup.state, &text)?;
         person.say(&format!("{short} loads it all now\n"))
+    }
+
+    /// Where the parts of the setup are that could be links.
+    fn places(&self) -> Vec<&'static str> {
+        let apps = self.apps.iter().filter_map(|app| app.place());
+        apps.chain([NEOVIM.trim_end_matches('/')]).collect()
+    }
+
+    fn leads(&self, path: &str) -> io::Result<PathBuf> {
+        let full = self.setup.home.join(path);
+        full.canonicalize().map_err(|error| at(&full, error))
+    }
+
+    fn about_links(&self, links: &[String]) -> io::Result<String> {
+        let mut list = String::new();
+        for path in links {
+            list += &format!("  ~/{path} leads to {}\n", self.short(&self.leads(path)?));
+        }
+        Ok(format!(
+            "\nThese are links, so something else may look after them, and `one` doesn't sync them:\n{list}\
+             Put a copy in the place of each link? What it leads to stays as it is, and is no longer \
+             used from here."
+        ))
     }
 
     fn about_co_herdr(&self) -> String {
@@ -785,6 +860,8 @@ impl Syncing<'_> {
 struct Listening<'a> {
     person: &'a mut dyn Person,
     theme: Option<String>,
+    /// Where files of theirs were kept.
+    copies: Vec<String>,
 }
 
 impl Person for Listening<'_> {
@@ -792,6 +869,10 @@ impl Person for Listening<'_> {
         if let Some(theme) = text.strip_prefix("theme: ") {
             self.theme = Some(theme.to_string());
         }
+        let copies = text
+            .lines()
+            .filter(|line| line.contains(" as it was here is kept: "));
+        self.copies.extend(copies.map(String::from));
         self.person.say(text)
     }
 

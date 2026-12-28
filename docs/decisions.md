@@ -43,7 +43,7 @@ Some people won't want to give their settings away at all, or to let a tool into
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
   | `~/.zshrc`, and what is made for secrets | never: see below |
 
-- If something else looks after one of them, a link to a dotfiles folder or a git repo of its own, `one` leaves it out, and says so.
+- If something else looks after one of them, a link to a dotfiles folder or a git repo of its own, `one` leaves it alone on that machine, and says so: nothing of it is sent, written or taken for deleted. Once it's a plain folder or file, the next `one pull` brings it in.
 - If a second machine has a version of its own, the first `one pull` puts the shared one there, keeps a copy of the other, and says where.
 - `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
 - What looks like a key and isn't one: the person can say so, in a terminal only, for exactly that text. `one` remembers a code of it, not the text, and never shows the line. An agent is told to ask the person.
@@ -82,9 +82,10 @@ As git's, where git has a word for it.
 
 ## What `one init` does to a machine
 
-- It shows all of it in one list, and asks once. co-herdr and the skill for Claude Code have a question each, right after that.
-- What is there stays: a file is only started where there is none. `~/.zshrc` gets one section. If it's a link, is read only, or belongs to the person's own chezmoi, `one` leaves it alone and shows the lines.
+- It shows all of it in one list, and asks once. co-herdr, the skill for Claude Code and links have a question each, right after that.
+- What is there stays: a file is only started where there is none. `~/.zshrc` gets one section. If it's a link or in a folder that is one, has a second name, is read only, or belongs to the person's own chezmoi, `one` leaves it alone and shows the lines.
 - Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there. Homebrew's own installer is never run: `one init` says how to get it.
+- Where herdr's config or `~/.config/nvim` is a link, it asks whether to put a copy in its place, so that it can sync. What the link leads to stays as it is. A git repo of its own is left alone.
 - co-herdr has its own installer, so `one init` says what that changes.
 - It can be stopped anywhere, and run again.
 - `~/.local/state/one/undo` says what it did, and how to undo each part.

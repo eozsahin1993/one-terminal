@@ -28,38 +28,55 @@ pub enum Zshrc {
 }
 
 /// Looks at the file, and changes nothing.
-pub fn look(file: &Path, system: &dyn System) -> io::Result<Zshrc> {
-    let about = match file.symlink_metadata() {
-        Ok(about) => about,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(Zshrc::Write(SECTION.into()));
-        }
+pub fn look(file: &Path, home: &Path, system: &dyn System) -> io::Result<Zshrc> {
+    // Asked before the file is read, as this takes a while.
+    let why = whose(file, home, system)?;
+    let text = match fs::read(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+        Err(_) if why.is_some() => Vec::new(),
         Err(error) => return Err(at(file, error)),
     };
-    let real = file.is_file();
-    let text = if real {
-        fs::read(file).map_err(|error| at(file, error))?
-    } else {
-        Vec::new()
-    };
     let new = with_section(&text);
-    if new == Zshrc::Has {
-        return Ok(new);
+    Ok(match why {
+        Some(why) if new != Zshrc::Has => Zshrc::Leave(why.to_string()),
+        _ => new,
+    })
+}
+
+/// Why it may not be only the person's to change, if so.
+fn whose(file: &Path, home: &Path, system: &dyn System) -> io::Result<Option<&'static str>> {
+    let mut folders = file
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| *folder != home);
+    if folders.any(Path::is_symlink) {
+        return Ok(Some(
+            "it's in a folder that is a link, so another dotfiles tool may look after it",
+        ));
     }
-    let leave = |why: &str| Ok(Zshrc::Leave(why.to_string()));
-    if about.is_symlink() {
-        return leave("it's a link, so another dotfiles tool may look after it");
-    }
-    if !real {
-        return leave("it's no plain file");
-    }
-    if about.permissions().readonly() {
-        return leave("it's set to read only");
-    }
-    if chezmoi::has(file, system) {
-        return leave("your own chezmoi looks after it");
-    }
-    Ok(new)
+    let about = match file.symlink_metadata() {
+        Ok(about) => about,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(at(file, error)),
+    };
+    Ok(if about.is_symlink() {
+        Some("it's a link, so another dotfiles tool may look after it")
+    } else if !about.is_file() {
+        Some("it's no plain file")
+    } else if about.permissions().readonly() {
+        Some("it's set to read only")
+    } else if system
+        .access(file)
+        .map_err(|error| at(file, error))?
+        .has_twin
+    {
+        Some("the same file has another name too, so another dotfiles tool may look after it")
+    } else if chezmoi::has(file, system) {
+        Some("your own chezmoi looks after it")
+    } else {
+        None
+    })
 }
 
 fn with_section(text: &[u8]) -> Zshrc {
@@ -104,20 +121,25 @@ fn with_section(text: &[u8]) -> Zshrc {
     Zshrc::Write(new)
 }
 
-/// Writes it in one go. A stop halfway leaves the old one.
-pub fn write(file: &Path, text: &[u8]) -> io::Result<()> {
-    let mut new = file.as_os_str().to_owned();
-    new.push(format!(".one-{}", std::process::id()));
-    let new = Path::new(&new);
-    let put = || {
-        fs::write(new, text)?;
+/// Writes it in one go. A stop halfway leaves the old one. `state` is where only the person can
+/// look into, for the new one until then.
+pub fn write(file: &Path, state: &Path, text: &[u8]) -> io::Result<()> {
+    let put = |new: &Path| {
+        fs::write(new, "")?;
+        // First, as it may hold keys.
         if let Ok(before) = file.metadata() {
             fs::set_permissions(new, before.permissions())?;
         }
+        fs::write(new, text)?;
         fs::rename(new, file)
     };
-    put()
-        .inspect_err(|_| _ = fs::remove_file(new))
+    let mut beside = file.as_os_str().to_owned();
+    beside.push(".one-new");
+    // Beside it only if the state folder is on another disk.
+    let new = [state.join("zshrc.new"), beside.into()];
+    put(&new[0])
+        .or_else(|_| put(&new[1]))
+        .inspect_err(|_| new.iter().for_each(|new| _ = fs::remove_file(new)))
         .map_err(|error| at(file, error))
 }
 
@@ -166,6 +188,28 @@ mod tests {
         assert_eq!(written("a"), format!("a\n\n{SECTION}"));
         let new = [b"\xff\n\n".as_slice(), SECTION.as_bytes()].concat();
         assert_eq!(with_section(b"\xff\n"), Zshrc::Write(new));
+    }
+
+    #[test]
+    fn a_folder_that_is_a_link_is_left() {
+        struct Nothing;
+        impl System for Nothing {
+            fn has(&self, _: &str) -> bool {
+                false
+            }
+            fn run_within(
+                &self,
+                _: &mut std::process::Command,
+                _: std::time::Duration,
+            ) -> io::Result<Option<std::process::ExitStatus>> {
+                Ok(None)
+            }
+        }
+        // On a Mac, /etc is a link to a folder.
+        if Path::new("/etc").is_symlink() {
+            let found = look(Path::new("/etc/no-such-file"), Path::new("/"), &Nothing).unwrap();
+            assert!(matches!(found, Zshrc::Leave(_)));
+        }
     }
 
     #[test]

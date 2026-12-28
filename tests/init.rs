@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -573,7 +574,7 @@ fn what_failed_is_done_the_next_time() {
 
 #[test]
 fn a_zshrc_of_someone_else() {
-    for dotfiles in ["link", "chezmoi", "read only", "broken marks"] {
+    for dotfiles in ["link", "chezmoi", "read only", "twin", "broken marks"] {
         let machine = Machine::new();
         let zshrc = machine.home(".zshrc");
         write(&zshrc, "mine\n");
@@ -582,6 +583,7 @@ fn a_zshrc_of_someone_else() {
                 fs::rename(&zshrc, machine.home("dotfiles")).unwrap();
                 symlink(machine.home("dotfiles"), &zshrc).unwrap();
             }
+            "twin" => fs::hard_link(&zshrc, machine.home("dotfiles")).unwrap(),
             "chezmoi" => machine.program("chezmoi", "[ \"$2\" = source-path ]"),
             "read only" => fs::set_permissions(&zshrc, fs::Permissions::from_mode(0o444)).unwrap(),
             _ => write(&zshrc, "# >>> one-terminal\nmine\n"),
@@ -685,4 +687,161 @@ fn init_is_quick() {
     let start = Instant::now();
     init(&machine, &[], "y\n");
     println!("init without installing: {:?}", start.elapsed());
+}
+
+/// Someone whose Neovim and herdr are links into a dotfiles folder.
+fn with_links() -> Option<Machine> {
+    let machine = lived_in()?;
+    fs::create_dir(machine.home("dots")).unwrap();
+    for (place, dots) in [
+        (".config/nvim", "dots/nvim"),
+        (".config/herdr/config.toml", "dots/herdr.toml"),
+    ] {
+        fs::rename(machine.home(place), machine.home(dots)).unwrap();
+        symlink(machine.home(dots), machine.home(place)).unwrap();
+    }
+    write(&machine.home("dots/nvim/.git/HEAD"), "x\n");
+    write(&machine.home("dots/shared.lua"), "-- mine\n");
+    symlink("../shared.lua", machine.home("dots/nvim/out.lua")).unwrap();
+    symlink("init.vim", machine.home("dots/nvim/in.vim")).unwrap();
+    Some(machine)
+}
+
+/// Only what is in `dots/`.
+fn dots(machine: &Machine) -> BTreeMap<String, String> {
+    let mut files = all(machine);
+    files.retain(|file, _| file.starts_with("dots/"));
+    files
+}
+
+#[test]
+fn links_become_plain_files_after_a_yes() {
+    let Some(first) = first() else { return };
+    let mut machine = with_links().unwrap();
+    machine.share_github(&first);
+    let before = dots(&machine);
+    // The setup, no co-herdr, no skill, the links, and all that then comes.
+    let shown = init(&machine, &["me"], "y\nn\nn\ny\ny\n");
+    assert!(
+        shown.contains("~/.config/nvim leads to ~/dots/nvim"),
+        "{shown}"
+    );
+    assert_eq!(dots(&machine), before, "what they lead to stays");
+    let after = all(&machine);
+    assert!(!machine.home(".config/nvim").is_symlink());
+    assert!(!machine.home(".config/nvim/.git").exists());
+    assert_eq!(after[".config/nvim/lua/mine.lua"], "-- mine\n");
+    assert_eq!(after[".config/nvim/in.vim"], "init.vim");
+    assert_eq!(read(&machine, ".config/nvim/out.lua"), "-- mine\n");
+    assert!(
+        after.contains_key(".config/nvim/init.lua"),
+        "from the shared setup"
+    );
+    assert!(read(&machine, ".config/herdr/config.toml").contains("sidebar_width = 28"));
+    let undo = &after[".local/state/one/undo"];
+    assert!(undo.contains("rm -rf ~/.config/nvim && ln -s '"), "{undo}");
+    let status = machine.status();
+    assert!(
+        status.contains("nvim/lua/mine.lua"),
+        "it syncs now: {status}"
+    );
+}
+
+#[test]
+fn links_stay_after_a_no_or_come_first() {
+    let Some(machine) = with_links() else { return };
+    machine.github_repo("me");
+    let before = all(&machine);
+    let shown = init(&machine, &["me"], "y\nn\nn\nn\ny\n");
+    assert!(machine.home(".config/nvim").is_symlink(), "{shown}");
+    assert!(machine.home(".config/herdr/config.toml").is_symlink());
+    assert_eq!(
+        all(&machine)["dots/nvim/init.vim"],
+        before["dots/nvim/init.vim"]
+    );
+
+    // On the first machine, they go along.
+    let machine = with_links().unwrap();
+    let server = machine.github_repo("me");
+    init(&machine, &["me"], "y\nn\nn\ny\ny\n");
+    let sent = Command::new("git")
+        .arg("--git-dir")
+        .arg(server)
+        .args(["ls-tree", "-r", "--name-only", "main"])
+        .output()
+        .unwrap();
+    let sent = String::from_utf8(sent.stdout).unwrap();
+    assert!(sent.contains("dot_config/nvim/lua/mine.lua"), "{sent}");
+    assert!(sent.contains("dot_config/herdr/config.toml"), "{sent}");
+}
+
+#[test]
+fn a_link_that_was_being_replaced() {
+    // Stopped after the link was moved away, and before the copy took its place. And before that.
+    let machine = Machine::new();
+    write(&machine.home(".config/nvim.one-copy/init.vim"), "mine\n");
+    init(&machine, &[], "y\n");
+    assert_eq!(read(&machine, ".config/nvim/init.vim"), "mine\n");
+    write(&machine.home(".config/nvim.one-copy/init.vim"), "a copy\n");
+    write(
+        &machine.home(".config/nvim.one-copying/init.vim"),
+        "half a copy\n",
+    );
+    init(&machine, &[], "n\n");
+    assert_eq!(read(&machine, ".config/nvim/init.vim"), "mine\n");
+    assert!(!all(&machine).keys().any(|file| file.contains(".one-cop")));
+}
+
+#[test]
+fn a_second_machine_can_go_back_and_is_done() {
+    let Some(first) = first() else { return };
+    let mut second = lived_in().unwrap();
+    second.share_github(&first);
+    init(&second, &["me"], "y\ny\ny\n");
+    let undo = read(&second, ".local/state/one/undo");
+    for how in [
+        "New: ~/.config/one/shell.zsh",
+        "~/.config/herdr/config.toml as it was here is kept: ",
+        "defaults write com.apple.Terminal",
+    ] {
+        assert!(undo.contains(how), "{how}: {undo}");
+    }
+    assert!(init(&second, &[], "").starts_with("this machine is set up already"));
+}
+
+#[test]
+fn herdrs_file_in_other_capitals_and_a_neovim_repo() {
+    let Some(first) = first() else { return };
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    write(&second.home(".config/herdr/Config.toml"), "# mine\n");
+    write(&second.home(".config/nvim/.git/HEAD"), "x\n");
+    write(&second.home(".config/nvim/init.lua"), "-- mine\n");
+    init(&second, &["me"], "y\nn\nn\n");
+    assert!(read(&second, ".config/herdr/Config.toml").contains("# mine\n"));
+    assert_eq!(read(&second, ".config/nvim/init.lua"), "-- mine\n");
+}
+
+#[test]
+fn a_start_that_was_stopped_right_after() {
+    let machine = Machine::new();
+    let btop = machine.home(".config/btop/btop.conf");
+    write(&btop, "mine\n");
+    write(&machine.setup.state.join("x"), "");
+    fs::hard_link(&btop, machine.setup.state.join("start.new")).unwrap();
+    init(&machine, &[], "y\n");
+    assert_eq!(read(&machine, ".config/btop/btop.conf"), "mine\n");
+}
+
+#[test]
+fn a_file_in_the_place_of_a_folder() {
+    let machine = Machine::new();
+    write(&machine.home(".config/btop"), "mine\n");
+    let shown = stopped(&machine, &[], "y\n");
+    assert!(
+        shown.contains("this didn't work: ~/.config/btop/btop.conf"),
+        "{shown}"
+    );
+    assert_eq!(read(&machine, ".zshrc"), SECTION);
+    assert_eq!(read(&machine, ".config/btop"), "mine\n");
 }

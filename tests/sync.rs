@@ -1165,6 +1165,9 @@ fn neovims_settings_go_around() {
     // A new one, on the other machine, and a word for the spell checker.
     write(&nvim(&second, "lua/plugins/new.lua"), "return {}\n");
     write(&nvim(&second, "spell/en.utf-8.add"), "herdr\n");
+    // Modules of the person's own, by names that Neovim has for other things too.
+    write(&nvim(&second, "lua/session/init.lua"), "return 1\n");
+    write(&nvim(&second, ".stylua.toml"), "column_width = 90\n");
     write(
         &nvim(&second, "lazy-lock.json"),
         "{\n  \"a\": 1,\n  \"b\": 1,\n  \"c\": 1\n}\n",
@@ -1184,6 +1187,8 @@ fn neovims_settings_go_around() {
         "return {}\n"
     );
     assert_eq!(read(&first, ".config/nvim/spell/en.utf-8.add"), "herdr\n");
+    assert!(nvim(&first, "lua/session/init.lua").exists());
+    assert!(nvim(&first, ".stylua.toml").exists());
     let lock = ".config/nvim/lazy-lock.json";
     assert_eq!(read(&first, lock), read(&second, lock));
     assert!(has_kept(&first, lock, mine));
@@ -1287,4 +1292,243 @@ fn only_the_person_says_that_it_is_no_key() {
     agent(&["add", file.to_str().unwrap()]);
     typed(&machine, &["add", file.to_str().unwrap()], "y\n");
     push(&machine);
+}
+
+#[test]
+fn a_herdr_config_by_another_spelling() {
+    let Some((first, second)) = two() else { return };
+    let other = second.home(".config/herdr/Config.toml");
+    fs::remove_file(second.home(HERDR)).unwrap();
+    write(&other, "precious = 1\n");
+    write(&first.home(HERDR), "shared = 1\n");
+    push(&first);
+    let shown = pull(&second);
+    assert!(shown.contains("spelled in another way"), "{shown}");
+    assert_eq!(fs::read_to_string(&other).unwrap(), "precious = 1\n");
+}
+
+#[test]
+fn a_theme_part_of_ones_own_is_kept_and_told() {
+    let Some((first, second)) = two() else { return };
+    let mine = "[theme]\nname = \"mine\"\n";
+    write(&second.home(HERDR), mine);
+    write(&first.home(".config/one/theme"), "vesper\n");
+    push(&first);
+    // Killed when herdr is told of it: the file has the new theme already.
+    second.program("herdr", "[ \"$1\" = server ] && kill -9 $PPID; exit 0");
+    second.typed(&["pull"], "y\n");
+    second.program("herdr", "exit 0");
+    assert!(read(&second, HERDR).contains("vesper"));
+    let shown = typed(&second, &["pull"], "");
+    assert!(
+        shown.contains("config.toml as it was here is kept"),
+        "{shown}"
+    );
+    assert!(has_kept(&second, HERDR, mine));
+}
+
+#[test]
+fn herdr_with_its_settings_somewhere_else() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(HERDR), "a = 1\n");
+    push(&first);
+    pull(&second);
+    // With an empty line and a theme more, which must not be sent.
+    write(&first.home(HERDR), "a = 1\n\n\n[theme]\nname = \"mine\"\n");
+    write(&first.home(TOOLS), "fd\n");
+    let run = |args: &[&str]| {
+        let mut one = first.command(args);
+        let output = one
+            .env("HERDR_CONFIG_PATH", first.home("else.toml"))
+            .output();
+        let output = output.unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let shown = run(&["push", "--show"]);
+    assert!(
+        shown.contains("are somewhere else") && !shown.contains("[theme]"),
+        "{shown}"
+    );
+    let code = shown.trim_end().rsplit(' ').next().unwrap();
+    run(&["push", "--yes", code]);
+    pull(&second);
+    assert!(read(&second, HERDR).starts_with("a = 1\n"));
+    pull(&first);
+    assert!(typed(&first, &["push"], "").contains("nothing to send"));
+}
+
+#[test]
+fn a_theme_in_an_odd_place() {
+    for theme in ["theme.name = \"mine\"", "theme = { name = \"mine\" }"] {
+        let Some((first, second)) = two() else { return };
+        write(&second.home(HERDR), theme);
+        write(&first.home(HERDR), "a = 1\n\n[ui]\nb = 1\n\n[c]\nd = 1\n");
+        push(&first);
+        pull(&second);
+        assert_eq!(
+            read(&second, HERDR),
+            format!("{theme}\na = 1\n\n[ui]\nb = 1\n\n[c]\nd = 1\n")
+        );
+        // Between other tables, it's still only a theme.
+        let between = "a = 1\n\n[ui]\nb = 1\n\n[theme]\nname = \"x\"\n\n[c]\nd = 1\n";
+        write(&first.home(HERDR), between);
+        assert!(typed(&first, &["diff"], "").contains("nothing was changed"));
+    }
+}
+
+/// What something else looks after on a machine isn't sent, nor written, nor taken for deleted.
+#[test]
+fn left_out_means_left_alone() {
+    for is_link in [true, false] {
+        let Some((first, second)) = two() else { return };
+        let init = ".config/nvim/init.lua";
+        let folder = second.home(".config/nvim");
+        write(&first.home(init), "shared\n");
+        push(&first);
+        if is_link {
+            write(&second.home("dotfiles/init.lua"), "mine\n");
+            symlink(second.home("dotfiles"), &folder).unwrap();
+        } else {
+            write(&folder.join(".git/HEAD"), "x\n");
+            write(&second.home(init), "mine\n");
+        }
+        // The rest comes all the same.
+        write(&first.home(TOOLS), "fd\n");
+        push(&first);
+        let shown = pull(&second);
+        assert!(shown.contains("left out: ~/.config/nvim"), "{shown}");
+        assert_eq!(read(&second, TOOLS), "fd\n");
+        assert_eq!(read(&second, init), "mine\n");
+        assert!(!second.status().contains("nvim"));
+        write(&second.home(init), "mine again\n");
+        assert!(typed(&second, &["push"], "").contains("nothing to send"));
+        typed(&second, &["back"], "");
+        pull(&second);
+        assert_eq!(read(&second, init), "mine again\n");
+        let output = second.one(&["add", second.home(init).to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(1));
+
+        // No longer: it's missing here, but nobody deleted it.
+        if is_link {
+            fs::remove_file(&folder).unwrap();
+        } else {
+            fs::remove_dir_all(&folder).unwrap();
+        }
+        assert!(!second.status().contains("nvim"));
+        let shown = typed(&second, &["push"], "");
+        assert!(shown.contains("until the next one pull"), "{shown}");
+        assert!(shown.contains("nothing to send"), "{shown}");
+        pull(&second);
+        assert_eq!(read(&second, init), "shared\n");
+        // From now on it is.
+        fs::remove_file(second.home(init)).unwrap();
+        push(&second);
+        pull(&first);
+        assert!(!first.home(init).exists());
+    }
+}
+
+/// Shared from here, and then moved to a dotfiles folder.
+#[test]
+fn a_neovim_that_became_a_link() {
+    let Some((first, second)) = two() else { return };
+    let init = ".config/nvim/init.lua";
+    write(&second.home(init), "shared\n");
+    push(&second);
+    pull(&first);
+    fs::rename(second.home(".config/nvim"), second.home("dotfiles")).unwrap();
+    symlink(second.home("dotfiles"), second.home(".config/nvim")).unwrap();
+    write(&second.home("dotfiles/init.lua"), "mine\n");
+    assert!(typed(&second, &["push"], "").contains("nothing to send"));
+    write(&first.home(init), "newer\n");
+    push(&first);
+    pull(&second);
+    assert_eq!(read(&second, init), "mine\n");
+
+    // A folder of its own again, with something else in it: the shared one, and a copy.
+    fs::remove_file(second.home(".config/nvim")).unwrap();
+    fs::rename(second.home("dotfiles"), second.home(".config/nvim")).unwrap();
+    pull(&second);
+    assert_eq!(read(&second, init), "newer\n");
+    assert!(has_kept(&second, init, "mine\n"));
+}
+
+/// Something else starts to look after it between the plan and the writing.
+#[test]
+fn left_alone_since_it_was_planned() {
+    let init = ".config/nvim/init.lua";
+    let shared = || {
+        let (first, second) = two()?;
+        write(&first.home(init), "one\n");
+        write(&first.home(HERDR), "shared = 1\n");
+        push(&first);
+        pull(&second);
+        write(&first.home(init), "two\n");
+        write(&first.home(HERDR), "shared = 2\n");
+        push(&first);
+        Some((first, second))
+    };
+    let other = |machine: &Machine| {
+        fs::remove_file(machine.home(HERDR)).unwrap();
+        let other = machine.home(".config/herdr/Config.toml");
+        write(&other, "precious = 1\n");
+        other
+    };
+
+    // While it asks.
+    let Some((_first, second)) = shared() else {
+        return;
+    };
+    let mut one = second.in_terminal(&["pull"]);
+    assert!(wait_for_question(&mut one, &mut Vec::new()));
+    let herdr = other(&second);
+    one.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
+    assert_eq!(ended(one).1, 0);
+    assert_eq!(fs::read_to_string(&herdr).unwrap(), "precious = 1\n");
+    assert_eq!(read(&second, init), "two\n");
+    fs::remove_file(&herdr).unwrap();
+    assert!(typed(&second, &["push"], "").contains("nothing to send"));
+    pull(&second);
+    assert!(read(&second, HERDR).starts_with("shared = 2\n"));
+
+    // After it was killed, before anything was written.
+    for is_link in [true, false] {
+        let Some((_first, second)) = shared() else {
+            return;
+        };
+        around_chezmoi(&second, "kill -9 $PPID; exit 1", "");
+        second.typed(&["pull"], "y\n");
+        chezmoi_again(&second);
+        let herdr = other(&second);
+        if is_link {
+            fs::rename(second.home(".config/nvim"), second.home("dotfiles")).unwrap();
+            symlink(second.home("dotfiles"), second.home(".config/nvim")).unwrap();
+        } else {
+            write(&second.home(".config/nvim/.git/HEAD"), "x\n");
+        }
+        assert!(!second.status().contains("only here"));
+        assert!(typed(&second, &["pull"], "").contains("finished first"));
+        assert_eq!(read(&second, init), "one\n");
+        assert_eq!(fs::read_to_string(&herdr).unwrap(), "precious = 1\n");
+        assert!(typed(&second, &["push"], "").contains("nothing to send"));
+    }
+}
+
+#[test]
+fn left_alone_is_remembered_by_a_mere_look() {
+    for look in ["diff", "status"] {
+        let Some((first, second)) = two() else { return };
+        let folder = second.home(".config/nvim");
+        write(&first.home(".config/nvim/init.lua"), "x\n");
+        push(&first);
+        pull(&second);
+        fs::rename(&folder, second.home("dotfiles")).unwrap();
+        symlink(second.home("dotfiles"), &folder).unwrap();
+        typed(&second, &[look], "");
+        fs::remove_file(&folder).unwrap();
+        assert!(typed(&second, &["push"], "").contains("nothing to send"));
+        pull(&second);
+        assert!(folder.join("init.lua").exists());
+    }
 }

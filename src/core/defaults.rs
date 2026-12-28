@@ -193,6 +193,11 @@ pub fn put_start(setup: &Setup, start: &Start) -> io::Result<bool> {
     fs::create_dir_all(to.parent().expect("it's in the home folder"))
         .map_err(|error| at(&to, error))?;
     let new = setup.state.join("start.new");
+    // Not written over: after a stop it may still be another name of a file that is in place.
+    match fs::remove_file(&new) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(at(&new, error)),
+        _ => {}
+    }
     fs::write(&new, start.file.text).map_err(|error| at(&new, error))?;
     // Unlike a rename, a link never takes the place of a file.
     let put = match fs::hard_link(&new, &to) {

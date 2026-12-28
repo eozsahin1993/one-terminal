@@ -20,26 +20,31 @@ pub const FOLDER: &str = ".config/one/";
 /// Neovim's settings, which belong to the setup too: but not what `made_by_neovim` says.
 pub const NEOVIM: &str = ".config/nvim/";
 
-/// Is this file or folder one that Neovim or a plugin makes on each machine?
-pub fn made_by_neovim(name: &str) -> bool {
-    const NAMES: &[&str] = &[
-        "backup",
-        "node_modules",
-        "packer_compiled.lua",
-        "plugged",
-        "session",
-        "sessions",
-        "shada",
-        "swap",
-        "undo",
-        "undodir",
-        "view",
+/// Is this file or folder one that Neovim or a plugin makes on each machine? `path` starts at
+/// Neovim's folder. Hidden files count as such, but for the settings of tools that go with it.
+pub fn made_by_neovim(path: &str) -> bool {
+    // Only right in Neovim's folder: below `lua/` they are the person's modules.
+    const FOLDERS: &[&str] = &[
+        "backup", "plugged", "session", "sessions", "shada", "swap", "undo", "undodir", "view",
     ];
     // Lists of words that Neovim compiles from the person's own, which is `.add`.
     const ENDS: &[&str] = &[".spl", ".sug", ".swp", ".swo", ".log"];
-    NAMES.contains(&name) || ENDS.iter().any(|end| name.ends_with(end))
+    const SETTINGS: &[&str] = &[
+        ".editorconfig",
+        ".gitignore",
+        ".luacheckrc",
+        ".luarc.json",
+        ".luarc.jsonc",
+        ".neoconf.json",
+        ".styluaignore",
+        ".stylua.toml",
+    ];
+    let name = path.rsplit('/').next().unwrap_or(path);
+    FOLDERS.contains(&path)
+        || ["node_modules", "packer_compiled.lua"].contains(&name)
+        || ENDS.iter().any(|end| name.ends_with(end))
+        || (name.starts_with('.') && !SETTINGS.contains(&name))
 }
-
 /// Every word that chezmoi reads at the start of a name.
 const PREFIXES: &[&str] = &[
     "after_",

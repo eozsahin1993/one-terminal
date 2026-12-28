@@ -9,6 +9,7 @@ mod init;
 mod json;
 mod keys;
 mod merge;
+mod plain;
 mod setup;
 mod status;
 mod sync;
@@ -77,4 +78,6 @@ pub struct Access {
     /// None if every file here is private, so it says nothing about this one.
     pub private: Option<bool>,
     pub executable: bool,
+    /// The same file has another name too.
+    pub has_twin: bool,
 }

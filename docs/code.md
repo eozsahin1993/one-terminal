@@ -23,7 +23,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` makes it, with the remote `origin`, first as `setup.new` beside it |
 | `~/.local/state/one/nvim.lua` | the theme for Neovim |
 | `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
-| `~/.local/state/one/undo` | what `one init` did here, and how to undo it, noted as it goes |
+| `~/.local/state/one/undo` | what `one init` did here, and how to undo it, each part noted right before it's done |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
 A machine's own theme isn't in the setup folder, so `one push` doesn't send it unasked.
@@ -50,7 +50,7 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 - **What was changed here** is what differs from `refs/one/base`, the shared version that this machine has. `one` compares the files itself. chezmoi's own record of that is never asked: without it, or after a `git pull`, chezmoi takes old files for new ones.
 - **Together** (`merge.rs`): each file with `git merge-file`, from what both started with. On the same line the shared one wins, and a copy of the other is kept. JSON isn't merged by line, and herdr is asked if it can read the result. Deleted on one side and changed on the other: the person decides.
 - **In place** (`chezmoi.rs`): chezmoi gets only the files that change, in a folder made for that, and `apply` writes them. Before that, `one` copies away what would be lost, and notes what it is doing in `refs/one/unfinished`. The next command finishes it if it was stopped.
-- **Which files** (`look` in `sync.rs`): `~/.config/one/`, `~/.config/nvim/`, and each app's own `core::App::file`, which is herdr's config. Of that one, everything here only sees the text without the theme (`without_theme`), and it's put together with the theme that is there when it's written (`with_theme_of`). With nothing but a theme in it, it counts as not there. After `one add`, a file is in `~/.local/state/one/added` until it is shared.
+- **Which files** (`look` in `sync.rs`): `~/.config/one/`, `~/.config/nvim/`, and each app's own `core::App::file`, which is herdr's config. Of that one, everything here only sees the text without the theme (`without_theme`), and it's put together with the theme that is there when it's written (`with_theme_of`). With nothing but a theme in it, it counts as not there. What something else looks after on a machine (`looked_after`), as a link or a git repo, is left alone: it counts as unchanged, and isn't written. `~/.local/state/one/left-alone` remembers that, so that it isn't taken for deleted once it's a plain folder again: the next `one pull` takes it as new. After `one add`, a file is in `~/.local/state/one/added` until it is shared.
 - **What may come in** (`files.rs`): only plain files, by the names that `one` itself gives them. chezmoi's templates and scripts run programs, even for `chezmoi status`, so a setup that has some is refused before chezmoi sees it. Taking over someone's chezmoi repo means letting some of these in: that check is the place, and then their edits have to be found another way.
 - **Yes**: `one push` and `one pull` ask in a terminal only. For agents, `--show` gives a code, a hash of the version on the server, the files here and the files after it. `--yes <code>` works it all out again, and goes on only if the code is the same.
 - **Keys** (`keys.rs`): in lines that aren't on the server yet. It knows the usual forms. If it's wrong, the person says so at the terminal: `~/.local/state/one/not-keys` has a hash of each such text.
@@ -66,6 +66,8 @@ Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST
 - **co-herdr before its settings file**: its installer takes `~/.claude/co-herdr` for an older install.
 - **Starts before the shared setup**, but none of a file that comes with it: the shared theme is written into herdr's config, which has to be there by then.
 - **A machine that was set up alone, and then gets a shared setup**: what `one` started, as `undo` says, counts as the version that both began with, so only the person's own lines are changes.
+- **Links** (`plain.rs`): herdr's config or `~/.config/nvim` as a link doesn't sync. After a question of its own, a copy takes its place, without the `.git` of a repo, and the link goes to `kept/`. What it leads to isn't touched. If the shared setup then brings more than was shown, that is shown and asked too.
+- **Something under way** that can't be told from what is there has a file in the state folder until it's done: `tools-begun`, `co-herdr-begun`, `theme-begun`.
 - **The repo**: until the yes, it's in `setup.new`, and a no takes that away. `one init` stops at a repo without `dot_config/one/`.
 - **Installing** (`src/system/mac.rs`): one call of `brew install` for the tools of `one`, then one for each of the person's own, as a wrong name stops a whole call. Homebrew is told not to upgrade what is there, but may upgrade a library that a new tool needs.
 - **The font**: macOS needs a few seconds to see it, so this asks macOS for it until it's there.
@@ -82,7 +84,7 @@ Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST
 | the last line of `~/.zshrc` loads `shell/one.zsh` from the clone, and ends with `# one-terminal` | it has to go when our section comes: it puts `~/.local/bin` first on the `PATH`, and sets starship's config, fzf's options and the short commands |
 | `~/.local/bin/one` is a link into the clone | the same name as ours, and it comes first on the `PATH` |
 | `~/.config/herdr/config.toml` is a link to `my/herdr.toml` | `one theme` would write through it, into a file that the clone has under git |
-| `~/.config/nvim` is a link to `my/nvim` | counts as the person's own, so ours isn't started, and `one theme` doesn't reach it. As links, neither this nor herdr's config would sync |
+| `~/.config/nvim` is a link to `my/nvim` | counts as the person's own, so ours isn't started, and `one theme` doesn't reach it. As links, neither this nor herdr's config syncs, but `one init` can put copies in their place |
 | `~/.claude/co-herdr/settings.md` is a link to `my/co-herdr.md` | stays |
 | `my/shell.zsh`, `my/starship.toml`, `my/Brewfile` | become `~/.config/one/shell.zsh`, `starship.toml` and `tools` |
 | the theme is in a comment in `my/herdr.toml`: as committed the shared one, and in the file this machine's own | become `~/.local/state/one/theme` and `~/.config/one/theme`. Some of its themes aren't in ours |

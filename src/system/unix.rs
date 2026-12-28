@@ -3,7 +3,7 @@
 
 use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
@@ -95,7 +95,8 @@ fn run(command: &mut Command, limit: Duration) -> io::Result<Option<ExitStatus>>
 /// See `core::System::access`.
 pub fn access(file: &Path) -> io::Result<Access> {
     const OTHERS_READ: u32 = 0o004;
-    let mode = fs::metadata(file)?.permissions().mode();
+    let about = fs::metadata(file)?;
+    let mode = about.permissions().mode();
     // SAFETY: plain system calls. There is no other way to ask for it than to set it.
     let mask = unsafe {
         let mask = umask(0o077);
@@ -105,6 +106,7 @@ pub fn access(file: &Path) -> io::Result<Access> {
     Ok(Access {
         private: (mask & (OTHERS_READ as Mode) == 0).then_some(mode & OTHERS_READ == 0),
         executable: mode & 0o100 != 0,
+        has_twin: about.is_file() && about.nlink() > 1,
     })
 }
 
