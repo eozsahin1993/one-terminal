@@ -38,11 +38,17 @@ copy() {
   esac
 }
 if [ -L "$bin/one" ]; then copy "$bin/one"; fi
-if [ -e "$bin/one" ] && ! grep -qs "$(sum "$bin/one")" "$record/sums"; then copy "$bin/one"; fi
+if [ -e "$bin/one" ]; then
+  if [ ! -f "$bin/one" ] || [ ! -r "$bin/one" ]; then copy "$bin/one"; fi
+  if ! grep -qsxF "$(sum "$bin/one")" "$record/sums"; then copy "$bin/one"; fi
+fi
+# The same folder may be on the PATH by another name.
+here=$(cd "$bin" 2>/dev/null && pwd -P || :)
 old_ifs=$IFS
 IFS=:
 for folder in $PATH /opt/homebrew/bin /usr/local/bin; do
-  if [ "$folder" != "$bin" ] && [ -f "$folder/one" ] && [ -x "$folder/one" ]; then copy "$folder/one"; fi
+  if [ ! -f "$folder/one" ] || [ ! -x "$folder/one" ]; then continue; fi
+  if [ "$(cd "$folder" && pwd -P)" != "$here" ]; then copy "$folder/one"; fi
 done
 IFS=$old_ifs
 
@@ -93,7 +99,7 @@ mv -f "$new" "$bin/one"
   next='one init'
   echo "one $version is in $bin"
   case :$PATH: in
-    *":$bin:"*) ;;
+    *":$bin:"* | *":$bin/:"*) ;;
     *)
       next='~/.local/bin/one init'
       case ${SHELL:-} in

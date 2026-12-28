@@ -2,8 +2,9 @@
 //
 //   node packaging/try-install.mjs <out>
 //
-// Each time with a throwaway home. The script is run as it is: only its `curl` is a stand-in, which
-// has the real one ask a server on this machine instead of GitHub.
+// Each time with a throwaway home. Two things of the script are stand-ins: its `curl` has the real one
+// ask a server on this machine instead of GitHub, and Homebrew's folders are others, as this machine
+// may have a `one` in the real ones.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,14 +14,18 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 const github = join(process.argv[2], "github");
-const script = fs.readFileSync(join(github, "install.sh"), "utf8");
+const temp = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "one-install-")));
+const brew = join(temp, "homebrew/bin");
+const real = "/opt/homebrew/bin /usr/local/bin";
+const released = fs.readFileSync(join(github, "install.sh"), "utf8");
+assert.ok(released.includes(real));
+const script = released.replace(real, `'${brew}'`);
 const [archive] = fs.readdirSync(github).filter((name) => name.endsWith(".tar.gz"));
 const [, version] = archive.match(/^one-terminal-([\d.]+)-/);
 const repository = script.match(/^repository=(.*)$/m)[1];
 const chip = process.arch === "arm64" ? "aarch64" : "x86_64";
 const program = (number) => `one-terminal-${number}-${chip}-apple-darwin.tar.gz`;
 
-const temp = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "one-install-")));
 const write = (file, text, mode = 0o644) => {
   fs.mkdirSync(join(file, ".."), { recursive: true });
   fs.writeFileSync(file, text, { mode });
@@ -120,6 +125,11 @@ try {
     assert.equal(mac.says(), `one ${version}\n`);
     assert.ok(said.endsWith("\nNext: one init\n") && !said.includes("Add this"), said);
     assert.ok(!fs.existsSync(join(mac.home, ".local/share/one/installed/LICENSES/old")));
+    // Its own folder, by other names
+    fs.symlinkSync(join(mac.home, ".local/bin"), join(mac.root, "link"));
+    for (const name of [`${join(mac.home, ".local/bin")}/`, join(mac.root, "link")]) {
+      assert.equal((await mac.run([], { first: `${name}:` })).code, 0, name);
+    }
     assert.equal((await mac.run(["0.0.1"])).code, 0);
     assert.equal(mac.says(), "one 0.0.1\n");
 
@@ -160,10 +170,28 @@ try {
     }
   }
   {
+    // Homebrew that isn't on the PATH yet
+    write(join(brew, "../Cellar/one"), "#!/bin/sh\n", 0o755);
+    fs.mkdirSync(brew);
+    fs.symlinkSync("../Cellar/one", join(brew, "one"));
+    const mac = machine();
+    assert.match((await mac.run()).said, /from Homebrew/);
+    assert.ok(!fs.existsSync(mac.one));
+    fs.rmSync(brew, { recursive: true });
+  }
+  {
     const mac = machine();
     write(mac.one, "#!/bin/sh\necho mine\n", 0o755);
     assert.match((await mac.run()).said, /another program called one/);
     assert.equal(mac.says(), "mine\n");
+    // A folder, or a file that can't be read, where there was one of ours before
+    write(join(mac.home, ".local/share/one/installed/sums"), `${sum("x")}\n`);
+    fs.chmodSync(mac.one, 0o000);
+    assert.match((await mac.run()).said, /another program called one/);
+    fs.rmSync(mac.one);
+    fs.mkdirSync(mac.one);
+    assert.match((await mac.run()).said, /another program called one/);
+    assert.deepEqual(fs.readdirSync(mac.one), []);
   }
 
   {
