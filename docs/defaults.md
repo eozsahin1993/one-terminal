@@ -101,7 +101,7 @@ Which of them sync, and which stay on each machine: "What syncs by itself" in [d
 
 **The first start** needs the network and git. It gets lazy.nvim and 33 plugins, then builds 24 parsers and gets two formatters in the background: about 7 seconds in all on a fast line with an M4, 140 MB in `~/.local/share/nvim`. Without a network it says so, opens as plain Neovim, and tries again at the next start.
 
-**Versions** are those in `defaults/share/nvim/lazy-lock.json`, which the first start copies to `~/.config/nvim/`. From then on that copy is the person's: `:Lazy update` gets newer versions, an update of `one` doesn't.
+**Versions** are those in `defaults/share/nvim/lazy-lock.json`, which the first start copies to `~/.config/nvim/`. As long as that copy is as `one` has it, an update of `one` brings its newer list, and `:Lazy restore` gets the plugins in these versions. After a `:Lazy update` it's the person's: it syncs, and no update of `one` touches it.
 
 **Themes:** `one theme` writes `~/.local/state/one/nvim.lua`, and open windows follow. The Tokyo Nights and Catppuccins are drawn by the plugins that LazyVim has anyway. The other 43 are drawn by [aether.nvim](https://github.com/omacom/aether.nvim) from the theme's own colors, as Omarchy does. Neovim needs a terminal with 24-bit color: macOS's Terminal has it since macOS 26.
 

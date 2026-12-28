@@ -4,6 +4,7 @@
 //! stopped anywhere: each step looks for itself if it's still to do. Until the yes, the setup repo
 //! is in a folder beside its place, so that a no leaves nothing behind.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -39,6 +40,7 @@ const SHARED_FILES: &str = "## Files from your shared setup. Delete the new ones
 
 /// In the state folder while something is under way that may fail or be stopped, and that can't be
 /// told from what is there.
+const INSTALLER_BEGUN: &str = "installer-begun";
 const THEME_BEGUN: &str = "theme-begun";
 const CO_HERDR_BEGUN: &str = "co-herdr-begun";
 /// The same, with the tools that aren't in `UNDO` yet.
@@ -78,7 +80,7 @@ struct Plan {
 impl Syncing<'_> {
     /// `place` is a GitHub name or a git address.
     pub fn init(&self, person: &mut dyn Person, place: Option<&str>, ssh: bool) -> io::Result<()> {
-        let mut address = place.map(|place| address(place, ssh)).transpose()?;
+        let address = place.map(|place| address(place, ssh)).transpose()?;
         let zshrc = zshrc_file(&self.setup.home);
         if fs::read(&zshrc).is_ok_and(|text| zshrc::has_bash_model(&text)) {
             return Err(io::Error::other(format!(
@@ -87,8 +89,46 @@ impl Syncing<'_> {
                 self.short(&zshrc)
             )));
         }
+        if address.is_some() && !self.setup.is_shared() {
+            self.check_folder()?;
+        }
         let lock = self.lock()?;
         let got = self.get_basics(person)?;
+        let done = self.with_basics(person, address, &zshrc, got, lock);
+        // Each of them only knows of itself.
+        done.map_err(|error| {
+            let text = error.to_string();
+            if !got || error.kind() != ErrorKind::Other {
+                return error;
+            }
+            let text = text.replace("Nothing was changed", "Nothing else was changed");
+            io::Error::other(text.replace("nothing was changed", "nothing else was changed"))
+        })
+    }
+
+    /// Where something else looks after all of `~/.config/one`, there is nothing to sync.
+    fn check_folder(&self) -> io::Result<()> {
+        let Some(link) = self.link_to(FOLDER.trim_end_matches('/')) else {
+            return Ok(());
+        };
+        Err(io::Error::other(format!(
+            "~/{link} is a link to {}, so something else looks after it, and `one` can't sync what is \
+             in it. Nothing was changed.\n\
+             Either make it a plain folder, which may have links in it: with stow, that is \
+             --no-folding. Then the same again.\n\
+             Or do without your shared setup, and `one` puts its files through that link: one init",
+            self.short(&self.leads(&link)?)
+        )))
+    }
+
+    fn with_basics(
+        &self,
+        person: &mut dyn Person,
+        mut address: Option<String>,
+        zshrc: &Path,
+        got: bool,
+        lock: fs::File,
+    ) -> io::Result<()> {
         if address.is_some()
             && !self.setup.is_shared()
             && let Some(what) = self.cant_share()
@@ -117,7 +157,7 @@ impl Syncing<'_> {
                 )));
             }
         }
-        let done = self.plan_and_do(person, &new, connects && address.is_some(), &zshrc, got);
+        let done = self.plan_and_do(person, &new, connects && address.is_some(), zshrc, got);
         remove(&new)?;
         let sends = done?;
         // `push` takes the lock itself.
@@ -246,13 +286,15 @@ impl Syncing<'_> {
         let own = entries(&fs::read_to_string(self.setup.folder.join("tools")).unwrap_or_default());
         let misses = !self.missing(own)?.tools.is_empty();
         let mut got = false;
+        // Of a run that was stopped while it was at it.
+        self.note_installer()?;
         if system.no_installer().is_some() && (misses || system.no_git().is_some()) {
-            // First, as it may be stopped anywhere.
-            let undo = || self.undo("## What installs the tools", system.undo_installer());
-            got |= self.get(person, Need::Installer, undo)?;
+            let done = self.get(person, Need::Installer);
+            self.note_installer()?;
+            got |= done?;
         }
         // It may have come with that.
-        if system.no_git().is_some() && self.get(person, Need::Git, || Ok(()))? {
+        if system.no_git().is_some() && self.get(person, Need::Git)? {
             got = true;
             while system.no_git().is_some()
                 && person
@@ -266,12 +308,18 @@ impl Syncing<'_> {
         }
     }
 
-    fn get(
-        &self,
-        person: &mut dyn Person,
-        need: Need,
-        note: impl Fn() -> io::Result<()>,
-    ) -> io::Result<bool> {
+    /// If we ran the installer of what installs the tools: only once that is there.
+    fn note_installer(&self) -> io::Result<()> {
+        if self.setup.state.join(INSTALLER_BEGUN).exists() {
+            if self.system.no_installer().is_none() {
+                self.undo("## What installs the tools", self.system.undo_installer())?;
+            }
+            self.end(INSTALLER_BEGUN)?;
+        }
+        Ok(())
+    }
+
+    fn get(&self, person: &mut dyn Person, need: Need) -> io::Result<bool> {
         let question = match self.system.offer(need) {
             Ok(question) => question,
             Err(why) if why.kind() == ErrorKind::Unsupported => {
@@ -284,7 +332,9 @@ impl Syncing<'_> {
             person.say("\n")?;
             return Ok(false);
         }
-        note()?;
+        if need == Need::Installer {
+            self.begin(INSTALLER_BEGUN, "")?;
+        }
         self.system.get(need)?;
         person.say("\n")?;
         Ok(true)
@@ -309,6 +359,7 @@ impl Syncing<'_> {
         if git.refs()?.contains_key(BASE) {
             return Ok(Repo::Synced);
         }
+        self.check_folder()?;
         let mut public = Public::No;
         for address in git.addresses()? {
             match git.is_public(&address, self.system)? {
@@ -384,6 +435,10 @@ impl Syncing<'_> {
         for start in STARTS {
             let path = start.file.path;
             if comes_with(start, comes) || (is_co_herdrs(start) && no_co_herdr) {
+                continue;
+            }
+            // One of ours from before, changed or not.
+            if setup.home.join(path).is_file() && defaults::put_last(setup, path).is_some() {
                 continue;
             }
             if let Some(has) = defaults::theirs(setup, start) {
@@ -473,6 +528,24 @@ impl Syncing<'_> {
             line(
                 "new files",
                 &format!("{}. They are yours to change", paths.join(", ")),
+            );
+        }
+        let mut through = BTreeMap::new();
+        for start in &plan.starts {
+            if let Some(link) = self.link_to(start.file.path)
+                && let Ok(leads) = self.leads(&link)
+            {
+                through.insert(link, leads);
+            }
+        }
+        for (link, leads) in &through {
+            line(
+                "in a link",
+                &format!(
+                    "~/{} leads to {}, so what is new in it is written there",
+                    visible(link),
+                    self.short(leads)
+                ),
             );
         }
         if !plan.outdated.is_empty() {
@@ -600,7 +673,7 @@ impl Syncing<'_> {
         if let Repo::Setup(found, _) = &repo {
             let switches = found.news().iter().any(|path| path == THEME);
             if switches && theme.as_ref().is_some_and(|(_, own)| !own) {
-                self.begin(THEME_BEGUN, "")?;
+                self.begin_theme()?;
                 theme = None;
             }
             let mut person = Listening {
@@ -630,7 +703,7 @@ impl Syncing<'_> {
         }
         if let Some((theme, own)) = theme {
             let name = if own { &theme } else { SHARED };
-            self.begin(THEME_BEGUN, "")?;
+            self.begin_theme()?;
             match switch(self.setup, self.system, self.apps, name) {
                 Ok(switched) => {
                     person.say(&format!("theme: {switched}"))?;
@@ -753,6 +826,7 @@ impl Syncing<'_> {
         for path in now.brings() {
             self.undo(SHARED_FILES, &format!("New: ~/{}", visible(&path)))?;
         }
+        self.keep_changed(&now)?;
         self.take(person, &now)
     }
 
@@ -890,6 +964,15 @@ impl Syncing<'_> {
     fn begin(&self, what: &str, text: &str) -> io::Result<()> {
         let file = self.setup.state.join(what);
         fs::write(&file, text).map_err(|error| at(&file, error))
+    }
+
+    /// Notes how to take the colors out, before they are written.
+    fn begin_theme(&self) -> io::Result<()> {
+        self.begin(THEME_BEGUN, "")?;
+        for how in self.apps.iter().filter_map(|app| app.undo_theme()) {
+            self.undo(COLORS, &how)?;
+        }
+        Ok(())
     }
 
     fn end(&self, what: &str) -> io::Result<()> {

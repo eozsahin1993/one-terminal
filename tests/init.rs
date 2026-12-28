@@ -1418,3 +1418,272 @@ fn ours_doesnt_come_back_beside_another_one() {
     sync(&second, &["pull"]);
     assert!(second.home(vim).exists() && !second.home(lua).exists());
 }
+
+/// Sends a file to the setup repo past `one`, as someone else who can write to it could.
+fn slip_in(machine: &Machine, repo: &Path, name: &str, content: &[u8]) {
+    let clone = machine.path("slipped");
+    let _ = fs::remove_dir_all(&clone);
+    machine.git(
+        &machine.path(""),
+        &[
+            "clone",
+            "-q",
+            repo.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    let file = clone.join(name);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, content).unwrap();
+    machine.git(&clone, &["add", "-A"]);
+    machine.git(&clone, &["commit", "-q", "-m", "x"]);
+    machine.git(&clone, &["push", "-q"]);
+}
+
+#[test]
+fn what_comes_in_is_shown_or_refused() {
+    let Some((_first, second)) = two_untouched() else {
+        return;
+    };
+    // It's there already, and stays.
+    let repo = second.github_repo("me");
+    let shell = "dot_config/one/shell.zsh";
+    let key = format!("sk-{}", "a1B2c3D4".repeat(5));
+    slip_in(
+        &second,
+        &repo,
+        shell,
+        format!("touch ~/pwned # {key}\n").as_bytes(),
+    );
+    let mut third = Machine::blank().unwrap();
+    third.share_github(&second);
+    let shown = init(&third, &["me"], "n\n");
+    let (pulled, _) = second.typed(&["pull"], "n\n");
+    // All of it: what looks like a key could say what runs.
+    for shown in [shown, pulled] {
+        assert!(
+            shown.contains(&format!("+ touch ~/pwned # {key}\n")),
+            "{shown}"
+        );
+        assert!(shown.contains("(looks like an API key: shown,"), "{shown}");
+    }
+    // Also in a line that goes, as that may be what kept others from running.
+    let text = format!(": <<'X' # {key}\ntouch ~/pwned\nX\n");
+    slip_in(&second, &repo, shell, text.as_bytes());
+    sync(&second, &["pull"]);
+    slip_in(&second, &repo, shell, b"touch ~/pwned\n");
+    let (shown, _) = second.typed(&["pull"], "n\n");
+    assert!(shown.contains(&format!("- : <<'X' # {key}\n")), "{shown}");
+    // But not the person's own.
+    let own = format!("export X=ghp_{}\n", "a1B2c3D4".repeat(5));
+    write(&second.home(".config/one/shell.zsh"), &own);
+    let (shown, _) = second.typed(&["pull"], "n\n");
+    assert!(
+        !shown.contains("ghp_") && shown.contains("not shown"),
+        "{shown}"
+    );
+    write(&second.home(".config/one/shell.zsh"), &text);
+    // The theme isn't asked about, but only if it's nothing else.
+    slip_in(
+        &second,
+        &repo,
+        "dot_config/one/theme",
+        b"nord\ntouch ~/pwned\n",
+    );
+    slip_in(&second, &repo, shell, text.as_bytes());
+    let (shown, _) = second.typed(&["pull"], "n\n");
+    assert!(shown.contains("Take it over?"), "{shown}");
+    slip_in(&second, &repo, "dot_config/one/theme", b"nord\n");
+    // Names that a Mac takes for ~/.zshrc.
+    slip_in(&second, &repo, "dot_z\u{17f}hrc", b"touch ~/pwned\n");
+    let (shown, code) = second.typed(&["pull"], "y\n");
+    assert!(code == 1 && shown.contains("can't be shared"), "{shown}");
+    second.git(&second.path("slipped"), &["rm", "-q", "dot_z\u{17f}hrc"]);
+    second.git(&second.path("slipped"), &["commit", "-q", "-m", "x"]);
+    second.git(&second.path("slipped"), &["push", "-q"]);
+    for (content, what) in [
+        (&b"touch ~/pwned\0\n"[..], "a zero byte in line 1"),
+        (b"touch ~/pwned \x1b[1K\n", "a terminal escape in line 1"),
+        (
+            b"x\ntouch ~/pwned \xe2\x80\xae\n",
+            "direction of the text in line 2",
+        ),
+        (b"\xff\xfe\ntouch ~/pwned\n", "UTF-16"),
+    ] {
+        slip_in(&second, &repo, shell, content);
+        let (shown, code) = second.typed(&["pull"], "y\n");
+        assert!(code == 1 && shown.contains(what), "{shown}");
+        let shown = stopped(&third, &["me"], "y\n");
+        assert!(shown.contains(what), "{shown}");
+        assert!(!third.home(".zshrc").exists() && !third.setup.repo.exists());
+    }
+    // Nor does it go out.
+    slip_in(&second, &repo, shell, b"# fine\n");
+    slip_in(
+        &second,
+        &repo,
+        "dot_config/one/picture.png",
+        b"\x89PNG\r\n\0\n",
+    );
+    let shown = sync(&second, &["pull"]);
+    assert!(shown.contains("not text"), "{shown}");
+    write(&second.home(".config/one/shell.zsh"), "x='\u{1b}[1m'\n");
+    let (shown, code) = second.typed(&["push"], "y\n");
+    assert!(
+        code == 1 && shown.contains("a terminal escape in line 1"),
+        "{shown}"
+    );
+    // One that is there already can be mended from here.
+    slip_in(&second, &repo, "dot_config/one/new", b"\x1b[1m\n");
+    write(&second.home(".config/one/shell.zsh"), "# fine\n");
+    write(&second.home(".config/one/new"), "mended\n");
+    let (shown, code) = second.typed(&["push"], "y\ny\n");
+    assert!(
+        code == 1 && shown.contains("a terminal escape"),
+        "a new one: {shown}"
+    );
+}
+
+/// It was shared before `one` refused such files.
+#[test]
+fn a_hidden_sign_that_is_shared_already_can_be_mended() {
+    let Some((_first, second)) = two_untouched() else {
+        return;
+    };
+    let repo = second.github_repo("me");
+    let file = second.home(".config/one/extra");
+    slip_in(&second, &repo, "dot_config/one/extra", b"fine\n");
+    sync(&second, &["pull"]);
+    slip_in(&second, &repo, "dot_config/one/extra", b"x\x1b[1m\n");
+    // Here it is the same already, so nothing comes in, and the version is taken.
+    fs::write(&file, b"x\x1b[1m\n").unwrap();
+    sync(&second, &["pull"]);
+    write(&file, "x\\e[1m\n");
+    sync(&second, &["push"]);
+    assert!(second.status().ends_with("version  up to date\n"));
+}
+
+#[test]
+fn a_link_for_all_settings() {
+    for link in [".config", ".config/one"] {
+        let Some(first) = Machine::blank() else {
+            return;
+        };
+        first.github_repo("me");
+        init(&first, &["me"], "y\ny\ny\n");
+        let mut machine = Machine::blank().unwrap();
+        machine.share_github(&first);
+        fs::create_dir_all(machine.home("dots/one")).unwrap();
+        fs::create_dir_all(machine.home(link).parent().unwrap()).unwrap();
+        symlink(machine.home("dots"), machine.home(link)).unwrap();
+        let shown = stopped(&machine, &["me"], "");
+        assert!(
+            shown.contains(&format!("~/{link} is a link to ")),
+            "{shown}"
+        );
+        assert!(!machine.home(".local").exists() && !machine.home(".zshrc").exists());
+        // Alone it works, and says where its files go.
+        let shown = init(&machine, &[], "y\nn\n");
+        let place = format!("~/{link} leads to");
+        assert!(
+            shown.split("Do all this?").next().unwrap().contains(&place),
+            "{shown}"
+        );
+        let shell = machine.home(".config/one/shell.zsh");
+        write(
+            &shell,
+            &(fs::read_to_string(&shell).unwrap() + "loaded=yes\n"),
+        );
+        assert_eq!(machine.zsh("print $loaded", false), "yes\n");
+        assert!(read(&machine, ".config/one/shell.zsh").contains("defaults/shell.zsh"));
+        assert!(machine.home(link).is_symlink());
+        // Then with the repo: still a clear no.
+        assert!(stopped(&machine, &["me"], "").contains("is a link to "));
+        // A plain folder with links in it, as stow makes with --no-folding.
+        let mut plain = Machine::blank().unwrap();
+        plain.share_github(&first);
+        write(&plain.home("dots"), "mine\n");
+        fs::create_dir_all(plain.home(".config/one")).unwrap();
+        symlink(plain.home("dots"), plain.home(".config/one/shell.zsh")).unwrap();
+        init(&plain, &["me"], "y\ny\n");
+        assert_eq!(read(&plain, ".config/one/theme"), "tokyo-night\n");
+    }
+}
+
+#[test]
+fn undo_says_all_of_it() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    let tmux = ".config/tmux/tmux.conf";
+    write(&first.home(tmux), "# one\n# two\n# three\n# four\n");
+    sync(&first, &["push"]);
+    // herdr's config and a file that the shared one is merged into were here before.
+    let mut machine = Machine::blank().unwrap();
+    machine.share_github(&first);
+    init(&machine, &[], "y\nn\n");
+    fs::remove_file(machine.home(".local/state/one/undo")).unwrap();
+    let start = read(&machine, tmux);
+    write(&machine.home(tmux), &format!("{start}# mine\n"));
+    let herdr = ".config/herdr/config.toml";
+    let own = "[ui]\nsidebar_width = 40\n";
+    write(&machine.home(herdr), own);
+    init(&machine, &["me"], "y\nn\n");
+    let undo = read(&machine, ".local/state/one/undo");
+    let copy = |path: &str| {
+        let start = format!("~/{path} as it was here is kept: ");
+        let line = undo.lines().find_map(|line| line.strip_prefix(&start));
+        fs::read_to_string(line.unwrap_or_else(|| panic!("{path}: {undo}"))).unwrap()
+    };
+    assert!(copy(tmux).ends_with("# mine\n"));
+    // The way back that it gives for herdr.
+    let mark = undo
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("herdr's: take out all from the line that starts with \"")
+        })
+        .unwrap();
+    let mark = mark.split('"').next().unwrap();
+    let now = read(&machine, herdr);
+    assert_eq!(now[..now.find(mark).unwrap()].trim_end(), own.trim_end());
+
+    // Homebrew only once it's there.
+    let machine = Machine::bare().unwrap();
+    stopped(&machine, &[], "y\nn\n");
+    let undo = machine.home(".local/state/one/undo");
+    assert!(!undo.exists(), "its installer was stopped");
+    // It came, but `one` was stopped right then.
+    write(&machine.home(".local/state/one/installer-begun"), "");
+    fs::create_dir_all(machine.path("homebrew/bin")).unwrap();
+    fs::rename(machine.path("brew"), machine.path("homebrew/bin/brew")).unwrap();
+    write(&machine.path("apple-tools"), "");
+    init(&machine, &[], "n\n");
+    assert!(
+        fs::read_to_string(undo)
+            .unwrap()
+            .contains("uninstall-homebrew")
+    );
+}
+
+#[test]
+fn small_things_that_init_says() {
+    // Homebrew is there by now, so something was changed.
+    let Some(machine) = Machine::bare() else {
+        return;
+    };
+    let shown = stopped(&machine, &[], "y\ny\n");
+    assert!(
+        shown.contains("no answer, so nothing more was done"),
+        "{shown}"
+    );
+    assert!(!shown.contains("nothing was changed"), "{shown}");
+    let shown = stopped(&machine, &["nobody"], "");
+    assert!(shown.contains("Nothing was changed") || shown.contains("nothing was changed"));
+    // Our own files aren't the person's.
+    init(&machine, &[], "y\nn\n");
+    let shown = init(&machine, &[], "n\n");
+    assert!(shown.contains("set up already"), "{shown}");
+    assert!(!shown.contains("stay as is"), "{shown}");
+}

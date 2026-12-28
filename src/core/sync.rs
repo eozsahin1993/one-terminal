@@ -18,8 +18,11 @@ use std::fs::{self, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use super::diff::{changed, diff};
-use super::files::{FOLDER, File, Files, NEOVIM, forbidden, made_by_neovim, readable, visible};
+use super::diff::{changed, diff, diff_incoming};
+use super::files::{
+    FOLDER, File, Files, NEOVIM, folded, forbidden, hides_something, made_by_neovim, readable,
+    visible,
+};
 use super::git::{Git, Public, SERVER};
 use super::merge::{Merged, merge};
 use super::setup::{entries, is_base, tools_with};
@@ -112,6 +115,8 @@ pub(super) struct Incoming {
     theirs: Files,
     here: Files,
     merged: Merged,
+    /// The shared version that what is here began with.
+    had: Files,
     /// What was left alone in this.
     alone: Parts,
 }
@@ -244,6 +249,9 @@ impl Syncing<'_> {
         }
         let live = self.live(&path, None)?;
         let live = live.ok_or_else(|| io::Error::other(format!("there is no ~/{shown}")))?;
+        if let Some(why) = hides_something(&path, &live) {
+            return Err(io::Error::other(cant_go(&path, &why)));
+        }
         let keys = self.find_keys(&path, None, &live)?;
         if !self.are_no_keys(person, &keys)? {
             return Err(io::Error::other(format!(
@@ -290,7 +298,7 @@ impl Syncing<'_> {
         let agreed = if yes == Yes::Ask {
             // A theme only has colors.
             let question = "It can hold commands that will run. Take it over?";
-            let asks = !news.is_empty() && news != [THEME];
+            let asks = !news.is_empty() && (news != [THEME] || !is_a_theme(&found.merged.files));
             !asks
                 || self.agrees(
                     person,
@@ -385,6 +393,7 @@ impl Syncing<'_> {
         self.leave_ours(&mut here.files, &mut start, &theirs);
         person.say(&here.left_out.concat())?;
         let mut merged = self.merge(&start, &here.files, &theirs)?;
+        self.refuse_hidden(&here.files, &merged.files, &theirs)?;
         self.decide(person, yes, &mut merged, &theirs)?;
         leave(&mut here.files, &merged.files, &alone);
         self.keep_if_rewritten(person, refs, &here.files, &mut merged)?;
@@ -393,6 +402,7 @@ impl Syncing<'_> {
             theirs,
             here: here.files,
             merged,
+            had: self.files_at(refs.get(BACK).or(refs.get(BASE)))?,
             alone,
         })
     }
@@ -552,7 +562,7 @@ impl Syncing<'_> {
         }
         Ok(format!(
             "{}\n{}",
-            diff(&found.here, &found.merged.files),
+            diff_incoming(&found.here, &found.merged.files, &found.had),
             lost(&found.merged.lost)
         ))
     }
@@ -585,6 +595,23 @@ impl Syncing<'_> {
             !above && full.is_symlink() && full.exists()
         });
         Ok(links)
+    }
+
+    /// The link that this is, or that it's in.
+    pub(super) fn link_to(&self, path: &str) -> Option<String> {
+        self.link_in(path)
+    }
+
+    /// Copies what the shared setup is merged into, of which no other copy is kept.
+    pub(super) fn keep_changed(&self, found: &Incoming) -> io::Result<()> {
+        let mut kept = None;
+        for path in found.news() {
+            let is_theirs = |file: &File| !self.is_ours(&path, &file.content);
+            if found.here.get(&path).is_some_and(is_theirs) && !found.merged.lost.contains(&path) {
+                self.keep(&path, &self.setup.home.join(&path), &mut kept)?;
+            }
+        }
+        Ok(())
     }
 
     /// What was left alone here isn't any more. Without a version of the setup on this machine there
@@ -674,11 +701,13 @@ impl Syncing<'_> {
         self.leave_ours(&mut here.files, &mut start, &theirs);
         person.say(&here.left_out.concat())?;
         let mut merged = self.merge(&start, &here.files, &theirs)?;
+        self.refuse_hidden(&here.files, &merged.files, &theirs)?;
         self.decide(person, yes, &mut merged, &theirs)?;
         leave(&mut here.files, &merged.files, &alone);
         self.keep_if_rewritten(person, &refs, &here.files, &mut merged)?;
 
-        let news = diff(&here.files, &merged.files);
+        let had = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
+        let news = diff_incoming(&here.files, &merged.files, &had);
         if !news.is_empty() {
             person.say(&format!(
                 "New from your other machines, which comes along:\n\n{news}\n{}",
@@ -715,6 +744,12 @@ impl Syncing<'_> {
                  one push, in a terminal",
                 list(&keys)
             )));
+        }
+        for path in &to_send {
+            let file = merged.files.get(path);
+            if let Some(why) = file.and_then(|file| hides_something(path, file)) {
+                return Err(io::Error::other(cant_go(path, &why)));
+            }
         }
         person.say(&format!(
             "To send to all your machines:\n\n{}\n",
@@ -848,11 +883,32 @@ impl Syncing<'_> {
             install: &[],
         };
         self.check(&change)?;
-        if !gone.is_empty() {
-            let question = format!(
-                "This takes away {}, which wasn't in your setup before. A copy is kept. Go on?",
-                names(&gone)
-            );
+        // It may be from another machine, and never have been in use here.
+        let shows = !undoes_unsent && undone.iter().any(|path| path != THEME);
+        if shows {
+            for path in &undone {
+                if let Some(why) = to.get(path).and_then(|file| hides_something(path, file)) {
+                    return Err(io::Error::other(format!(
+                        "the version before has ~/{}, which {why}. That can hide what it runs, so \
+                         nothing was changed",
+                        visible(path)
+                    )));
+                }
+            }
+            person.say(&format!(
+                "Back to the version before:\n\n{}\n",
+                diff_incoming(&here.files, &to, &shared)
+            ))?;
+        }
+        if shows || !gone.is_empty() {
+            let question = if gone.is_empty() {
+                "It can hold commands that will run. Go back to it?".to_string()
+            } else {
+                format!(
+                    "This takes away {}, which wasn't in your setup before. A copy is kept. Go on?",
+                    names(&gone)
+                )
+            };
             if !person.ask(&question)? {
                 return person.say("nothing was changed\n");
             }
@@ -1003,6 +1059,23 @@ impl Syncing<'_> {
         Ok(files)
     }
 
+    /// Of what would change here: a file whose lines don't tell what it does. One that this machine
+    /// has already, or has mended, doesn't come in.
+    fn refuse_hidden(&self, here: &Files, merged: &Files, theirs: &Files) -> io::Result<()> {
+        for path in changed(here, merged) {
+            let their = theirs.get(&path).filter(|_| merged.contains_key(&path));
+            if let Some(why) = their.and_then(|file| hides_something(&path, file)) {
+                return Err(io::Error::other(format!(
+                    "the shared setup has ~/{}, which {why}. That can hide what it runs, so nothing \
+                     was changed.\nIf you know what it is, put it in order on the machine that it came \
+                     from, then there: one push",
+                    visible(&path)
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn accept(&self, files: &Files) -> io::Result<()> {
         let mut seen: BTreeMap<String, &String> = BTreeMap::new();
         for path in files.keys() {
@@ -1025,7 +1098,7 @@ impl Syncing<'_> {
                 )));
             }
             // On a Mac, names that differ only in capitals are the same file.
-            if let Some(other) = seen.insert(path.to_lowercase(), path) {
+            if let Some(other) = seen.insert(folded(path), path) {
                 return Err(io::Error::other(format!(
                     "the setup has two files that are one on some machines: ~/{} and ~/{shown}.\n\
                      Nothing was changed",
@@ -2108,6 +2181,23 @@ fn leave(here: &mut Files, to: &Files, alone: &Parts) {
     here.retain(|path, _| !is_in(path, alone));
     let theirs = to.iter().filter(|(path, _)| is_in(path, alone));
     here.extend(theirs.map(|(path, file)| (path.clone(), file.clone())));
+}
+
+/// Is the file with the theme's name nothing but that?
+fn is_a_theme(files: &Files) -> bool {
+    files.get(THEME).is_none_or(|file| {
+        let name = String::from_utf8_lossy(&file.content);
+        !file.executable && Theme::named(name.trim()).is_ok()
+    })
+}
+
+/// `why` is what `hides_something` says.
+fn cant_go(path: &str, why: &str) -> String {
+    format!(
+        "~/{} {why}. That can hide what a file does, so your other machines wouldn't take it, and \
+         nothing was sent. Write it in letters, such as \\e for an escape",
+        visible(path)
+    )
 }
 
 /// Root's files in the home folder would lock the person out.

@@ -18,16 +18,34 @@ pub fn changed(from: &Files, to: &Files) -> Vec<String> {
         .collect()
 }
 
-/// Every line that differs. Not those with a key in them: whoever reads along, an agent too, sees
-/// only that there is one.
+/// Every line that differs, of what is the person's own. Not those with a key in them: whoever reads
+/// along, an agent too, sees only that there is one.
 pub fn diff(from: &Files, to: &Files) -> String {
+    all(from, to, None)
+}
+
+/// The same for what comes from elsewhere, where all is shown: a text that looks like a key can say
+/// what runs, or be it, and a line that goes can be what kept another from running. Only the
+/// person's own lines are left out if they have a key in them: those that aren't in `shared`, the
+/// version that this machine has.
+pub fn diff_incoming(from: &Files, to: &Files, shared: &Files) -> String {
+    all(from, to, Some(shared))
+}
+
+fn all(from: &Files, to: &Files, shared: Option<&Files>) -> String {
     changed(from, to)
         .iter()
-        .map(|path| one_file(path, from.get(path), to.get(path)))
+        .map(|path| {
+            let shared = shared.map(|files| {
+                let file = files.get(path).map(|file| readable(&file.content));
+                file.unwrap_or_default()
+            });
+            one_file(path, from.get(path), to.get(path), shared.as_deref())
+        })
         .collect()
 }
 
-fn one_file(path: &str, from: Option<&File>, to: Option<&File>) -> String {
+fn one_file(path: &str, from: Option<&File>, to: Option<&File>, shared: Option<&str>) -> String {
     let mut words = Vec::new();
     match (from, to) {
         (None, _) => words.push("new"),
@@ -74,12 +92,20 @@ fn one_file(path: &str, from: Option<&File>, to: Option<&File>) -> String {
                     secret.extend(its.iter().map(|line| (*line, found.what)));
                 }
             }
+            let is_known = |sign: char, line: &str| {
+                shared
+                    .is_some_and(|shared| sign == '+' || shared.split('\n').any(|its| its == line))
+            };
             let lines = lines(&before, &after);
             if lines.is_empty() {
                 shown += "  only the end of its last line differs\n";
             }
             for (sign, line) in lines {
                 shown += &match secret.get(line.trim_end_matches('\r')) {
+                    Some(what) if is_known(sign, line) => format!(
+                        "  {sign} {}\n      (looks like {what}: shown, as it could say what runs)\n",
+                        visible(line)
+                    ),
                     Some(what) => format!("  {sign} (looks like {what}, not shown)\n"),
                     None => format!("  {sign} {}\n", visible(line)),
                 };

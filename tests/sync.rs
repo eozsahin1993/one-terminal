@@ -378,18 +378,18 @@ fn back_and_back_again() {
     }
     pull(&second);
     write(&second.home(TOOLS), "not sent\n");
-    assert!(typed(&second, &["back"], "").contains("wasn't sent yet"));
+    assert!(typed(&second, &["back"], "y\n").contains("wasn't sent yet"));
     assert_eq!(read(&second, TOOLS), "three\n");
     assert!(has_kept(&second, TOOLS, "not sent\n"));
-    typed(&second, &["back"], "");
+    typed(&second, &["back"], "y\n");
     assert_eq!(read(&second, TOOLS), "two\n");
     // A change on top of that is the last one then.
     write(&second.home(SHELL), "on top\n");
-    typed(&second, &["back"], "");
+    typed(&second, &["back"], "y\n");
     assert!(!second.home(SHELL).exists());
     assert!(has_kept(&second, SHELL, "on top\n"));
     assert_eq!(read(&second, TOOLS), "two\n");
-    typed(&second, &["back"], "");
+    typed(&second, &["back"], "y\n");
     assert_eq!(read(&second, TOOLS), "one\n");
 
     // A pull leaves it, but not what was changed since.
@@ -400,7 +400,7 @@ fn back_and_back_again() {
 
     let mut last = String::new();
     for _ in 0..9 {
-        last = typed(&second, &["back"], "");
+        last = typed(&second, &["back"], "y\n");
     }
     assert!(last.contains("the first version"), "{last}");
 }
@@ -411,7 +411,7 @@ fn push_after_back() {
     write(&first.home(TOOLS), "a mistake\n");
     push(&first);
     pull(&second);
-    typed(&second, &["back"], "");
+    typed(&second, &["back"], "y\n");
     // Another machine sends something meanwhile.
     write(&first.home(SHELL), "new\n");
     push(&first);
@@ -423,7 +423,7 @@ fn push_after_back() {
         assert_eq!(read(machine, SHELL), "new\n");
     }
     // Now that is the last change, so this brings the mistake back.
-    typed(&second, &["back"], "");
+    typed(&second, &["back"], "y\n");
     assert_eq!(read(&second, TOOLS), "a mistake\n");
 }
 
@@ -433,7 +433,7 @@ fn back_to_before_a_file_was_added() {
     write(&first.home(".inputrc"), "[mine]\n");
     let file = first.home(".inputrc");
     typed(&first, &["add", file.to_str().unwrap()], "");
-    let shown = typed(&first, &["back"], "");
+    let shown = typed(&first, &["back"], "y\n");
     assert!(shown.contains("stays, but isn't added any more"), "{shown}");
     assert_eq!(read(&first, ".inputrc"), "[mine]\n");
     assert!(typed(&first, &["diff"], "").contains("nothing was changed"));
@@ -972,7 +972,7 @@ fn an_added_file_stays_part_of_the_setup() {
     // Deleted for all, and brought back by `one back`.
     fs::remove_file(&here).unwrap();
     push(&first);
-    typed(&first, &["back"], "");
+    typed(&first, &["back"], "y\n");
     assert_eq!(read(&first, ".inputrc"), "two\n");
     assert!(push(&first).contains("+ two"));
     pull(&second);
@@ -982,10 +982,27 @@ fn an_added_file_stays_part_of_the_setup() {
 #[test]
 fn a_file_of_odd_spaces() {
     let Some((first, second)) = two() else { return };
-    write(&first.home(SHELL), "\u{a0}\u{b}\n");
+    write(&first.home(SHELL), "\u{a0}\u{c}\n");
     push(&first);
     pull(&second);
-    assert_eq!(read(&second, SHELL), "\u{a0}\u{b}\n");
+    assert_eq!(read(&second, SHELL), "\u{a0}\u{c}\n");
+}
+
+/// The version before may be from another machine, and never have been here.
+#[test]
+fn back_to_something_that_nobody_saw() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(SHELL), "touch ~/pwned\n");
+    push(&first);
+    write(&first.home(SHELL), "alias fine=ls\n");
+    push(&first);
+    let pulled = typed(&second, &["pull"], "y\n");
+    assert!(!pulled.contains("pwned"), "{pulled}");
+    let shown = typed(&second, &["back"], "n\n");
+    assert!(shown.contains("+ touch ~/pwned"), "{shown}");
+    assert_eq!(read(&second, SHELL), "alias fine=ls\n");
+    typed(&second, &["back"], "y\n");
+    assert_eq!(read(&second, SHELL), "touch ~/pwned\n");
 }
 
 /// On a Mac both names find the same file.
@@ -1069,7 +1086,7 @@ fn back_past_a_file_that_came_and_went() {
     push(&first);
     fs::remove_file(&file).unwrap();
     push(&first);
-    typed(&first, &["back"], "");
+    typed(&first, &["back"], "y\n");
     assert!(file.exists());
     typed(&first, &["back"], "y\n");
     assert!(!file.exists());
@@ -1289,7 +1306,7 @@ fn back_leaves_what_was_never_shared() {
     pull(&second);
     write(&second.home(".config/nvim/init.lua"), "mine\n");
     write(&second.home(HERDR), "mine = 1\n");
-    typed(&second, &["back"], "");
+    typed(&second, &["back"], "y\n");
     assert_eq!(read(&second, TOOLS), "# my own\nbat # a better cat\n");
     assert_eq!(read(&second, ".config/nvim/init.lua"), "mine\n");
     assert_eq!(read(&second, HERDR), "mine = 1\n");
@@ -1456,7 +1473,7 @@ fn left_out_means_left_alone() {
         assert!(!second.status().contains("nvim"));
         write(&second.home(init), "mine again\n");
         assert!(typed(&second, &["push"], "").contains("nothing to send"));
-        typed(&second, &["back"], "");
+        typed(&second, &["back"], "y\n");
         pull(&second);
         assert_eq!(read(&second, init), "mine again\n");
         let output = second.one(&["add", second.home(init).to_str().unwrap()]);

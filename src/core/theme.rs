@@ -31,6 +31,11 @@ pub struct Theme {
 
 /// Something that takes a theme.
 pub trait App {
+    /// How to take our colors out again, if no copy of what was there says it.
+    fn undo_theme(&self) -> Option<String> {
+        None
+    }
+
     fn name(&self) -> &'static str;
 
     /// Makes the theme this app's. Changes nothing that is the person's own without keeping it.

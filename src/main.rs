@@ -152,7 +152,7 @@ impl Person for Typing {
             io::stdout().flush()?;
             let mut answer = String::new();
             if io::stdin().lock().read_line(&mut answer)? == 0 {
-                return Err(io::Error::other("no answer, so nothing was changed"));
+                return Err(io::Error::other("no answer, so nothing more was done"));
             }
             match answer.trim().to_lowercase().as_str() {
                 "y" | "yes" => return Ok(true),

@@ -53,6 +53,8 @@ Some people won't want to give their settings away at all, or to let a tool into
 - **Decided by the coordinator:** a new file over 5 MB isn't sent. `one` says so.
 - A file that is saved while `one` replaces it: `one` moves the old one aside and looks at it then, so that a copy is kept, and never overwrites one that appeared meanwhile. One gap stays, and can't be closed: a program that has the old file open, and goes on writing into it after `one` looked. Editors don't do that, they write the whole file at once.
 - `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
+- **What comes in is shown before it can run.** All of it, also a text that looks like a key, with a note: it can say what runs, or be what is run. `one push` never sends a key, so there should be none. Only the person's own lines with a key in them are never shown. A file with zero bytes, control characters, terminal escapes, marks that turn the direction of the text, or in UTF-16 is refused, as it can hide what it does. Pictures, fonts and the like, by name and content, are shown as "not text". Such a file isn't sent either.
+- If `~/.config` or `~/.config/one` is a link, `one init` with a setup repo stops before it changes anything, as there would be nothing to sync. Without one it works, and the list says that its files go through that link.
 - What looks like a key and isn't one: the person can say so, in a terminal only, for exactly that text. `one` remembers a code of it, not the text, and never shows the line. An agent is told to ask the person.
 - In `~/.zshrc`, `one` changes only a section of its own. `one init` writes it:
 
@@ -79,7 +81,7 @@ As git's, where git has a word for it.
 | `one diff` | what you changed here |
 | `one add <file>` | has one more file go with the setup |
 | `one push` | shows what would be sent, asks, and sends it: see Sync. Its commits don't carry the machine's own git address |
-| `one back` | undoes the last change to your setup, on this machine only. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
+| `one back` | undoes the last change to your setup, on this machine only. It shows a shared version before it goes back to it, and asks. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
 
 - Everything happens when the user asks for it: no background sync.
