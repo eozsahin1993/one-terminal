@@ -495,6 +495,22 @@ fn stopped_anywhere_it_goes_on() {
             read(&second, ".zshrc").matches(">>> one-terminal").count(),
             1
         );
+        // However it was stopped, all that is new can be undone, and co-herdr is whole.
+        let undo = read(&second, ".local/state/one/undo");
+        for how in [
+            "rm ~/.config/btop/btop.conf\n",
+            "rm ~/.config/fastfetch/config.jsonc\n",
+            "rm ~/.claude/co-herdr/settings.md\n",
+            "rm ~/.claude/skills/one\n",
+            "neovim",
+            "htop",
+            "Take out the section",
+            "rm -rf '",
+        ] {
+            assert!(undo.contains(how), "{program} {nth}, {how}: {undo}");
+        }
+        let hook = read(&second, ".claude/settings.json");
+        assert!(hook.contains("hook"), "{program} {nth}");
         assert!(
             read(&second, ".config/herdr/config.toml").contains("name = \"nord\""),
             "{program} {nth}"
@@ -520,6 +536,39 @@ fn stopped_anywhere_it_goes_on() {
             scope.spawn(move || while stop("git", next.fetch_add(1, Ordering::Relaxed)) {});
         }
     });
+}
+
+#[test]
+fn what_failed_is_done_the_next_time() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    // The installer has put the program there, and herdr's hook fails. So does Terminal.
+    let herdr = machine.path("cellar/herdr");
+    let real = machine.path("herdr-that-works");
+    fs::rename(&herdr, &real).unwrap();
+    let script = "[ \"$1\" != integration ] || exit 1\nexec \"$ROOT/herdr-that-works\" \"$@\"";
+    symlink(stand_in("herdr-no-hook", script), &herdr).unwrap();
+    let defaults = machine.path("bin/defaults");
+    fs::rename(&defaults, machine.path("defaults")).unwrap();
+    machine.program("defaults", "exit 1");
+    let shown = stopped(&machine, &[], "y\ny\n");
+    assert!(
+        shown.contains("this didn't work: co-herdr, the theme in every app"),
+        "{shown}"
+    );
+
+    fs::rename(machine.path("defaults"), &defaults).unwrap();
+    let herdr = machine.path("homebrew/bin/herdr");
+    fs::remove_file(&herdr).unwrap();
+    fs::rename(&real, &herdr).unwrap();
+    let shown = init(&machine, &[], "y\ny\ny\n");
+    assert!(shown.contains("co-herdr is installed"), "{shown}");
+    assert!(shown.contains("a new profile, One Tokyo Night"), "{shown}");
+    assert!(read(&machine, ".claude/settings.json").contains("hook"));
+    let undo = read(&machine, ".local/state/one/undo");
+    assert!(undo.contains("defaults write com.apple.Terminal"), "{undo}");
+    assert!(init(&machine, &[], "").starts_with("this machine is set up already"));
 }
 
 #[test]

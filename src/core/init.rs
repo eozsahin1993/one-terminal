@@ -33,6 +33,13 @@ const SKILL_LINK: &str = ".claude/skills/one";
 const UNDO: &str = "undo";
 const COLORS: &str = "## Colors";
 
+/// In the state folder while something is under way that may fail or be stopped, and that can't be
+/// told from what is there.
+const THEME_BEGUN: &str = "theme-begun";
+const CO_HERDR_BEGUN: &str = "co-herdr-begun";
+/// The same, with the tools that aren't in `UNDO` yet.
+const TOOLS_BEGUN: &str = "tools-begun";
+
 /// Where this machine stands with the setup repo.
 enum Repo {
     /// None, and none was named.
@@ -252,7 +259,9 @@ impl Syncing<'_> {
                 (entries(&tools.unwrap_or_default()), &nothing)
             }
         };
-        let missing = self.missing(own)?;
+        let mut missing = self.missing(own)?;
+        // Its program is there before all the rest of it.
+        missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
         let mut theirs = Vec::new();
         let mut starts = Vec::new();
         for start in STARTS {
@@ -291,7 +300,9 @@ impl Syncing<'_> {
                 setup.shared_theme()?.or(start).map(|theme| (theme, false))
             }
         };
-        let again = !missing.tools.is_empty() || !self.undo_has(COLORS)?;
+        let again = !missing.tools.is_empty()
+            || !self.undo_has(COLORS)?
+            || setup.state.join(THEME_BEGUN).exists();
         Ok(Plan {
             missing,
             ours: !defaults::has_ours(setup),
@@ -382,20 +393,12 @@ impl Syncing<'_> {
     ) -> io::Result<Outcome> {
         let mut failed = Vec::new();
         let missing = &plan.missing.tools;
+        // Those of a run that was stopped while it installed.
+        self.note_tools()?;
         if !missing.is_empty() {
+            self.begin(TOOLS_BEGUN, &missing.join("\n"))?;
             let left = self.install(person, missing)?;
-            let came: Vec<String> = missing
-                .iter()
-                .filter(|tool| !left.contains(tool))
-                .cloned()
-                .collect();
-            if !came.is_empty() {
-                let command = self.system.uninstall_command(&came);
-                self.undo(
-                    "## Tools",
-                    &format!("Installed. If you don't want them: {}", visible(&command)),
-                )?;
-            }
+            self.note_tools()?;
             failed.extend(left);
         }
         let puts_files = matches!(&repo, Repo::Setup(found, _) if !found.news().is_empty());
@@ -414,7 +417,6 @@ impl Syncing<'_> {
         }
 
         if let Some(new) = new {
-            fs::rename(new, &self.setup.repo).map_err(|error| at(&self.setup.repo, error))?;
             self.undo(
                 "## Syncing",
                 &format!(
@@ -422,6 +424,7 @@ impl Syncing<'_> {
                     quoted(&self.setup.repo)
                 ),
             )?;
+            fs::rename(new, &self.setup.repo).map_err(|error| at(&self.setup.repo, error))?;
         }
         if defaults::put_ours(self.setup)? {
             person.say("the settings that come with `one` are in place\n")?;
@@ -433,19 +436,39 @@ impl Syncing<'_> {
         let mut started = Vec::new();
         // Before the shared setup: the theme that comes with it goes into some of them.
         for start in plan.starts.iter().copied().chain(co_herdrs) {
+            let path = start.file.path;
+            if self.setup.home.join(path).symlink_metadata().is_ok() {
+                continue;
+            }
+            // Before it's done, here and below: or else a stop in between would leave it unsaid.
+            self.undo(
+                "## New files, with what you have added since",
+                &format!("rm ~/{path}"),
+            )?;
             if defaults::put_start(self.setup, start)? {
-                let path = start.file.path;
-                self.undo(
-                    "## New files, with what you have added since",
-                    &format!("rm ~/{path}"),
-                )?;
                 started.push(path);
             }
         }
         let mut theme = plan.theme;
         if let Repo::Setup(found, _) = &repo {
-            theme = theme.filter(|(_, own)| *own || !found.news().iter().any(|path| path == THEME));
-            self.take_setup(person, found, &started)?;
+            let switches = found.news().iter().any(|path| path == THEME);
+            if switches && theme.as_ref().is_some_and(|(_, own)| !own) {
+                self.begin(THEME_BEGUN, "")?;
+                theme = None;
+            }
+            let mut person = Listening {
+                person: &mut *person,
+                theme: None,
+            };
+            self.take_setup(&mut person, found, &started)?;
+            if let Some(said) = person.theme {
+                self.undo(COLORS, &said)?;
+                if said.lines().any(|line| line.contains(" failed: ")) {
+                    failed.push("the theme in every app".to_string());
+                } else {
+                    self.end(THEME_BEGUN)?;
+                }
+            }
         }
         if !started.is_empty() {
             let paths: Vec<String> = started.iter().map(|path| format!("~/{path}")).collect();
@@ -453,11 +476,14 @@ impl Syncing<'_> {
         }
         if let Some((theme, own)) = theme {
             let name = if own { &theme } else { SHARED };
+            self.begin(THEME_BEGUN, "")?;
             match switch(self.setup, self.system, self.apps, name) {
                 Ok(switched) => {
                     person.say(&format!("theme: {switched}"))?;
                     self.undo(COLORS, &switched.to_string())?;
-                    if !switched.all_well() {
+                    if switched.all_well() {
+                        self.end(THEME_BEGUN)?;
+                    } else {
                         failed.push("the theme in every app".to_string());
                     }
                 }
@@ -576,11 +602,11 @@ impl Syncing<'_> {
             let kept = self.keep(&path.to_string_lossy(), &mut None)?;
             how += &format!(". The file as it was before: {}", self.short(&kept));
         }
-        zshrc::write(zshrc, &text)?;
         self.undo(
             "## The shell. Do this first, as the rest is loaded from there",
             &how,
         )?;
+        zshrc::write(zshrc, &text)?;
         person.say(&format!("{short} loads it all now\n"))
     }
 
@@ -607,7 +633,18 @@ impl Syncing<'_> {
                 Err(error) => Err(io::Error::new(error.kind(), format!("{what}: {error}"))),
             }
         };
-        if folder.symlink_metadata().is_err() {
+        let is_new = folder.symlink_metadata().is_err();
+        if !is_new && !(folder.join("bin/coh").is_file() && folder.join("install.sh").is_file()) {
+            return Err(io::Error::other(
+                "~/co-herdr is there already, and isn't co-herdr, so it's left alone",
+            ));
+        }
+        self.begin(CO_HERDR_BEGUN, "")?;
+        self.undo(
+            "## co-herdr",
+            "How to take it away: ~/co-herdr/docs/commands.md, under Uninstalling",
+        )?;
+        if is_new {
             // Beside its place first: half a clone would be in the way the next time.
             let new = self.setup.state.join("co-herdr.new");
             remove(&new)?;
@@ -615,21 +652,16 @@ impl Syncing<'_> {
             clone.args(["clone", "--quiet", CO_HERDR_CODE]).arg(&new);
             run(&mut clone, "getting co-herdr")?;
             fs::rename(&new, &folder).map_err(|error| at(&folder, error))?;
-        } else if !folder.join("bin/coh").is_file() || !folder.join("install.sh").is_file() {
-            return Err(io::Error::other(
-                "~/co-herdr is there already, and isn't co-herdr, so it's left alone",
-            ));
         }
-        self.undo(
-            "## co-herdr",
-            "How to take it away: ~/co-herdr/docs/commands.md, under Uninstalling",
-        )?;
         run(
             &mut Command::new(folder.join("install.sh")),
             "co-herdr's installer",
         )?;
+        // Begun, but not done: the hook is for the next time.
         if !self.system.has("herdr") {
-            return Ok(());
+            return Err(io::Error::other(
+                "herdr isn't here, so its hook for Claude Code isn't either",
+            ));
         }
         let hooks = ".claude/settings.json";
         if self.setup.home.join(hooks).is_file() {
@@ -644,6 +676,7 @@ impl Syncing<'_> {
             hook.args(["integration", "install", "claude"]),
             "herdr's hook for Claude Code",
         )?;
+        self.end(CO_HERDR_BEGUN)?;
         person.say("co-herdr is installed\n")
     }
 
@@ -654,17 +687,51 @@ impl Syncing<'_> {
     }
 
     fn link_skill(&self) -> io::Result<()> {
+        // Or the note would be about something of theirs.
+        if !self.can_link_skill() {
+            return Err(ErrorKind::AlreadyExists.into());
+        }
         let link = self.setup.home.join(SKILL_LINK);
         fs::create_dir_all(link.parent().expect("it's in the home folder"))?;
-        self.system
-            .link(&self.setup.home.join(defaults::SKILL_FOLDER), &link)?;
         self.undo(
             "## The skill for Claude Code",
             &format!("rm ~/{SKILL_LINK}"),
-        )
+        )?;
+        self.system
+            .link(&self.setup.home.join(defaults::SKILL_FOLDER), &link)
     }
 
-    /// Notes how to undo something, right when it's done.
+    fn begin(&self, what: &str, text: &str) -> io::Result<()> {
+        let file = self.setup.state.join(what);
+        fs::write(&file, text).map_err(|error| at(&file, error))
+    }
+
+    fn end(&self, what: &str) -> io::Result<()> {
+        let file = self.setup.state.join(what);
+        match fs::remove_file(&file) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(at(&file, error)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Notes which of the tools came that were being installed.
+    fn note_tools(&self) -> io::Result<()> {
+        let Ok(begun) = fs::read_to_string(self.setup.state.join(TOOLS_BEGUN)) else {
+            return Ok(());
+        };
+        let came = begun.lines().filter(|tool| self.system.has(tool));
+        let came: Vec<String> = came.map(String::from).collect();
+        if !came.is_empty() {
+            let command = visible(&self.system.uninstall_command(&came));
+            self.undo(
+                "## Tools",
+                &format!("Installed. If you don't want them: {command}"),
+            )?;
+        }
+        self.end(TOOLS_BEGUN)
+    }
+
+    /// Notes how to undo something, right before it's done.
     fn undo(&self, title: &str, how: &str) -> io::Result<()> {
         let file = self.setup.state.join(UNDO);
         let mut text = match fs::read_to_string(&file) {
@@ -711,6 +778,29 @@ impl Syncing<'_> {
             Ok(path) => format!("~/{}", visible(&path.to_string_lossy())),
             Err(_) => visible(&path.to_string_lossy()),
         }
+    }
+}
+
+/// Passes all on, and remembers what was said about the theme.
+struct Listening<'a> {
+    person: &'a mut dyn Person,
+    theme: Option<String>,
+}
+
+impl Person for Listening<'_> {
+    fn say(&mut self, text: &str) -> io::Result<()> {
+        if let Some(theme) = text.strip_prefix("theme: ") {
+            self.theme = Some(theme.to_string());
+        }
+        self.person.say(text)
+    }
+
+    fn is_there(&self) -> bool {
+        self.person.is_there()
+    }
+
+    fn ask(&mut self, question: &str) -> io::Result<bool> {
+        self.person.ask(question)
     }
 }
 
@@ -783,12 +873,14 @@ fn address(place: &str, ssh: bool) -> io::Result<String> {
     }
     if let Some((_, rest)) = place.split_once("://") {
         let host = rest.split('/').next().unwrap_or_default();
+        // On the web, a token may stand where the name is.
+        let is_web = place.to_lowercase().starts_with("http");
         if host
             .rsplit_once('@')
-            .is_some_and(|(login, _)| login.contains(':'))
+            .is_some_and(|(login, _)| is_web || login.contains(':'))
         {
             return error(
-                "this address has a password or token in it, and `one` keeps none. Leave it out: git \
+                "this address has a login in it, and `one` keeps none. Leave out all up to the @: git \
                  asks for it, or has it saved"
                     .into(),
             );
@@ -886,11 +978,7 @@ mod tests {
         assert_eq!(address("octo-cat", false).unwrap(), https);
         assert_eq!(address("octo-cat", true).unwrap(), ssh);
         assert!(same(https, "git@github.com:Octo-Cat/one-terminal-live"));
-        for place in [
-            "me@example.com:/srv/x",
-            "ssh://me@example.com/x",
-            "https://me@example.com/x",
-        ] {
+        for place in ["me@example.com:/srv/x", "ssh://me@example.com/x"] {
             assert_eq!(address(place, false).unwrap(), place);
             assert!(address(place, true).is_err());
         }
@@ -899,6 +987,7 @@ mod tests {
             "-x",
             "--upload-pack=x",
             "https://me:secret@example.com/x",
+            "HTTPS://secret@example.com/x",
             "octo/cat",
             "a\nb",
         ] {
