@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 
 use super::git::{Fetched, Git};
-use super::{Setup, System};
+use super::{Setup, System, json};
 
 #[derive(Debug, PartialEq)]
 pub struct Status {
@@ -73,6 +73,61 @@ fn sync(setup: &Setup, system: &dyn System) -> io::Result<Sync> {
         fetched,
         version,
     })
+}
+
+impl Status {
+    /// For scripts and agents, on one line. The keys are always the same; without syncing, all that
+    /// is about it is null. skills/one/SKILL.md says what they mean.
+    pub fn to_json(&self) -> String {
+        let word = |word| json::string(word);
+        let null = || "null".to_string();
+        let own = self.own_theme.as_deref();
+        let shared = self.shared_theme.as_deref();
+        let (changed, server, version) = match &self.sync {
+            Sync::Off => (null(), null(), null()),
+            Sync::On {
+                changed,
+                fetched,
+                version,
+            } => (
+                json::array(changed.iter().map(String::as_str)),
+                word(match fetched {
+                    Fetched::Yes => "reached",
+                    Fetched::WantsLogin => "wants-login",
+                    Fetched::NotFound => "not-found",
+                    Fetched::NotReached => "not-reached",
+                }),
+                word(match version {
+                    Version::Compared { .. } => "compared",
+                    Version::NeverSent => "never-sent",
+                    Version::Detached => "not-on-a-branch",
+                    Version::Untied => "no-upstream",
+                    Version::Gone => "gone-from-server",
+                }),
+            ),
+        };
+        let (to_get, to_send) = match &self.sync {
+            Sync::On {
+                version: Version::Compared { to_send, to_get },
+                ..
+            } => (to_get.to_string(), to_send.to_string()),
+            _ => (null(), null()),
+        };
+        let missing = self.missing_tools.iter().map(String::as_str);
+        let status = json::object(&[
+            ("theme", json::string_or_null(own.or(shared))),
+            ("own_theme", json::string_or_null(own)),
+            ("shared_theme", json::string_or_null(shared)),
+            ("missing_tools", json::array(missing)),
+            ("syncs", (self.sync != Sync::Off).to_string()),
+            ("changed", changed),
+            ("server", server),
+            ("version", version),
+            ("to_get", to_get),
+            ("to_send", to_send),
+        ]);
+        status + "\n"
+    }
 }
 
 impl fmt::Display for Status {

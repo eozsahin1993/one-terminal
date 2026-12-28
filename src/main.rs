@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Herdr};
-use one_terminal::core::{Setup, list, status, switch};
+use one_terminal::core::{Setup, list, status, switch, themes_json};
 use one_terminal::system::{Mac, Terminal};
 
 const HELP: &str = "\
@@ -12,6 +12,8 @@ one status          is this machine the same as the others?
 one theme           lists the themes
 one theme <theme>   switches to it, on this machine only
 one theme shared    goes back to the theme of all your machines
+one status --json   the same as one status, for scripts and agents
+one theme --json    the same as one theme, for scripts and agents
 one --version       which version of one this is
 ";
 
@@ -35,7 +37,9 @@ fn main() -> ExitCode {
 fn run(args: &[&str]) -> io::Result<ExitCode> {
     match args {
         ["status"] => print(&status(&setup()?, &Mac::here())?.to_string())?,
+        ["status", "--json"] => print(&status(&setup()?, &Mac::here())?.to_json())?,
         ["theme"] => print(&list(&setup()?)?)?,
+        ["theme", "--json"] => print(&themes_json(&setup()?)?)?,
         ["theme", name] => return switch_theme(name),
 
         [] | ["help" | "-h" | "--help"] => print(HELP)?,

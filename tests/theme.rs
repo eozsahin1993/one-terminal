@@ -61,6 +61,18 @@ fn lists_the_themes() {
 }
 
 #[test]
+fn lists_the_themes_as_json() {
+    let machine = Machine::new();
+    write(&machine.setup.folder.join("theme"), "nord\n");
+    let list = said(machine.one(&["theme", "--json"]));
+    let start = "{\"theme\":\"nord\",\"own_theme\":null,\"shared_theme\":\"nord\",\
+                 \"themes\":[\"ayu-dark\",";
+    assert!(list.starts_with(start), "{list}");
+    assert!(list.ends_with("\"]}\n"), "{list}");
+    assert_eq!(machine.calls(), [""; 0]);
+}
+
+#[test]
 fn switches_every_app() {
     let machine = Machine::new();
     write(&machine.home(".claude/themes/co-herdr-theme.json"), "{}");

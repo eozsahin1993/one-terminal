@@ -9,6 +9,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
 | `src/system/` | one file per operating system |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
+| `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
 
 ## On a machine
@@ -39,8 +40,12 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 
 Each of these has files of its own, and shares only its lines in `src/main.rs`, `src/core/mod.rs` and the `System` trait:
 
-- **sync**: pull, diff, push and back in `src/core/sync.rs`, with what they need of git in `src/core/git.rs`. Its `fetch_for_status` gives up after 10 seconds and never asks for a login: sync needs a fetch of its own
+- **sync**: pull, diff, push and back in `src/core/sync.rs`, with what they need of git in `src/core/git.rs`. Its `fetch_for_status` gives up after 10 seconds and never asks for a login: sync needs a fetch of its own. A command that comes into `HELP` has to come into the skill too, or its test fails: [skill-sync.md](skill-sync.md) has the part for these, and says how to turn it on
 - **init and installing**: `src/core/init.rs`, and packages in `src/system/`
+
+## `--json`
+
+`one status --json` and `one theme --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
 
 ## Checks
 
