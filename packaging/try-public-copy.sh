@@ -2,7 +2,8 @@
 # Tries public-copy.sh in a throwaway folder, with this folder's files as main. GitHub is bare repos there, and
 # the machine, its person and their projects are made up: nothing is asked of the real ones.
 #
-#   packaging/try-public-copy.sh
+#   packaging/try-public-copy.sh             all cases
+#   ONLY="a picture" packaging/try-public-copy.sh    of those that it should find, only the ones with that in their name
 # shellcheck disable=SC2016,SC1112 # The stand-ins are written as they are, and a Mac's name has such an apostrophe.
 set -euo pipefail
 at=@
@@ -62,6 +63,7 @@ new_repo() { rm -rf "$temp/new.git"; git init -q --bare -b main "$temp/new.git";
 
 # finds <what it is> <text that it shows>: with the files as they are now, on origin's main
 finds() {
+  [[ $1 == *"${ONLY:-}"* ]] || { git clean -fdq docs; git checkout -q -- docs; return 0; }
   rm -rf "$temp/copy"
   git add -A
   git commit -q -m planted
@@ -74,8 +76,8 @@ finds() {
 
 # --- What is private. Put together here, so that no search finds it in this file.
 key=ghp_$(printf 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8')
-other=/Users/some
-other=${other}body
+users=/Users
+other=$users/somebody
 picture() { # <text>...: a picture with that in its notes, as programs leave it there
   mkdir -p docs/pictures
   { printf '\x89PNG\r\n\x1a\n\0\0\0\x20'; printf '%b' "$@"; printf '\0\0\0\0IEND\xaeB\x60\x82'; } >docs/pictures/new.png
@@ -94,6 +96,10 @@ picture "tEXtSource\\0$other/Desktop/x.png"; finds "a home folder in a picture" 
 picture "tEXtAuthor\\0jo${at}mail.org"; finds "an email address in a picture" email-address
 picture "eXIf\\0$(wide "$other/Desktop/x.png")"; finds "a home folder in a picture, two bytes a letter" home-folder
 picture "tEXtSoftware\\0Jo's Mac mini"; finds "the machine in a picture" "a name of yours: Jo’s Mac mini"
+picture "tEXtSoftware\\0Jo’s Mac mini"; finds "the machine in a picture, as macOS writes it" "a name of yours: Jo’s Mac mini"
+picture "eXIf\\0$(wide Jo)\\x19\\x20$(wide "s Mac mini")"; finds "the same, two bytes a letter" "a name of yours: Jo’s Mac mini"
+echo "<svg><desc>$other/x.svg</desc></svg>" >docs/new.svg; finds "a home folder in an SVG" home-folder
+echo "{\"by\": \"$key\"}" >docs/package-lock.json; finds "a key in a file that gitleaks skips" github-pat
 picture "zTXtComment\\0\\0packed"; finds "packed notes in a picture" "a picture with notes in it"
 echo "see claude.ai/code/ses""sion_01abcDEFghiJK" >>docs/code.md; finds "a session link" "links to Claude sessions"
 echo "on Jo's Mac mini" >>docs/code.md; finds "the machine with a plain apostrophe" "a name of yours: Jo’s Mac mini"

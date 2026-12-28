@@ -29,7 +29,7 @@ from=$(pwd -P)
 
 # --- The search ---------------------------------------------------------------------------------------------------
 
-# What gitleaks doesn't look at by itself: the commit, the names of the files, and the text inside of pictures and
+# What gitleaks can't look at by itself: the commit, the names of the files, and the text inside of pictures and
 # the like, where a program may have noted its user, the folder or the machine.
 texts() {
   git log --all --format='commit: %an, %cn: %B'
@@ -38,11 +38,12 @@ texts() {
   local added file
   git diff --numstat -z "$(git hash-object -t tree /dev/null)" main | while IFS=$'\t' read -r -d '' added _ file; do
     [[ $added == - ]] || continue
-    # Once with each zero byte as an end, and once without them, for text with two bytes a letter
+    # Once with each zero byte as an end, and once without them, for text with two bytes a letter. All else that is
+    # no plain letter becomes a space, not an end: a name may have such in it, as in "Jo’s".
     { git cat-file blob "main:$file" | LC_ALL=C tr '\0' '\n'
       echo
       git cat-file blob "main:$file" | LC_ALL=C tr -d '\0'
-    } | LC_ALL=C tr -c '[:print:]' '\n' | { grep -E '.{6}' || true; } | sed "s|^|in ${file//[|&\\]/_}: |"
+    } | LC_ALL=C tr -c '[:print:]\n' ' ' | tr -s ' ' | sed "s|^|in ${file//[|&\\]/_}: |"
   done
 }
 
@@ -81,8 +82,10 @@ search_all() { # in the folder of the copy
   gitleaks=$("$from/packaging/tools.sh" gitleaks)/gitleaks
   echo "Searching for keys, home folders, email and network addresses: in the files"
   "$gitleaks" git --no-banner --redact=60 --verbose --log-opts=--all . || found=1
-  echo "The same in their names, in pictures, and in what the commit says"
-  "$gitleaks" stdin --config .gitleaks.toml --no-banner --redact=60 --verbose <.git/texts || found=1
+  echo "The same in their names, in pictures, in what the commit says, and in files that gitleaks skips by their names"
+  # But for the licenses, as in .gitleaks.toml: they name the authors.
+  { cat .git/texts; git grep -I -h '' main -- . ':!*LICENSE*'; } |
+    "$gitleaks" stdin --config .gitleaks.toml --no-banner --redact=60 --verbose || found=1
   search "links to Claude sessions" 'claude\.ai/(code|chat|share)|claude-session|session_[A-Za-z0-9]{10,}'
   # PNG's packed notes: nothing above can read them.
   search "a picture with notes in it. Take them out" '^in [^:]*\.png: .*(zTXt|iTXt)'
