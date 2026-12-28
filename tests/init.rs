@@ -630,17 +630,143 @@ fn the_bash_model_stays() {
 }
 
 #[test]
-fn without_homebrew() {
-    let machine = Machine::new();
-    fs::remove_file(machine.path("bin/brew")).unwrap();
-    // Nothing to install: it isn't needed.
-    init(&machine, &[], "y\n");
-    let machine = Machine::new();
-    fs::remove_file(machine.path("bin/brew")).unwrap();
-    machine.uninstall("fzf");
+fn a_mac_with_nothing_on_it() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    let mut machine = Machine::bare().unwrap();
+    machine.share_github(&first);
+    // Homebrew's, the one of its installer, all of init, co-herdr.
+    let shown = init(&machine, &["me"], "y\ny\ny\ny\n");
+    assert!(shown.contains("asks for your Mac's password"), "{shown}");
+    assert!(shown.contains("Homebrew's own question"), "{shown}");
+    assert!(
+        shown.contains("Done. A new terminal window has it all"),
+        "{shown}"
+    );
+    assert!(machine.path("homebrew/opt/chezmoi").exists());
+    assert!(machine.home("co-herdr/bin/coh").exists());
+    assert!(read(&machine, ".local/state/one/undo").contains("uninstall-homebrew"));
+    assert!(machine.status().ends_with("version  up to date\n"));
+    let shown = init(&machine, &[], "n\n");
+    assert!(shown.contains("set up already"), "{shown}");
+}
+
+#[test]
+fn a_no_to_homebrew_and_git() {
+    let Some(machine) = Machine::bare() else {
+        return;
+    };
+    // Not Homebrew, not git, but the rest.
+    let shown = init(&machine, &["me"], "n\nn\ny\n");
+    assert!(
+        shown.contains("Your setup repo has to wait, as git isn't here"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Done, but for what isn't installed: git, chezmoi, "),
+        "{shown}"
+    );
+    assert!(shown.contains("co-herdr"), "{shown}");
+    assert!(read(&machine, ".zshrc").contains("one-terminal"));
+    assert!(machine.home(".config/one/shell.zsh").exists());
+    assert!(
+        !machine.home(".claude/co-herdr").exists(),
+        "its installer would trip over it"
+    );
+    assert!(!machine.setup.repo.exists());
+    // A shell with that has nothing to complain about.
+    let zsh = machine.zsh("exit", false);
+    assert!(zsh.is_empty(), "{zsh}");
+
+    // git alone, by its own window. Then all, once the person has changed their mind.
+    machine.github_repo("me");
+    let shown = init(&machine, &["me"], "n\ny\ny\n");
+    assert!(
+        shown.contains("has to wait, as chezmoi isn't here"),
+        "{shown}"
+    );
+    let shown = init(&machine, &["me"], "y\ny\ny\ny\ny\n");
+    assert!(shown.contains("sent"), "{shown}");
+    assert!(machine.home("co-herdr/bin/coh").exists(), "{shown}");
+    assert!(machine.home(".claude/co-herdr/settings.md").exists());
+    assert!(read(&machine, ".config/herdr/config.toml").contains("tokyo-night"));
+}
+
+#[test]
+fn homebrews_installer_isnt_run_unasked_or_as_root() {
+    let Some(machine) = Machine::bare() else {
+        return;
+    };
+    let nothing = |shown: &str| {
+        assert!(!machine.path("homebrew").exists(), "{shown}");
+        assert!(
+            !machine.setup.folder.exists() && !machine.home(".zshrc").exists(),
+            "{shown}"
+        );
+    };
+    // No terminal: a script, or an agent.
+    let output = machine.one(&["init"]);
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        !output.status.success() && said.contains("nobody is here to answer"),
+        "{said}"
+    );
+    nothing(&said);
+    // It stops, or can't be had.
+    let shown = stopped(&machine, &[], "y\nn\n");
+    assert!(shown.contains("didn't get to its end"), "{shown}");
+    nothing(&shown);
+    write(&machine.path("no-network"), "");
+    let shown = stopped(&machine, &[], "y\n");
+    assert!(
+        shown.contains("couldn't get Homebrew's installer"),
+        "{shown}"
+    );
+    nothing(&shown);
+    // Its installer takes no Intel Macs any more.
+    let answer = |program: &str, text: &str| {
+        let _ = fs::remove_file(machine.path("bin").join(program));
+        // Under a name of its own: the other machines share theirs.
+        let other = stand_in(&format!("other-{program}"), text);
+        symlink(other, machine.path("bin").join(program)).unwrap();
+    };
+    answer("uname", "echo x86_64");
+    let shown = init(&machine, &[], "n\nn\n");
+    assert!(
+        shown.contains("only takes Macs with Apple's chips"),
+        "{shown}"
+    );
+    nothing(&shown);
+    answer("id", "echo 0");
     let shown = stopped(&machine, &[], "");
-    assert!(shown.contains("https://brew.sh"), "{shown}");
-    assert!(!machine.setup.folder.exists());
+    assert!(shown.contains("as root"), "{shown}");
+    nothing(&shown);
+}
+
+#[test]
+fn git_that_is_gone_is_said_in_plain_words() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    machine.github_repo("me");
+    init(&machine, &["me"], "y\ny\ny\n");
+    fs::remove_file(machine.path("bin/git")).unwrap();
+    for command in ["status", "diff", "pull", "push"] {
+        let output = machine.one(&[command]);
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            said.starts_with("one: git isn't here. "),
+            "{command}: {said}"
+        );
+    }
+    // No, and then yes in the same way as on a new Mac.
+    assert!(stopped(&machine, &[], "n\n").contains("git isn't here"));
+    let shown = init(&machine, &[], "y\ny\nn\n");
+    assert!(shown.contains("installs   git, with Homebrew"), "{shown}");
+    assert!(machine.status().ends_with("version  up to date\n"));
 }
 
 #[test]
@@ -922,7 +1048,10 @@ fn as_an_older_version(machine: &Machine) {
     let lock = read(machine, &format!("{ours}/nvim/lazy-lock.json"));
     write(&machine.home(".config/nvim/lazy-lock.json"), &lock);
     for path in owned() {
-        let noted = format!(".local/state/one/defaults/{path}/1");
+        let noted = format!(".local/state/one/defaults/{path}");
+        if path.ends_with("lazy-lock.json") {
+            write(&machine.home(&noted), &lock);
+        }
         for file in [&path, &noted] {
             write(
                 &machine.home(file),
@@ -1113,4 +1242,130 @@ fn what_lazyvim_writes_is_no_choice() {
         "{\n  \"extras\": [\n    \"lazyvim.plugins.extras.lang.rust\"\n  ]\n}\n",
     );
     assert!(machine.status().contains("nvim/lazyvim.json"));
+}
+
+/// Two machines that sync, and on which nothing was changed.
+fn two_untouched() -> Option<(Machine, Machine)> {
+    let first = Machine::blank()?;
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    init(&second, &["me"], "y\ny\n");
+    Some((first, second))
+}
+
+fn sync(machine: &Machine, args: &[&str]) -> String {
+    let (shown, code) = machine.typed(args, "y\ny\n");
+    assert_eq!(code, 0, "{args:?}: {shown}");
+    shown
+}
+
+fn change(machine: &Machine, file: &str, from: &str, to: &str) {
+    let text = read(machine, file);
+    assert!(text.contains(from), "{file}: {text}");
+    write(&machine.home(file), &text.replace(from, to));
+}
+
+#[test]
+fn a_link_for_a_started_file_stops_nothing() {
+    let Some((first, second)) = two_untouched() else {
+        return;
+    };
+    let git = ".config/git/config";
+    fs::rename(second.home(git), second.home("dots")).unwrap();
+    symlink(second.home("dots"), second.home(git)).unwrap();
+    let before = read(&second, git);
+    write(
+        &first.home(git),
+        &(read(&first, git) + "[alias]\n\tx = y\n"),
+    );
+    write(&first.home(".config/one/shell.zsh"), "alias new=ls\n");
+    sync(&first, &["push"]);
+    let shown = sync(&second, &["pull"]);
+    assert_eq!(
+        read(&second, ".config/one/shell.zsh"),
+        "alias new=ls\n",
+        "{shown}"
+    );
+    assert!(second.home(git).is_symlink());
+    assert_eq!(read(&second, git), before);
+    assert!(sync(&second, &["push"]).contains("nothing to send"));
+}
+
+#[test]
+fn both_changed_the_same_default() {
+    let Some((first, second)) = two_untouched() else {
+        return;
+    };
+    let herdr = ".config/herdr/config.toml";
+    change(&first, herdr, "onboarding = false", "onboarding = true");
+    sync(&first, &["push"]);
+    change(&second, herdr, "row_gap = 1", "row_gap = 2");
+    let shown = sync(&second, &["pull"]);
+    let now = read(&second, herdr);
+    assert!(
+        now.contains("onboarding = true") && now.contains("row_gap = 2"),
+        "{shown}{now}"
+    );
+}
+
+#[test]
+fn a_shared_file_that_was_never_here_wasnt_deleted_here() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    write(
+        &first.home(".config/nvim/lazy-lock.json"),
+        "{ \"mine\": 1 }\n",
+    );
+    let shell = first.home(".config/one/shell.zsh");
+    write(&shell, "alias mine=ls\n");
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o600)).unwrap();
+    sync(&first, &["push"]);
+    // Set up alone first.
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    init(&second, &[], "y\nn\n");
+    let shown = init(&second, &["me"], "y\nn\n");
+    assert!(!shown.contains("was deleted"), "{shown}");
+    assert_eq!(read(&second, ".config/one/shell.zsh"), "alias mine=ls\n");
+}
+
+#[test]
+fn an_older_default_that_someone_chose_is_theirs() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let repo = machine.github_repo("me");
+    init(&machine, &["me"], "y\ny\ny\n");
+    as_an_older_version(&machine);
+    let old = read(&machine, ".config/one/shell.zsh");
+    sync(&machine, &["pull"]);
+    write(&machine.home(".config/one/shell.zsh"), &old);
+    sync(&machine, &["pull"]);
+    assert_eq!(read(&machine, ".config/one/shell.zsh"), old);
+    sync(&machine, &["push"]);
+    assert_eq!(
+        sent(&repo),
+        ["dot_config/one/shell.zsh", "dot_config/one/theme"]
+    );
+}
+
+#[test]
+fn ours_doesnt_come_back_beside_another_one() {
+    let Some((first, second)) = two_untouched() else {
+        return;
+    };
+    let (lua, vim) = (".config/nvim/init.lua", ".config/nvim/init.vim");
+    write(&first.home(lua), "-- mine\n");
+    sync(&first, &["push"]);
+    sync(&second, &["pull"]);
+    fs::remove_file(first.home(lua)).unwrap();
+    write(&first.home(vim), "\" mine\n");
+    sync(&first, &["push"]);
+    sync(&second, &["pull"]);
+    assert!(second.home(vim).exists() && !second.home(lua).exists());
 }

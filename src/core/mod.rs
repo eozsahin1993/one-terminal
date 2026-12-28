@@ -28,6 +28,14 @@ pub use status::{Status, Sync, Version, status};
 pub use sync::{Person, Syncing, Yes};
 pub use theme::{App, Color, Switched, Theme, Took, list, switch, themes_json};
 
+/// What has to be there before `one` can get all the rest.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Need {
+    /// What installs the tools.
+    Installer,
+    Git,
+}
+
 /// What the core needs from an operating system.
 pub trait System {
     /// Is this tool installed? `tool` is its plain name, as in the setup.
@@ -59,6 +67,31 @@ pub trait System {
     /// What installs the tools here.
     fn installer(&self) -> &'static str {
         "nothing"
+    }
+
+    /// How to take that away again.
+    fn undo_installer(&self) -> &'static str {
+        ""
+    }
+
+    /// If git can't be run here: what the person can do about it. Without a window or a question
+    /// by the system.
+    fn no_git(&self) -> Option<String> {
+        None
+    }
+
+    /// What to ask the person before `get`. `Unsupported` if it can't be had that way here.
+    fn offer(&self, _need: Need) -> io::Result<String> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "`one` can't get that on this system yet",
+        ))
+    }
+
+    /// Runs the installer that its makers have for it, where the person sees and answers it. Only
+    /// after a yes to `offer`, so only at a terminal.
+    fn get(&self, _need: Need) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 
     /// If that isn't there: what the person can do about it.

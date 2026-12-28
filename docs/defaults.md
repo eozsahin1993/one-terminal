@@ -19,7 +19,7 @@ All three of these repos are MIT. Their notices come with the files, in `default
 
 ### Whose is it now
 
-A start that nobody has changed is replaced when `one` gets a new version of it, by `one pull` or `one init`, and is never sent to the setup repo. For that, `~/.local/state/one/defaults/<path>/1`, `2` and so on have each version that was put on this machine. A file that is the same as one of them is ours. herdr's theme doesn't count, as `one` writes it. Any other text is the person's, and stays.
+A start that nobody has changed is replaced when `one` gets a new version of it, by `one pull` or `one init`, and is never sent to the setup repo. For that, `~/.local/state/one/defaults/<path>` has the file as `one` put it on this machine last, by whichever version. A file that is the same as that, or as this version of `one` has it, is ours. Whoever goes back to an older text has chosen that, so it's theirs. herdr's theme doesn't count, as `one` writes it. Any other text is the person's, and stays.
 
 - `~/.config/nvim/lazy-lock.json`, which Neovim copies from ours, is treated the same. `:Lazy restore` in Neovim then gets the plugins in these versions.
 - btop writes its file anew each time it ends, so it soon counts as changed. It never syncs by itself, nor does `~/.gitconfig`.

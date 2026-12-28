@@ -241,11 +241,13 @@ impl Syncing<'_> {
                 "~/{shown} can't be added: your own chezmoi looks after it already"
             )));
         }
-        added.insert(path);
+        added.insert(path.clone());
         self.set_added(&added)?;
-        person.say(&format!(
-            "~/{shown} is part of your setup now. To send it: one push\n"
-        ))
+        person.say(&if self.is_ours(&path, &live.content) {
+            format!("~/{shown} is as `one` put it there. It goes along once you change it\n")
+        } else {
+            format!("~/{shown} is part of your setup now. To send it: one push\n")
+        })
     }
 
     /// Gets the newest setup, and puts it together with what was changed here.
@@ -355,8 +357,7 @@ impl Syncing<'_> {
         // since then counts as changed here, and going back doesn't.
         let mut start = match refs.get(BACK).or(refs.get(BASE)) {
             Some(commit) => self.git().files(commit)?,
-            // Never synced. What `one` itself has put here is no change by the person.
-            None => self.started(&theirs),
+            None => Files::new(),
         };
         // What isn't left alone any more is new here: that it's missing doesn't mean that it was
         // deleted.
@@ -380,25 +381,6 @@ impl Syncing<'_> {
         })
     }
 
-    /// The files that `one` started here, as it did, if the shared setup has them too.
-    fn started(&self, theirs: &Files) -> Files {
-        let mut files = Files::new();
-        for file in defaults::owned() {
-            let put = defaults::put_before(self.setup, file.path).pop();
-            if let (Some(put), Some(their)) = (put, theirs.get(file.path)) {
-                let content = self.without_theme(file.path, &put).unwrap_or(put).into();
-                files.insert(
-                    file.path.to_string(),
-                    File {
-                        content,
-                        ..their.clone()
-                    },
-                );
-            }
-        }
-        files
-    }
-
     fn without_theme(&self, path: &str, text: &str) -> Option<String> {
         match self.app(path) {
             Some(app) => app.without_theme(text),
@@ -416,12 +398,25 @@ impl Syncing<'_> {
     /// setup. `start` is what counts as the start of both sides, for a merge.
     fn leave_ours(&self, here: &mut Files, start: &mut Files, theirs: &Files) {
         here.retain(|path, file| {
+            let shared = start.get(path);
             if !self.is_ours(path, &file.content) {
+                // Changed here, and on another machine too. Both began with ours.
+                let ours = defaults::put_last(self.setup, path);
+                if let (None, true, Some(ours)) = (shared, theirs.contains_key(path), ours) {
+                    let content = self.without_theme(path, &ours).unwrap_or(ours).into();
+                    start.insert(
+                        path.clone(),
+                        File {
+                            content,
+                            ..file.clone()
+                        },
+                    );
+                }
                 return true;
             }
-            match start.get(path) {
+            match shared {
                 // Shared as it is.
-                Some(shared) if shared == file => true,
+                Some(shared) if shared.content == file.content => true,
                 // It was changed once, and is as ours again.
                 Some(_) => false,
                 // The shared one takes its place. That is no change that gets lost.
@@ -463,26 +458,24 @@ impl Syncing<'_> {
         let mut done = Vec::new();
         for file in self.outdated()? {
             let text = self.with_own_theme(file.path, file.text.as_bytes())?;
-            defaults::remember(self.setup, file)?;
+            // Again right before it's written: someone may be at work on it.
+            let live = self.plain_file(file.path)?;
+            if !live.is_some_and(|live| self.is_ours(file.path, &live.content)) {
+                continue;
+            }
             write_whole(&self.setup.home.join(file.path), &self.setup.state, &text)?;
+            defaults::remember(self.setup, file.path, file.text)?;
             if let Some(app) = self.app(file.path) {
                 app.reload(self.system);
             }
             done.push(format!("~/{}", file.path));
         }
         for file in defaults::owned() {
-            // Neovim puts the list of plugins there by itself, so that is noted in any case.
-            let is_lock = file.path.ends_with("lazy-lock.json")
-                && self.setup.home.join(defaults::FOLDER).is_dir();
-            let is_there = |live: File| self.is_ours(file.path, &live.content);
-            if is_lock
-                || self
-                    .plain_file(file.path)
-                    .ok()
-                    .flatten()
-                    .is_some_and(is_there)
-            {
-                defaults::remember(self.setup, file)?;
+            // Also what Neovim, or the person, has put there as ours.
+            let live = self.plain_file(file.path).ok().flatten();
+            let new = self.without_theme(file.path, file.text);
+            if live.is_some_and(|live| new.is_some_and(|new| new.as_bytes() == live.content)) {
+                defaults::remember(self.setup, file.path, file.text)?;
             }
         }
         if done.is_empty() {
@@ -515,12 +508,17 @@ impl Syncing<'_> {
         let Some(start) = start.filter(|_| self.setup.home.join(defaults::FOLDER).is_dir()) else {
             return Ok(());
         };
-        if self.live(path, None)?.is_some() || path == THEME {
+        // Another one that came may do the same.
+        let instead = defaults::instead(path).map(|path| self.setup.home.join(path));
+        if self.live(path, None)?.is_some()
+            || path == THEME
+            || instead.is_some_and(|path| path.symlink_metadata().is_ok())
+        {
             return Ok(());
         }
-        defaults::remember(self.setup, &start.file)?;
         let text = self.with_own_theme(path, start.file.text.as_bytes())?;
         write_whole(&self.setup.home.join(path), &self.setup.state, &text)?;
+        defaults::remember(self.setup, path, start.file.text)?;
         if let Some(app) = self.app(path) {
             self.give_theme(app);
             app.reload(self.system);
@@ -557,6 +555,7 @@ impl Syncing<'_> {
     /// without a `/` at the end.
     pub(super) fn links(&self) -> io::Result<Vec<String>> {
         let mut links: Vec<String> = self.looked_after()?.into_keys().collect();
+        links.retain(|part| part == NEOVIM || self.app(part).is_some());
         links.retain_mut(|part| {
             part.truncate(part.trim_end_matches('/').len());
             let full = self.setup.home.join(&*part);
@@ -870,6 +869,9 @@ impl Syncing<'_> {
     }
 
     fn has_repo(&self) -> io::Result<()> {
+        if let Some(how) = self.system.no_git() {
+            return Err(io::Error::other(how));
+        }
         if self.setup.is_shared() {
             return Ok(());
         }
@@ -1198,6 +1200,14 @@ impl Syncing<'_> {
         } else if self.setup.home.join(NEOVIM).join(".git").exists() {
             parts.insert(NEOVIM.to_string(), "it's a git repo of its own");
         }
+        for file in defaults::owned().filter(|file| defaults::can_sync(file.path)) {
+            if !file.path.starts_with(NEOVIM)
+                && !file.path.starts_with(FOLDER)
+                && self.is_linked(file.path)
+            {
+                parts.insert(file.path.to_string(), LINK);
+            }
+        }
         for app in self.apps {
             let Some(place) = app.place() else { continue };
             let full = self.setup.home.join(place);
@@ -1238,7 +1248,14 @@ impl Syncing<'_> {
         alone: &Parts,
     ) -> io::Result<()> {
         let now = self.looked_after()?;
-        for part in alone {
+        // Not a word about a link that has nothing to do with the setup.
+        let is_part = |part: &&String| {
+            *part == NEOVIM
+                || self.app(part).is_some()
+                || paths.contains(*part)
+                || defaults::put_last(self.setup, part).is_some()
+        };
+        for part in alone.iter().filter(is_part) {
             let why = now.get(part).unwrap_or(&"until the next one pull");
             let part = part.trim_end_matches('/');
             left_out.push(format!("left out: ~/{part}: {why}\n"));
@@ -1254,7 +1271,7 @@ impl Syncing<'_> {
         for file in defaults::owned().filter(|file| defaults::can_sync(file.path)) {
             if !paths.contains(file.path)
                 && !is_in(file.path, alone)
-                && !defaults::put_before(self.setup, file.path).is_empty()
+                && defaults::put_last(self.setup, file.path).is_some()
                 && self.setup.home.join(file.path).is_file()
                 && !self.is_linked(file.path)
             {

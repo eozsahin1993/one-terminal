@@ -33,7 +33,7 @@ Some people won't want to give their settings away at all, or to let a tool into
 - **Decided by the user: `one` comes with everything set up, unless you modify it. The setup repo only holds what is yours.** In their words: "one terminal should have everything btw, live only holds the current settings thats all. We wanna ship one-terminal with everything preconfigured for you unless you modify?" So:
   - In the repo is only what the person changed or added, and small choices such as the theme's name. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the theme's name in it, and still gets the full look on every machine.
   - A file that `one` starts from its defaults stays ours until the person changes it: an update of `one` brings its new version, and it isn't sent. Once they change it, it's theirs: it wins, it syncs, and no update touches it. Made the same as ours again, it is ours again, and goes from the repo.
-  - `one` tells them apart by comparing with each version that it has put on that machine.
+  - `one` tells them apart by comparing with what it put on that machine last, by whichever version.
 - Files that the person adds with `one add <file>` go along too.
 - **What syncs by itself**, without `one add`, once it isn't as `one` put it there. For the files in [defaults.md](defaults.md):
 
@@ -89,7 +89,10 @@ As git's, where git has a word for it.
 
 - It shows all of it in one list, and asks once. co-herdr, the skill for Claude Code and links have a question each, right after that.
 - What is there stays: a file is only started where there is none. `~/.zshrc` gets one section. If it's a link or in a folder that is one, has a second name, is read only, or belongs to the person's own chezmoi, `one` leaves it alone and shows the lines.
-- Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there. Homebrew's own installer is never run: `one init` says how to get it.
+- Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there. 
+- **Decided by the user: a new Mac with nothing on it gets there too.** Without Homebrew, `one init` says what it is, that its installer asks for the Mac's password and gets Apple's command line tools, and that this takes minutes. After a yes it runs Homebrew's official installer, which asks its own questions, and goes on in the same run. Never as root, and never without a person at a terminal. After a no it does all that works without it, and says what is missing.
+- git comes with those command line tools. Without it, `one init` offers them on their own too, and no command runs the `git` of a new Mac, which only opens a window.
+- Homebrew's installer has stopped taking Intel Macs (seen 2026-12-28). There `one` uses a Homebrew that is there already, and else says so and does the rest.
 - Where herdr's config or `~/.config/nvim` is a link, it asks whether to put a copy in its place, so that it can sync. What the link leads to stays as it is. A git repo of its own is left alone.
 - co-herdr has its own installer, so `one init` says what that changes.
 - It can be stopped anywhere, and run again.

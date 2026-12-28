@@ -10,7 +10,6 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use super::Setup;
 use super::defaults::{self, STARTS, Start};
 use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::git::{Git, Public, SERVER};
@@ -21,6 +20,7 @@ use super::sync::{
 };
 use super::theme::{SHARED, switch};
 use super::zshrc::{self, Zshrc};
+use super::{Need, Setup};
 
 /// Everyone's setup repo has this name on GitHub.
 const NAME: &str = "one-terminal-live";
@@ -59,6 +59,8 @@ enum Repo {
 /// What is to do.
 struct Plan {
     missing: Missing,
+    /// Missing too, but can't be installed: the person said no to what that needs.
+    later: Vec<String>,
     ours: bool,
     starts: Vec<&'static Start>,
     /// Ours still, but as an older version had them.
@@ -76,7 +78,7 @@ struct Plan {
 impl Syncing<'_> {
     /// `place` is a GitHub name or a git address.
     pub fn init(&self, person: &mut dyn Person, place: Option<&str>, ssh: bool) -> io::Result<()> {
-        let address = place.map(|place| address(place, ssh)).transpose()?;
+        let mut address = place.map(|place| address(place, ssh)).transpose()?;
         let zshrc = zshrc_file(&self.setup.home);
         if fs::read(&zshrc).is_ok_and(|text| zshrc::has_bash_model(&text)) {
             return Err(io::Error::other(format!(
@@ -86,7 +88,17 @@ impl Syncing<'_> {
             )));
         }
         let lock = self.lock()?;
-        self.check_installer()?;
+        let got = self.get_basics(person)?;
+        if address.is_some()
+            && !self.setup.is_shared()
+            && let Some(what) = self.cant_share()
+        {
+            person.say(&format!(
+                "Your setup repo has to wait, as {what} isn't here. All else can be done now. Once you \
+                 have {what}: the same `one init` again\n\n"
+            ))?;
+            address = None;
+        }
 
         let new = self.setup.repo.with_extension("new");
         remove(&new)?;
@@ -105,7 +117,7 @@ impl Syncing<'_> {
                 )));
             }
         }
-        let done = self.plan_and_do(person, &new, connects && address.is_some(), &zshrc);
+        let done = self.plan_and_do(person, &new, connects && address.is_some(), &zshrc, got);
         remove(&new)?;
         let sends = done?;
         // `push` takes the lock itself.
@@ -127,6 +139,7 @@ impl Syncing<'_> {
         new: &Path,
         connects: bool,
         zshrc: &Path,
+        got: bool,
     ) -> io::Result<bool> {
         let setup = Setup {
             repo: if connects { new } else { &self.setup.repo }.to_path_buf(),
@@ -172,7 +185,11 @@ impl Syncing<'_> {
                 "Your shared setup can hold commands that will run. Do all this?"
             };
             if !person.ask(question)? {
-                person.say("nothing was changed\n")?;
+                person.say(if got {
+                    "nothing else was changed\n"
+                } else {
+                    "nothing was changed\n"
+                })?;
                 return Ok(false);
             }
         }
@@ -223,14 +240,64 @@ impl Syncing<'_> {
         self.finish_with(person, zshrc, &done)
     }
 
-    /// Without it, nothing could be installed.
-    fn check_installer(&self) -> io::Result<()> {
+    /// What all the rest needs, on a new machine: asks whether to get it. True if it got something.
+    fn get_basics(&self, person: &mut dyn Person) -> io::Result<bool> {
+        let system = self.system;
         let own = entries(&fs::read_to_string(self.setup.folder.join("tools")).unwrap_or_default());
-        match self.system.no_installer() {
-            Some(how) if !self.missing(own)?.tools.is_empty() => Err(io::Error::other(format!(
-                "{how}\nNothing was changed. After that: one init"
-            ))),
-            _ => Ok(()),
+        let misses = !self.missing(own)?.tools.is_empty();
+        let mut got = false;
+        if system.no_installer().is_some() && (misses || system.no_git().is_some()) {
+            // First, as it may be stopped anywhere.
+            let undo = || self.undo("## What installs the tools", system.undo_installer());
+            got |= self.get(person, Need::Installer, undo)?;
+        }
+        // It may have come with that.
+        if system.no_git().is_some() && self.get(person, Need::Git, || Ok(()))? {
+            got = true;
+            while system.no_git().is_some()
+                && person
+                    .ask("Say yes once that is done, or no to go on without git. Is it done?")?
+            {
+            }
+        }
+        match system.no_git() {
+            Some(how) if self.setup.is_shared() => Err(io::Error::other(how)),
+            _ => Ok(got),
+        }
+    }
+
+    fn get(
+        &self,
+        person: &mut dyn Person,
+        need: Need,
+        note: impl Fn() -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let question = match self.system.offer(need) {
+            Ok(question) => question,
+            Err(why) if why.kind() == ErrorKind::Unsupported => {
+                person.say(&format!("{why}\n\n"))?;
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        if !person.ask(&question)? {
+            person.say("\n")?;
+            return Ok(false);
+        }
+        note()?;
+        self.system.get(need)?;
+        person.say("\n")?;
+        Ok(true)
+    }
+
+    /// What is missing for a shared setup, and can't be installed.
+    fn cant_share(&self) -> Option<&'static str> {
+        if self.system.no_git().is_some() {
+            Some("git")
+        } else if self.system.no_installer().is_some() && !self.system.has("chezmoi") {
+            Some("chezmoi")
+        } else {
+            None
         }
     }
 
@@ -301,11 +368,22 @@ impl Syncing<'_> {
         let mut missing = self.missing(own)?;
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
+        // Its installer would take its settings for an older version of itself.
+        let no_co_herdr = missing.co_herdr;
+        let mut later = Vec::new();
+        if self.system.no_installer().is_some() {
+            later = std::mem::take(&mut missing.tools);
+        }
+        let needs = self.system.no_git().is_some() || !self.system.has("herdr");
+        if missing.co_herdr && needs && (self.system.no_git().is_some() || !later.is_empty()) {
+            missing.co_herdr = false;
+            later.push(CO_HERDR.to_string());
+        }
         let mut theirs = Vec::new();
         let mut starts = Vec::new();
         for start in STARTS {
             let path = start.file.path;
-            if comes_with(start, comes) || (is_co_herdrs(start) && missing.co_herdr) {
+            if comes_with(start, comes) || (is_co_herdrs(start) && no_co_herdr) {
                 continue;
             }
             if let Some(has) = defaults::theirs(setup, start) {
@@ -344,6 +422,7 @@ impl Syncing<'_> {
             || setup.state.join(THEME_BEGUN).exists();
         Ok(Plan {
             missing,
+            later,
             ours: !defaults::has_ours(setup),
             starts,
             outdated: self.outdated()?.iter().map(|file| file.path).collect(),
@@ -371,6 +450,12 @@ impl Syncing<'_> {
                     visible(&plan.missing.tools.join(", ")),
                     self.system.installer()
                 ),
+            );
+        }
+        if !plan.later.is_empty() {
+            line(
+                "not now",
+                &format!("installing {}", visible(&plan.later.join(", "))),
             );
         }
         if plan.ours {
@@ -453,7 +538,12 @@ impl Syncing<'_> {
             failed.extend(left);
         }
         let puts_files = matches!(&repo, Repo::Setup(found, _) if !found.news().is_empty());
-        if puts_files && failed.iter().any(|tool| tool == "chezmoi") {
+        if puts_files
+            && failed
+                .iter()
+                .chain(&plan.later)
+                .any(|tool| tool == "chezmoi")
+        {
             return Err(io::Error::other(
                 "chezmoi couldn't be installed, which puts your shared setup in place. Your files are \
                  as they were.\nTo go on: the same `one init` again",
@@ -572,6 +662,7 @@ impl Syncing<'_> {
         let first = matches!(repo, Repo::Empty(_));
         Ok(Outcome {
             failed,
+            later: plan.later,
             first,
             alone: matches!(repo, Repo::None),
         })
@@ -615,7 +706,15 @@ impl Syncing<'_> {
                 visible(&done.failed.join(", "))
             )));
         }
-        person.say("Done. A new terminal window has it all.\n")?;
+        if done.later.is_empty() {
+            person.say("Done. A new terminal window has it all.\n")?;
+        } else {
+            person.say(&format!(
+                "Done, but for what isn't installed: {}. It all works without them, with less in it. \
+                 To get them: one init\n",
+                visible(&done.later.join(", "))
+            ))?;
+        }
         if done.alone {
             person.say(&format!(
                 "\nNothing leaves this machine. To have your other machines the same:\n  \
@@ -896,6 +995,8 @@ impl Person for Listening<'_> {
 
 struct Outcome {
     failed: Vec<String>,
+    /// Not tried.
+    later: Vec<String>,
     /// The repo is still empty.
     first: bool,
     /// No repo.
@@ -915,14 +1016,11 @@ impl Plan {
 
 /// Does the shared setup bring this file, or one that a tool would read in its place?
 fn comes_with(start: &Start, files: &Files) -> bool {
-    let instead = match start.file.path {
-        ".config/tmux/tmux.conf" => ".tmux.conf",
-        path => path,
-    };
     if start.file.path.starts_with(NEOVIM) && files.keys().any(|path| path.starts_with(NEOVIM)) {
         return true;
     }
-    files.contains_key(start.file.path) || files.contains_key(instead)
+    files.contains_key(start.file.path)
+        || defaults::instead(start.file.path).is_some_and(|path| files.contains_key(path))
 }
 
 /// Its installer has to come first, and without it the file is of no use.

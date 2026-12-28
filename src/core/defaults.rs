@@ -5,7 +5,7 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use super::Setup;
-use super::sync::{THEME, at};
+use super::sync::{THEME, at, write_whole};
 
 /// Where ours are, from the home folder. All in it is replaced by each version of `one`.
 pub const FOLDER: &str = ".local/share/one/defaults";
@@ -155,6 +155,11 @@ pub fn put_ours(setup: &Setup) -> io::Result<bool> {
         fs::write(&to, file.text).map_err(|error| at(&to, error))?;
     }
     if folder.symlink_metadata().is_ok() {
+        // Neovim copies this one by itself, so nobody may have noted it.
+        let lock = fs::read_to_string(folder.join("nvim/lazy-lock.json")).unwrap_or_default();
+        if fs::read_to_string(setup.home.join(LOCK.path)).is_ok_and(|live| live == lock) {
+            remember(setup, LOCK.path, &lock)?;
+        }
         let kept = setup.next_kept()?;
         let to = kept.join(FOLDER);
         fs::create_dir_all(to.parent().expect("it's in `kept`")).map_err(|error| at(&to, error))?;
@@ -188,36 +193,31 @@ pub fn can_sync(path: &str) -> bool {
     ![".config/btop/btop.conf", ".gitconfig"].contains(&path)
 }
 
-/// In the state folder: each version of such a file that was put on this machine, as `<path>/1`
-/// and so on. This is how a file that nobody has changed is told from one of the person's own.
-fn versions(setup: &Setup, path: &str) -> std::path::PathBuf {
-    setup.state.join("defaults").join(path)
+/// Such a file as `one` put it on this machine last. This is how one that nobody has changed is told
+/// from one of the person's own. Only the last: whoever goes back to an older text has chosen that.
+pub fn put_last(setup: &Setup, path: &str) -> Option<String> {
+    fs::read_to_string(setup.state.join("defaults").join(path)).ok()
 }
 
-/// The texts that were put here for this file, from old to new.
-pub fn put_before(setup: &Setup, path: &str) -> Vec<String> {
-    let folder = versions(setup, path);
-    (1..)
-        .map_while(|number| fs::read_to_string(folder.join(number.to_string())).ok())
-        .collect()
-}
-
-/// Notes a version, before it's put in place.
-pub fn remember(setup: &Setup, file: &File) -> io::Result<()> {
-    let before = put_before(setup, file.path);
-    if before.iter().any(|text| text == file.text) {
+/// Notes that. After it's put in place: what is as this version of `one` has it is ours in any case.
+pub fn remember(setup: &Setup, path: &str, text: &str) -> io::Result<()> {
+    if put_last(setup, path).as_deref() == Some(text) {
         return Ok(());
     }
-    let folder = versions(setup, file.path);
-    let to = folder.join((before.len() + 1).to_string());
-    let new = folder.join("new");
-    fs::create_dir_all(&folder)
-        .and_then(|()| fs::write(&new, file.text))
-        .and_then(|()| fs::rename(&new, &to))
-        .map_err(|error| at(&to, error))
+    let to = setup.state.join("defaults").join(path);
+    write_whole(&to, &setup.state, text.as_bytes())
 }
 
-/// Is this as `one` put it there, now or in an older version? `plain` takes a theme out.
+/// A file that a tool would read as well, or in the place of this one.
+pub fn instead(path: &str) -> Option<&'static str> {
+    match path {
+        ".config/nvim/init.lua" => Some(".config/nvim/init.vim"),
+        ".config/tmux/tmux.conf" => Some(".tmux.conf"),
+        _ => None,
+    }
+}
+
+/// Is this as `one` put it there, or as this version of it would? `plain` takes a theme out.
 pub fn is_ours(
     setup: &Setup,
     path: &str,
@@ -236,8 +236,8 @@ pub fn is_ours(
         return false;
     };
     let text = plain(text);
-    let before = put_before(setup, path);
-    let mut all = before.iter().map(String::as_str).chain([file.text]);
+    let last = put_last(setup, path);
+    let mut all = last.as_deref().into_iter().chain([file.text]);
     text.is_some() && all.any(|ours| plain(ours) == text)
 }
 
@@ -269,7 +269,6 @@ pub fn put_start(setup: &Setup, start: &Start) -> io::Result<bool> {
     }
     fs::create_dir_all(to.parent().expect("it's in the home folder"))
         .map_err(|error| at(&to, error))?;
-    remember(setup, &start.file)?;
     let new = setup.state.join("start.new");
     // Not written over: after a stop it may still be another name of a file that is in place.
     match fs::remove_file(&new) {
@@ -287,5 +286,9 @@ pub fn put_start(setup: &Setup, start: &Start) -> io::Result<bool> {
         Ok(()) => Ok(true),
     };
     let _ = fs::remove_file(&new);
-    put.map_err(|error| at(&to, error))
+    let put = put.map_err(|error| at(&to, error))?;
+    if put {
+        remember(setup, start.file.path, start.file.text)?;
+    }
+    Ok(put)
 }

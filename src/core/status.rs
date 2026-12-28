@@ -57,6 +57,9 @@ fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Syn
     if !setup.is_shared() {
         return Ok(Sync::Off);
     }
+    if let Some(how) = system.no_git() {
+        return Err(io::Error::other(how));
+    }
     let git = Git::new(&setup.repo);
     let fetched = git.fetch_for_status(system)?;
     let refs = git.refs()?;

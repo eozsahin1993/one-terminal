@@ -668,7 +668,8 @@ fn a_yes_from_an_agent() {
     assert_eq!(run(&["push", "--yes", &code]).1, 1);
     if machine.use_chezmoi() {
         let (shown, _) = run(&["pull", "--show"]);
-        assert!(shown.contains("+ x") && !machine.home(".config/one/new").exists());
+        assert!(shown.contains("+ x"), "{shown}");
+        assert!(!machine.home(".config/one/new").exists());
         assert_eq!(run(&["pull", "--yes", &code]).1, 1, "a code for one push");
         assert_eq!(run(&["pull", "--yes", &code_in(&shown)]).1, 0);
         assert_eq!(

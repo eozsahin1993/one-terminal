@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::terminal::{FONT, FONT_TOOL};
 use super::unix;
-use crate::core::{Access, System};
+use crate::core::{Access, Need, System};
 
 /// What Homebrew calls the tools that it doesn't know by their plain name.
 const NAMES: &[(&str, &str)] = &[("jetbrains-mono-nerd-font", "font-jetbrains-mono-nerd-font")];
@@ -27,25 +27,44 @@ const OF_MACOS: &[&str] = &["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 /// How long macOS may take to see a font that was just installed.
 const FONT_PATIENCE: Duration = Duration::from_secs(30);
 
+/// Where Homebrew is on Macs with Apple's chips, and on those with Intel's.
+const HOMEBREWS: &[&str] = &["/opt/homebrew", "/usr/local"];
+
+/// From https://brew.sh
+const HOMEBREW_INSTALLER: &str =
+    "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh";
+
 /// macOS, with Homebrew.
 pub struct Mac {
-    homebrew: PathBuf,
+    /// Where it could be. It may come while `one` runs.
+    homebrews: Vec<PathBuf>,
 }
 
 impl Mac {
     /// `homebrew`: the folder that Homebrew installs into.
     pub fn new(homebrew: PathBuf) -> Self {
-        Mac { homebrew }
+        Mac {
+            homebrews: vec![homebrew],
+        }
     }
 
     /// Homebrew's folder: what its own shell line says, or else where it is on Apple and Intel Macs.
     pub fn here() -> Self {
         let named = env::var_os("HOMEBREW_PREFIX").filter(|folder| !folder.is_empty());
-        Mac::new(named.map(PathBuf::from).unwrap_or_else(|| {
-            let apple = Path::new("/opt/homebrew");
-            let intel = Path::new("/usr/local");
-            if apple.exists() { apple } else { intel }.to_path_buf()
-        }))
+        match named {
+            Some(folder) => Mac::new(folder.into()),
+            None => Mac {
+                homebrews: HOMEBREWS.iter().map(PathBuf::from).collect(),
+            },
+        }
+    }
+
+    /// The one that is there now, or else where it would be.
+    fn homebrew(&self) -> &Path {
+        let brew = |folder: &&PathBuf| folder.join("bin/brew").is_file();
+        let there = self.homebrews.iter().find(brew);
+        let there = there.or_else(|| self.homebrews.iter().find(|folder| folder.exists()));
+        there.unwrap_or(&self.homebrews[0])
     }
 }
 
@@ -55,7 +74,8 @@ impl Mac {
     pub fn path_with_new_tools(&self, home: &Path) -> io::Result<OsString> {
         let path = env::var_os("PATH").unwrap_or_default();
         let mut folders: Vec<PathBuf> = env::split_paths(&path).collect();
-        for folder in [self.homebrew.join("bin"), home.join(".local/bin")] {
+        let homebrews = self.homebrews.iter().map(|folder| folder.join("bin"));
+        for folder in homebrews.chain([home.join(".local/bin")]) {
             if !folders.contains(&folder) {
                 folders.push(folder);
             }
@@ -68,6 +88,13 @@ impl Mac {
 fn name(tool: &str) -> &str {
     let other = NAMES.iter().find(|(plain, _)| *plain == tool);
     other.map_or(tool, |(_, name)| name)
+}
+
+/// What a small program of macOS answers, if all is well.
+fn says(program: &str, arg: &str) -> Option<String> {
+    let output = Command::new(program).arg(arg).output().ok()?;
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    output.status.success().then_some(text)
 }
 
 /// Is there such a program that didn't come with macOS?
@@ -112,7 +139,7 @@ impl System for Mac {
         let installed = name(tool).rsplit('/').next().unwrap_or(tool);
         ["opt", "Caskroom"]
             .iter()
-            .any(|kind| self.homebrew.join(kind).join(installed).exists())
+            .any(|kind| self.homebrew().join(kind).join(installed).exists())
             || has_program(tool)
             || (tool == FONT_TOOL && has_font_file())
     }
@@ -122,12 +149,99 @@ impl System for Mac {
     }
 
     fn no_installer(&self) -> Option<String> {
-        let brew = self.homebrew.join("bin/brew").is_file() || has_program("brew");
+        let brew = self.homebrew().join("bin/brew").is_file() || has_program("brew");
         (!brew).then(|| {
-            "Homebrew isn't here, which installs the tools. `one` doesn't run its installer for you.\n\
-             To get it, run the line that https://brew.sh shows"
+            "Homebrew isn't here, which installs the tools. To get it: one init".to_string()
+        })
+    }
+
+    fn undo_installer(&self) -> &'static str {
+        "To take Homebrew away, with all that it installed: \
+         https://github.com/Homebrew/install#uninstall-homebrew"
+    }
+
+    /// A new Mac has a `git` that only opens a window which offers the command line tools.
+    fn no_git(&self) -> Option<String> {
+        let path = env::var_os("PATH").unwrap_or_default();
+        let git = env::split_paths(&path).find(|folder| folder.join("git").is_file());
+        let is_there = match git {
+            Some(folder) if folder == Path::new("/usr/bin") => says("xcode-select", "-p").is_some(),
+            git => git.is_some(),
+        };
+        (!is_there).then(|| {
+            "git isn't here. It comes with Apple's command line tools. To get them: one init"
                 .to_string()
         })
+    }
+
+    fn offer(&self, need: Need) -> io::Result<String> {
+        if need == Need::Git {
+            return Ok(
+                "git isn't here, which gets and sends your setup. It comes with Apple's \
+                       command line tools, which take some minutes.\n\
+                       Open Apple's installer for them?"
+                    .to_string(),
+            );
+        }
+        if says("id", "-u").as_deref() == Some("0") {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Homebrew can't be installed as root. Nothing was changed. Run it as yourself, without \
+                 sudo: one init",
+            ));
+        }
+        if says("uname", "-m").as_deref() != Some("arm64") {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Homebrew isn't here, which installs the tools, and its installer only takes Macs with \
+                 Apple's chips by now",
+            ));
+        }
+        Ok(
+            "Homebrew isn't here. It's the usual way to install programs from the terminal on a Mac, \
+             and `one` gets all tools with it: https://brew.sh\n\
+             Its own installer asks for your Mac's password. It also gets Apple's command line tools, \
+             with git, if they aren't here. That takes minutes, not seconds.\n\
+             Run Homebrew's installer now?"
+                .to_string(),
+        )
+    }
+
+    fn get(&self, need: Need) -> io::Result<()> {
+        if need == Need::Git {
+            // It opens a window, and is done before that is.
+            let status = Command::new("xcode-select").arg("--install").status()?;
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(io::Error::other("Apple's installer didn't open: see above"))
+            };
+        }
+        // All of it first: half a script must not run.
+        let script = Command::new("curl")
+            .args(["-fsSL", "--proto", "=https", HOMEBREW_INSTALLER])
+            .stdin(Stdio::null())
+            .stderr(Stdio::inherit())
+            .output()?;
+        let text = String::from_utf8_lossy(&script.stdout);
+        if !script.status.success() || !text.starts_with("#!") {
+            return Err(io::Error::other(
+                "couldn't get Homebrew's installer. Nothing was changed. To try again: one init",
+            ));
+        }
+        let status = Command::new("/bin/bash")
+            .args(["-c", &text])
+            // With these it would ask nothing.
+            .env_remove("NONINTERACTIVE")
+            .env_remove("CI")
+            .status()?;
+        if status.success() && self.no_installer().is_none() {
+            return Ok(());
+        }
+        Err(io::Error::other(
+            "Homebrew's installer didn't get to its end: see above. `one` itself changed nothing. \
+             To try again: one init",
+        ))
     }
 
     fn install(&self, tools: &[String]) -> io::Result<()> {
@@ -188,5 +302,30 @@ impl System for Mac {
 
     fn link(&self, from: &Path, to: &Path) -> io::Result<()> {
         unix::link(from, to)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn homebrew_is_found_on_both_chips_once_it_comes() {
+        let root = env::temp_dir().join(format!("one-homebrews-{}", std::process::id()));
+        let (apple, intel) = (root.join("opt/homebrew"), root.join("usr/local"));
+        for this in [&apple, &intel] {
+            // Every Mac may have a /usr/local, for other things.
+            std::fs::create_dir_all(&intel).unwrap();
+            let mac = Mac {
+                homebrews: vec![apple.clone(), intel.clone()],
+            };
+            assert!(!mac.homebrew().join("bin/brew").exists());
+            std::fs::create_dir_all(this.join("bin")).unwrap();
+            std::fs::write(this.join("bin/brew"), "").unwrap();
+            assert_eq!(mac.homebrew(), this);
+            let path = mac.path_with_new_tools(Path::new("/x")).unwrap();
+            assert!(env::split_paths(&path).any(|folder| folder == this.join("bin")));
+            std::fs::remove_dir_all(&root).unwrap();
+        }
     }
 }

@@ -68,6 +68,32 @@ const STAND_INS: &[(&str, &str)] = &[
     ),
     // The real one would read the real settings: it doesn't go by HOME.
     ("ssh", "[ \"$1\" = -G ] && echo \"hostname $2\""),
+    // On a Mac with nothing, `git` is Apple's, and only opens a window.
+    (
+        "xcode-select",
+        r#"case $1 in
+          -p) [ -e "$ROOT/apple-tools" ] ;;
+          --install) [ ! -e "$ROOT/no-window" ] && touch "$ROOT/apple-tools" ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
+    // Homebrew's installer. It asks something of its own, and brings Apple's tools.
+    (
+        "curl",
+        r#"for address; do :; done
+        [ "$address" = https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh ] || exit 9
+        [ ! -e "$ROOT/no-network" ] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
+        cat <<'END'
+#!/bin/bash
+[[ -t 0 && -z "${CI-}${NONINTERACTIVE-}" ]] || { echo "nobody to ask"; exit 1; }
+read -r -p "Homebrew's own question [y/n] " answer
+[[ $answer == y ]] || exit 1
+touch "$ROOT/apple-tools"
+mkdir -p "$ROOT/homebrew/bin"
+mv "$ROOT/brew" "$ROOT/homebrew/bin/brew"
+END"#,
+    ),
+    ("uname", "echo arm64"),
     ("osascript", "[ ! -e \"$ROOT/osascript-fails\" ]"),
     (
         "defaults",
@@ -163,6 +189,14 @@ impl Machine {
         machine.git(&co_herdr, &["init", "-q", "-b", "main"]);
         machine.git(&co_herdr, &["add", "-A"]);
         machine.git(&co_herdr, &["commit", "-q", "-m", "x"]);
+        Some(machine)
+    }
+
+    /// A Mac out of the box: no Homebrew, and no git but the one that opens a window.
+    pub fn bare() -> Option<Self> {
+        let machine = Machine::blank()?;
+        fs::rename(machine.path("bin/brew"), machine.path("brew")).unwrap();
+        fs::remove_file(machine.path("bin/git")).unwrap();
         Some(machine)
     }
 
