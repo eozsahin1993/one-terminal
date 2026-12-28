@@ -42,6 +42,15 @@ if (tag) {
   }
 }
 
+// Homebrew's Rust has only a page of 4 KB there, without the notices. Rustup's has them all, 2.6 MB.
+for (const { target } of targets) {
+  const { size } = fs.statSync(join(built, target, "COPYRIGHT-library.html"));
+  if (size > 1_000_000) continue;
+  const short = `Rust's notices for ${target} are only ${size} bytes: build with rustup's Rust`;
+  if (tag) stop(short);
+  console.error(`pack: not to publish. ${short}`);
+}
+
 const work = join(out, "work");
 for (const folder of ["npm", "github", "brew"]) fs.mkdirSync(join(out, folder), { recursive: true });
 

@@ -40,6 +40,8 @@ secrets() {
   if git rev-parse -q --verify "$base^{commit}" >/dev/null; then commits=$base..HEAD; else commits=HEAD; fi
   # Merges too: something may have been added while solving a conflict.
   "$tools/gitleaks" git --no-banner --redact=60 --verbose --log-opts="--diff-merges=first-parent $commits"
+  # It reads only what the commits change, not what they say.
+  git log --format='%h %B' "$commits" | "$tools/gitleaks" stdin --no-banner --redact=60 --verbose
 }
 
 # What works on Linux so far.
