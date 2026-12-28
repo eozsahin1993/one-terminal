@@ -5,15 +5,17 @@
 //! - `BASE`: the shared version that this machine has. What differs from it was changed here
 //! - `BACK`: the older version that `one back` went to, if it did
 //! - `UNFINISHED`: files are being put in place. Its tree is what this machine gets. Its parents
-//!   are what it had, then `BASE` and `BACK` for when that is done
+//!   are what it had, then `BASE` and `BACK` for when that is done. Its message lists the files of
+//!   which a copy is kept
+//! - `SENDING`: the same, for a push of which we don't know yet if it arrived
 //!
 //! Every command finds out all it needs, asks, and only then changes something, in this order:
-//! copies of what would be lost, `UNFINISHED`, the files, and all refs at once. Stopped anywhere,
+//! `UNFINISHED`, copies of what would be lost, the files, and all refs at once. Stopped anywhere,
 //! the next command finishes it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, TryLockError};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use super::diff::{changed, diff};
@@ -27,8 +29,12 @@ use super::{App, Setup, System, chezmoi, keys};
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
 const UNFINISHED: &str = "refs/one/unfinished";
+const SENDING: &str = "refs/one/sending";
 
 const THEME: &str = ".config/one/theme";
+
+/// In the state folder: which copies were kept, until the person was told.
+const UNTOLD: &str = "untold";
 
 /// Larger files than this don't belong in a setup.
 const MOST_BYTES: u64 = 5_000_000;
@@ -74,13 +80,6 @@ struct Change<'a> {
     keep: &'a [String],
     base: &'a str,
     back: Option<&'a str>,
-}
-
-/// What `one` tells once it's done.
-#[derive(Default)]
-struct Report {
-    kept: Option<PathBuf>,
-    text: String,
 }
 
 type Refs = BTreeMap<String, String>;
@@ -154,7 +153,7 @@ impl Syncing<'_> {
         let _lock = self.start(person)?;
         let git = self.git();
         git.fetch()?;
-        let refs = git.refs()?;
+        let refs = self.settle(person)?;
         let Some(server) = refs.get(SERVER) else {
             return self.nothing_there(&refs, person);
         };
@@ -167,6 +166,7 @@ impl Syncing<'_> {
         person.say(&here.left_out.concat())?;
         let mut merged = self.merge(&start, &here.files, &theirs)?;
         self.decide(person, yes, &mut merged)?;
+        self.keep_if_rewritten(person, &refs, &here.files, &mut merged)?;
 
         let change = Change {
             from: &here.files,
@@ -190,8 +190,7 @@ impl Syncing<'_> {
         if asks && !self.agrees(person, yes, "one pull", question, Some(server), &change)? {
             return Ok(());
         }
-        let report = self.change(&change)?;
-        person.say(&report)?;
+        self.change(person, &change)?;
         if news.is_empty() {
             person.say("up to date\n")?;
         }
@@ -218,7 +217,7 @@ impl Syncing<'_> {
         let _lock = self.start(person)?;
         let git = self.git();
         git.fetch()?;
-        let refs = git.refs()?;
+        let refs = self.settle(person)?;
         let server = refs.get(SERVER);
         match (refs.get(BASE), server) {
             (None, Some(_)) => {
@@ -252,6 +251,7 @@ impl Syncing<'_> {
         person.say(&here.left_out.concat())?;
         let mut merged = self.merge(&base, &here.files, &theirs)?;
         self.decide(person, yes, &mut merged)?;
+        self.keep_if_rewritten(person, &refs, &here.files, &mut merged)?;
 
         let news = diff(&here.files, &merged.files);
         if !news.is_empty() {
@@ -266,6 +266,9 @@ impl Syncing<'_> {
         }
         // An agent has to have the person run `one push` for that.
         let shares_theme = yes == Yes::Ask && self.ask_for_theme(person, &mut merged.files)?;
+        if shares_theme && here.files.get(THEME) != base.get(THEME) {
+            merged.lost.push(THEME.to_string());
+        }
         let to_send = changed(&theirs, &merged.files);
         if to_send.is_empty() {
             return person.say(if news.is_empty() {
@@ -306,15 +309,19 @@ impl Syncing<'_> {
         let parents: Vec<&str> = server.iter().map(|commit| commit.as_str()).collect();
         let message = format!("Change {}", names(&to_send));
         let sent = git.commit(&merged.files, &parents, &message)?;
+        // If this is stopped, or the answer gets lost, the next command finds out if it arrived.
+        // Else a later push could bring back what another machine has undone since.
+        let change = Change {
+            base: &sent,
+            ..check
+        };
+        git.set_refs(&[(SENDING, Some(&self.note(&change)?))])?;
         git.push(&sent)?;
         if shares_theme {
             self.setup.set_own_theme(None)?;
         }
-        let report = self.change(&Change {
-            base: &sent,
-            ..check
-        })?;
-        person.say(&format!("sent\n{report}"))
+        person.say("sent\n")?;
+        self.change(person, &change)
     }
 
     /// Undoes the last change on this machine: what wasn't sent yet, or else the last shared version.
@@ -322,6 +329,11 @@ impl Syncing<'_> {
         let _lock = self.start(person)?;
         let git = self.git();
         let refs = git.refs()?;
+        if refs.contains_key(SENDING) {
+            return Err(io::Error::other(
+                "it isn't clear if the last `one push` arrived. To find out, first: one pull",
+            ));
+        }
         let Some(base) = refs.get(BASE) else {
             return Err(io::Error::other(
                 "there is nothing to go back to: this machine has no shared setup yet",
@@ -349,7 +361,7 @@ impl Syncing<'_> {
         };
         self.accept(&to)?;
         // `one add` changed nothing in these files, so undoing it doesn't either.
-        let mut added = self.added()?;
+        let added = self.added()?;
         let mut only_added = Vec::new();
         for path in added.iter().filter(|path| !to.contains_key(*path)) {
             if let Some(file) = here.files.get(path) {
@@ -388,7 +400,8 @@ impl Syncing<'_> {
                 return person.say("nothing was changed\n");
             }
         }
-        let report = self.change(&change)?;
+        self.change(person, &change)?;
+        let mut added = self.added()?;
         for (path, _) in &only_added {
             added.remove(path);
             person.say(&format!(
@@ -408,7 +421,6 @@ impl Syncing<'_> {
                 names(&undone)
             ))?;
         }
-        person.say(&report)?;
         if goal != *base {
             person.say("To have it so on all machines: one push. To undo this: one pull\n")?;
         }
@@ -443,14 +455,58 @@ impl Syncing<'_> {
             }
             Err(TryLockError::Error(error)) => return Err(at(&path, error)),
         }
-        if let Some(unfinished) = self.git().refs()?.get(UNFINISHED) {
+        self.tell(person)?;
+        if self.git().refs()?.contains_key(UNFINISHED) {
             person.say("the last command was stopped halfway, so that is finished first\n")?;
             chezmoi::check()?;
-            let mut report = Report::default();
-            self.finish(unfinished, &mut report)?;
-            person.say(&report.text)?;
+            self.finish(person)?;
         }
         Ok(lock)
+    }
+
+    /// After a fetch: did the last push arrive, if we don't know that yet?
+    fn settle(&self, person: &mut dyn Person) -> io::Result<Refs> {
+        let git = self.git();
+        let refs = git.refs()?;
+        let Some(sending) = refs.get(SENDING) else {
+            return Ok(refs);
+        };
+        let sent = git.parents(sending)?.into_iter().nth(1);
+        let arrived = match (&sent, refs.get(SERVER)) {
+            (Some(sent), Some(server)) => git.is_in(sent, server)?,
+            _ => false,
+        };
+        if arrived {
+            person.say("the last `one push` did arrive, so that is finished first\n")?;
+            git.set_refs(&[(UNFINISHED, Some(sending)), (SENDING, None)])?;
+            self.finish(person)?;
+        } else {
+            git.set_refs(&[(SENDING, None)])?;
+        }
+        git.refs()
+    }
+
+    /// If the server doesn't have the version any more that this machine started from, nothing
+    /// else may have what this takes away.
+    fn keep_if_rewritten(
+        &self,
+        person: &mut dyn Person,
+        refs: &Refs,
+        here: &Files,
+        merged: &mut Merged,
+    ) -> io::Result<()> {
+        let (Some(base), Some(server)) = (refs.get(BASE), refs.get(SERVER)) else {
+            return Ok(());
+        };
+        if self.git().is_in(base, server)? {
+            return Ok(());
+        }
+        merged.lost = changed(here, &merged.files);
+        merged.lost.retain(|path| here.contains_key(path));
+        person.say(
+            "The server doesn't have the version any more that this machine got last: someone put \
+             back an older one, or wrote its history anew. Look closely at what would change\n",
+        )
     }
 
     fn nothing_there(&self, refs: &Refs, person: &mut dyn Person) -> io::Result<()> {
@@ -702,6 +758,12 @@ impl Syncing<'_> {
                 }
             )));
         }
+        // On a Mac, names that differ in capitals, or in how an accent is written, find the same
+        // file. It has only one of them.
+        let real = full.canonicalize().map_err(|error| at(&full, error))?;
+        if real.file_name() != full.file_name() {
+            return Ok(None);
+        }
         let access = self
             .system
             .access(&full)
@@ -751,62 +813,92 @@ impl Syncing<'_> {
     }
 
     /// Does it, and says what the person has to know.
-    fn change(&self, change: &Change) -> io::Result<String> {
-        let mut report = Report::default();
+    fn change(&self, person: &mut dyn Person, change: &Change) -> io::Result<()> {
         if changed(change.from, change.to).is_empty() {
-            self.set_versions(change.base, change.back)?;
-            return Ok(String::new());
+            return self.set_versions(change.base, change.back, change.from, change.to);
         }
-        for path in change.keep {
-            self.keep(path, &mut report)?;
-        }
+        let unfinished = self.note(change)?;
+        self.git()
+            .set_refs(&[(UNFINISHED, Some(&unfinished)), (SENDING, None)])?;
+        self.finish(person)
+    }
+
+    /// A commit that says all about a change, so that it can be finished later.
+    fn note(&self, change: &Change) -> io::Result<String> {
         let git = self.git();
         let from = git.commit(change.from, &[], "What this machine had")?;
         let mut parents = vec![from.as_str(), change.base];
         parents.extend(change.back);
-        let unfinished = git.commit(change.to, &parents, "What this machine gets")?;
-        git.set_refs(&[(UNFINISHED, Some(&unfinished))])?;
-        self.finish(&unfinished, &mut report)?;
-        Ok(report.text)
+        git.commit(change.to, &parents, &change.keep.join("\n"))
     }
 
     /// Puts the files in place, from the start or from wherever it was stopped.
-    fn finish(&self, unfinished: &str, report: &mut Report) -> io::Result<()> {
+    fn finish(&self, person: &mut dyn Person) -> io::Result<()> {
+        let done = self.put_in_place();
+        // Also if it failed: there may be copies already.
+        self.tell(person)?;
+        person.say(&done?)
+    }
+
+    fn put_in_place(&self) -> io::Result<String> {
         let git = self.git();
+        let refs = git.refs()?;
+        let broken = || io::Error::other("the setup's repo is broken: a commit is missing");
+        let unfinished = refs.get(UNFINISHED).ok_or_else(broken)?;
         let parents = git.parents(unfinished)?;
         let [had, base, back @ ..] = &parents[..] else {
-            return Err(io::Error::other("the setup's repo is broken: no parents"));
+            return Err(broken());
         };
+        let message = git.message(unfinished)?;
+        let keep: BTreeSet<&str> = message.lines().collect();
         let (from, to) = (git.files(had)?, git.files(unfinished)?);
         let paths = changed(&from, &to);
-        let mut put = Files::new();
         for path in &paths {
-            let (before, after) = (from.get(path), to.get(path));
             self.check_place(path)?;
+        }
+        let put: Files = paths
+            .iter()
+            .filter_map(|path| Some((path.clone(), to.get(path)?.clone())))
+            .collect();
+        chezmoi::prepare(self.setup, self.system, &put)?;
+
+        // From here to the end of `put` has to be short: what someone writes into one of these
+        // files after it is looked at is gone.
+        let mut kept = None;
+        // First those that go: one of them may be in the place of a new one, by another spelling.
+        let (go, come): (Vec<&String>, Vec<&String>) =
+            paths.iter().partition(|path| !to.contains_key(*path));
+        for path in go.into_iter().chain(come) {
+            let (before, after) = (from.get(path), to.get(path));
             let live = self.live(path, after)?;
             if live.as_ref() == after {
                 continue;
             }
-            // Changed since it was looked at: while the person was asked, or since it was stopped.
-            let is_new = |live: &File| {
-                [before, after]
-                    .iter()
-                    .flatten()
-                    .all(|file| file.content != live.content)
-            };
-            if live.as_ref().is_some_and(is_new) {
-                self.keep(path, report)?;
-            }
-            match after {
-                Some(file) => _ = put.insert(path.clone(), file.clone()),
-                None if live.is_some() => {
-                    let full = self.setup.home.join(path);
+            let Some(live) = live else {
+                // The same place by another spelling, which it would keep.
+                let full = self.setup.home.join(path);
+                if after.is_some() && full.exists() {
+                    self.keep(path, &mut kept)?;
                     fs::remove_file(&full).map_err(|error| at(&full, error))?;
                 }
-                None => {}
+                continue;
+            };
+            // Changed since it was looked at: while the person was asked, or since it was stopped.
+            let is_new = [before, after]
+                .iter()
+                .flatten()
+                .all(|file| file.content != live.content);
+            if is_new || keep.contains(path.as_str()) {
+                self.keep(path, &mut kept)?;
+            }
+            if after.is_none() && !self.is_also(path, &to)? {
+                let full = self.setup.home.join(path);
+                fs::remove_file(&full).map_err(|error| at(&full, error))?;
             }
         }
-        chezmoi::put(self.setup, self.system, &put)?;
+        if !put.is_empty() {
+            chezmoi::put(self.setup)?;
+        }
         for (path, file) in &put {
             if self.live(path, Some(file))?.as_ref() != Some(file) {
                 return Err(io::Error::other(format!(
@@ -815,10 +907,26 @@ impl Syncing<'_> {
                 )));
             }
         }
-        if paths.iter().any(|path| path == THEME) && to.contains_key(THEME) {
-            report.text += &self.take_theme()?;
+        let report = if paths.iter().any(|path| path == THEME) && to.contains_key(THEME) {
+            self.take_theme()?
+        } else {
+            String::new()
+        };
+        let back = back.first().map(String::as_str);
+        self.set_versions(base, back, &from, &to)?;
+        Ok(report)
+    }
+
+    /// Is this file also one of these, by another way to write a folder's name?
+    fn is_also(&self, path: &str, files: &Files) -> io::Result<bool> {
+        let real = |path: &str| self.setup.home.join(path).canonicalize().ok();
+        let this = real(path);
+        for other in files.keys() {
+            if real(other) == this && self.live(other, None)?.is_some() {
+                return Ok(true);
+            }
         }
-        self.set_versions(base, back.first().map(String::as_str))
+        Ok(false)
     }
 
     /// The shared theme is another one now.
@@ -839,27 +947,38 @@ impl Syncing<'_> {
         })
     }
 
-    fn set_versions(&self, base: &str, back: Option<&str>) -> io::Result<()> {
+    fn set_versions(
+        &self,
+        base: &str,
+        back: Option<&str>,
+        from: &Files,
+        to: &Files,
+    ) -> io::Result<()> {
         let git = self.git();
-        let mut added = self.added()?;
         let shared = git.files(base)?;
-        git.set_refs(&[(BASE, Some(base)), (BACK, back), (UNFINISHED, None)])?;
-        let before = added.len();
+        let before = self.added()?;
+        let mut added = before.clone();
+        added.retain(|path| to.contains_key(path) || !from.contains_key(path));
+        // Those that are here, but not in the shared version: kept though another machine deleted
+        // them, or brought back.
+        added.extend(to.keys().filter(|path| !in_folder(path)).cloned());
         added.retain(|path| !shared.contains_key(path));
-        if added.len() == before {
-            return Ok(());
+        if added != before {
+            self.set_added(&added)?;
         }
-        self.set_added(&added)
+        git.set_refs(&[
+            (BASE, Some(base)),
+            (BACK, back),
+            (UNFINISHED, None),
+            (SENDING, None),
+        ])
     }
 
-    /// Copies a file to where nothing is ever deleted.
-    fn keep(&self, path: &str, report: &mut Report) -> io::Result<()> {
+    /// Copies a file to where nothing is ever deleted. `kept` is the folder for this time.
+    fn keep(&self, path: &str, kept: &mut Option<PathBuf>) -> io::Result<()> {
         let from = self.setup.home.join(path);
-        if !from.exists() {
-            return Ok(());
-        }
-        let folder = match &report.kept {
-            Some(folder) => folder.clone(),
+        let folder = match kept {
+            Some(folder) => folder,
             None => {
                 let all = self.setup.state.join("kept");
                 self.system.private_folder(&all)?;
@@ -867,24 +986,36 @@ impl Syncing<'_> {
                 while all.join(number.to_string()).exists() {
                     number += 1;
                 }
-                report.kept.insert(all.join(number.to_string())).clone()
+                kept.insert(all.join(number.to_string()))
             }
         };
         let to = folder.join(path);
-        if to.exists() {
-            // Kept before it was put in place, and changed again since.
-            report.kept = None;
-            return self.keep(path, report);
-        }
         fs::create_dir_all(to.parent().expect("it's in `folder`"))
             .map_err(|error| at(&to, error))?;
-        fs::copy(&from, &to).map_err(|error| at(&to, error))?;
-        report.text += &format!(
-            "~/{} as it was here is kept: {}\n",
+        // First to the list, so that no copy is ever there without a word about it.
+        let list = self.setup.state.join(UNTOLD);
+        let mut list = fs::File::options().create(true).append(true).open(list)?;
+        writeln!(
+            list,
+            "~/{} as it was here is kept: {}",
             visible(path),
             visible(&to.to_string_lossy())
-        );
+        )?;
+        fs::copy(&from, &to).map_err(|error| at(&to, error))?;
         Ok(())
+    }
+
+    /// Says which copies were kept, also those of a command that was stopped before it could.
+    fn tell(&self, person: &mut dyn Person) -> io::Result<()> {
+        let list = self.setup.state.join(UNTOLD);
+        match fs::read_to_string(&list) {
+            Ok(text) => {
+                person.say(&text)?;
+                fs::remove_file(&list).map_err(|error| at(&list, error))
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(at(&list, error)),
+        }
     }
 
     fn added(&self) -> io::Result<BTreeSet<String>> {

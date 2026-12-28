@@ -782,3 +782,182 @@ fn chezmoi_leaves_nothing_behind() {
     assert_eq!(folder(&second.setup.folder), ["theme", "tools"]);
     assert_eq!(folder(&second.setup.state), ["lock", "terminal"]);
 }
+
+/// Has the real chezmoi do its work between two pieces of shell script.
+fn around_chezmoi(machine: &Machine, before: &str, after: &str) {
+    let real = machine.path("bin/real");
+    fs::rename(machine.path("bin/chezmoi"), &real).unwrap();
+    let real = real.display();
+    machine.program(
+        "chezmoi",
+        &format!(
+            "[ \"$1\" = apply ] || exec '{real}' \"$@\"\n{before}\n'{real}' \"$@\"; code=$?\n{after}\nexit $code"
+        ),
+    );
+}
+
+fn chezmoi_again(machine: &Machine) {
+    fs::rename(machine.path("bin/real"), machine.path("bin/chezmoi")).unwrap();
+}
+
+fn server_goes_back(machine: &Machine) {
+    let back = ["update-ref", "refs/heads/main", "refs/heads/main~1"];
+    machine.git(&machine.server(), &back);
+}
+
+#[test]
+fn a_server_that_lost_a_version() {
+    let Some((_first, second)) = two() else {
+        return;
+    };
+    write(&second.home(SHELL), "only on the server\n");
+    push(&second);
+    server_goes_back(&second);
+    let shown = pull(&second);
+    assert!(shown.contains("Look closely"), "{shown}");
+    assert!(has_kept(&second, SHELL, "only on the server\n"));
+}
+
+#[test]
+fn a_theme_that_was_not_sent_is_kept() {
+    let Some((_first, second)) = two() else {
+        return;
+    };
+    typed(&second, &["theme", "nord"], "");
+    write(&second.home(".config/one/theme"), "vesper # my note\n");
+    typed(&second, &["push"], "y\ny\n");
+    assert_eq!(read(&second, ".config/one/theme"), "nord\n");
+    assert!(has_kept(&second, ".config/one/theme", "vesper # my note\n"));
+}
+
+/// Else the change comes back, though another machine has undone it.
+#[test]
+fn a_push_that_arrived_though_nobody_heard() {
+    for killed in [true, false] {
+        let Some((first, second)) = two() else { return };
+        // Something comes along too, which isn't in place yet when it stops.
+        write(&second.home(".config/one/theirs"), "theirs\n");
+        push(&second);
+        write(&first.home(SHELL), "a mistake\n");
+        let git = first.path("bin/git");
+        let real = fs::read_link(&git).unwrap();
+        // git sends it, and then `one` is killed, or git says that it failed.
+        let end = if killed {
+            "kill -9 $PPID"
+        } else {
+            "echo lost >&2; exit 1"
+        };
+        first.program(
+            "git",
+            &format!(
+                "case \"$*\" in *' push '*) '{0}' \"$@\"; {end};; esac\nexec '{0}' \"$@\"",
+                real.display()
+            ),
+        );
+        assert_ne!(first.typed(&["push"], "y\ny\n").1, 0);
+        fs::remove_file(&git).unwrap();
+        symlink(&real, &git).unwrap();
+        assert!(stopped(&first, &["back"], "").contains("first: one pull"));
+
+        pull(&second);
+        fs::remove_file(second.home(SHELL)).unwrap();
+        push(&second);
+        let shown = pull(&first);
+        assert!(shown.contains("did arrive"), "{shown}");
+        assert!(!first.home(SHELL).exists(), "{shown}");
+        assert_eq!(read(&first, ".config/one/theirs"), "theirs\n");
+        assert!(typed(&first, &["push"], "").contains("nothing to send"));
+    }
+}
+
+#[test]
+fn a_copy_is_always_told() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "theirs\n");
+    push(&first);
+    write(&second.home(TOOLS), "mine\n");
+    around_chezmoi(&second, "exit 1", "");
+    let (shown, code) = second.typed(&["pull"], "y\n");
+    assert!(
+        code == 1 && shown.contains("as it was here is kept"),
+        "{shown}"
+    );
+    chezmoi_again(&second);
+    typed(&second, &["pull"], "");
+
+    write(&first.home(TOOLS), "theirs again\n");
+    push(&first);
+    write(&second.home(TOOLS), "mine again\n");
+    around_chezmoi(&second, "", "kill -9 $PPID");
+    let (shown, _) = second.typed(&["pull"], "y\n");
+    assert!(!shown.contains("as it was here is kept"), "{shown}");
+    chezmoi_again(&second);
+    let shown = typed(&second, &["pull"], "");
+    assert!(shown.contains("as it was here is kept"), "{shown}");
+    assert!(has_kept(&second, TOOLS, "mine again\n"));
+}
+
+/// A file from outside the setup's folder that this machine has, and the shared version hasn't.
+#[test]
+fn an_added_file_stays_part_of_the_setup() {
+    let Some((first, second)) = two() else { return };
+    let (here, there) = (first.home(".inputrc"), second.home(".inputrc"));
+    write(&here, "one\n");
+    typed(&first, &["add", here.to_str().unwrap()], "");
+    push(&first);
+    pull(&second);
+    fs::remove_file(&here).unwrap();
+    push(&first);
+    write(&there, "two\n");
+    typed(&second, &["pull"], "y\ny\n");
+    assert!(typed(&second, &["diff"], "").contains("+ two"));
+    push(&second);
+    pull(&first);
+    assert_eq!(read(&first, ".inputrc"), "two\n");
+
+    // Deleted for all, and brought back by `one back`.
+    fs::remove_file(&here).unwrap();
+    push(&first);
+    typed(&first, &["back"], "");
+    assert_eq!(read(&first, ".inputrc"), "two\n");
+    assert!(push(&first).contains("+ two"));
+    pull(&second);
+    assert_eq!(read(&second, ".inputrc"), "two\n");
+}
+
+#[test]
+fn a_file_of_odd_spaces() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(SHELL), "\u{a0}\u{b}\n");
+    push(&first);
+    pull(&second);
+    assert_eq!(read(&second, SHELL), "\u{a0}\u{b}\n");
+}
+
+/// On a Mac both names find the same file.
+#[test]
+fn another_way_to_write_the_same_name() {
+    for (old, new) in [("caf\u{e9}", "cafe\u{301}"), ("notes", "Notes")] {
+        let Some((first, second)) = two() else { return };
+        let file = |machine: &Machine, name: &str| machine.setup.folder.join(name);
+        write(&file(&first, old), "text\n");
+        push(&first);
+        pull(&second);
+        fs::remove_file(file(&first, old)).unwrap();
+        write(&file(&first, new), "text\n");
+        push(&first);
+        pull(&second);
+        assert_eq!(fs::read_to_string(file(&second, new)).unwrap(), "text\n");
+        assert!(
+            typed(&second, &["push"], "").contains("nothing to send"),
+            "{new}"
+        );
+
+        // Written both ways at once, each with its own text.
+        write(&file(&first, "\u{e9}"), "theirs\n");
+        push(&first);
+        write(&file(&second, "e\u{301}"), "mine\n");
+        pull(&second);
+        assert!(kept(&second).iter().any(|(_, text)| text == "mine\n"));
+    }
+}

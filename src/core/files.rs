@@ -54,7 +54,7 @@ pub fn encode(path: &str, file: &File) -> String {
         encoded += "private_";
     }
     // Without this, chezmoi takes an empty file away.
-    if file.content.trim_ascii().is_empty() {
+    if is_blank(&file.content) {
         encoded += "empty_";
     }
     if file.executable {
@@ -65,6 +65,11 @@ pub fn encode(path: &str, file: &File) -> String {
         encoded += ".literal";
     }
     encoded
+}
+
+/// Nothing but white space, of any alphabet: as chezmoi sees it.
+fn is_blank(content: &[u8]) -> bool {
+    std::str::from_utf8(content).is_ok_and(|text| text.trim().is_empty())
 }
 
 fn plain(name: &str) -> String {
@@ -190,6 +195,7 @@ mod tests {
                 file(" \n", true, true),
                 "private_empty_executable_dot_a",
             ),
+            ("space", file("\u{a0}\u{b}", false, false), "empty_space"),
             (
                 "run_me/dot_x",
                 file("x", false, false),

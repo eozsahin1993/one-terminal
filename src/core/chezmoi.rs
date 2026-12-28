@@ -61,11 +61,8 @@ pub fn has(file: &Path, system: &dyn System) -> bool {
     matches!(system.run_within(&mut command, PATIENCE), Ok(Some(status)) if status.success())
 }
 
-/// Writes these files into the home folder, over what is there.
-pub fn put(setup: &Setup, system: &dyn System, files: &Files) -> io::Result<()> {
-    if files.is_empty() {
-        return Ok(());
-    }
+/// Gets everything ready, so that `put` has little left to do.
+pub fn prepare(setup: &Setup, system: &dyn System, files: &Files) -> io::Result<()> {
     let folder = setup.state.join("chezmoi");
     remove(&folder)?;
     let source = folder.join("source");
@@ -85,13 +82,19 @@ pub fn put(setup: &Setup, system: &dyn System, files: &Files) -> io::Result<()> 
             fs::create_dir_all(to)?;
         }
     }
+    Ok(())
+}
+
+/// Writes the files that were prepared into the home folder, over what is there.
+pub fn put(setup: &Setup) -> io::Result<()> {
+    let folder = setup.state.join("chezmoi");
     let output = Command::new("chezmoi")
         .args(["apply", "--force", "--include=files"])
         .args(["--no-tty", "--no-pager", "--color=false"])
         .arg("--config")
-        .arg(&config)
+        .arg(folder.join("chezmoi.toml"))
         .arg("--source")
-        .arg(&source)
+        .arg(folder.join("source"))
         .arg("--destination")
         .arg(&setup.home)
         .arg("--persistent-state")

@@ -126,6 +126,16 @@ impl<'a> Git<'a> {
         Ok(line.split_whitespace().skip(1).map(String::from).collect())
     }
 
+    pub fn message(&self, commit: &str) -> io::Result<String> {
+        let message = self.output(&["log", "--max-count=1", "--format=%B", commit], b"")?;
+        Ok(String::from_utf8_lossy(&message).into_owned())
+    }
+
+    /// Is this commit part of what the other one has?
+    pub fn is_in(&self, commit: &str, other: &str) -> io::Result<bool> {
+        Ok(self.count(Some(other), commit)? == 0)
+    }
+
     /// How many commits `to` has that `from` hasn't.
     pub fn count(&self, from: Option<&str>, to: &str) -> io::Result<usize> {
         let range = from.map_or(to.to_string(), |from| format!("{from}..{to}"));
