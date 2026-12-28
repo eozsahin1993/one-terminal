@@ -15,7 +15,8 @@
 For macOS. There is no release yet: until then, Rust builds it from the source. If you don't have Rust: `brew install rust`.
 
 ```sh
-cargo install --locked --root ~/.local --git https://github.com/eozsahin1993/one-terminal && ~/.local/bin/one init
+cargo install --locked --root ~/.local --git https://github.com/eozsahin1993/one-terminal
+~/.local/bin/one init
 ```
 
 `one init` first shows all that it would do, and asks.
@@ -30,11 +31,7 @@ cargo install --locked --root ~/.local --git https://github.com/eozsahin1993/one
 
 ## On your first Mac
 
-```sh
-one init
-```
-
-It installs what is missing, starts the settings, and adds one section to your `~/.zshrc`. Nothing leaves the Mac. A new window has it all.
+`one init` installs what is missing, starts the settings, and adds one section to your `~/.zshrc`. Nothing leaves the Mac. A new window has it all.
 
 To share it with your other Macs, [make a private repo](https://github.com/new?name=one-terminal-live&visibility=private) with the name `one-terminal-live`, and leave it empty. Then:
 
@@ -55,12 +52,12 @@ From then on, `one push` sends what you changed, and `one pull` gets it on the o
 
 ## Commands
 
-| | |
+| Command | What it does |
 |---|---|
 | `one init` | sets this Mac up. Safe to run again |
-| `one status` | is this Mac the same as the others? |
+| `one status` | says how this Mac differs from the others |
 | `one theme` | lists the themes. `one theme nord` switches to one |
-| `one diff` | what you changed here |
+| `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
 | `one pull` | shows what is new from them, asks, and gets it |
 | `one add <file>` | has one more file go along |
