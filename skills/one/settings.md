@@ -14,7 +14,7 @@
 | tools and apps to install | `~/.config/one/tools`: one Homebrew name on a line, `#` starts a comment |
 | theme | none by hand: see [themes.md](themes.md) |
 
-What syncs by itself is all in `~/.config/one/` that isn't hidden. Any other file in the table syncs only after `one add <file>`, for Neovim each single file. Never `~/.zshrc`, `~/.gitconfig` and herdr's `config.toml`: these stay with each machine. Don't suggest `btop.conf`: btop rewrites it. A change there is on the others only after it is sent and they get it: see [sync.md](sync.md). A change to any other file stays on this machine: say so.
+These sync by themselves: all in `~/.config/one/` that isn't hidden, `~/.config/nvim/` without what Neovim makes on each machine, and herdr's `config.toml` without its `[theme]` tables. Any other file in the table syncs only after `one add <file>`. Never `~/.zshrc` and `~/.gitconfig`: these stay with each machine. Don't suggest `btop.conf`: btop rewrites it. A change is on the others only after it is sent and they get it: see [sync.md](sync.md). A change to a file that doesn't sync stays on this machine: say so. `one diff` names what it left out, such as a folder that is a link.
 
 If there is no such file yet, make it. If it is a link, another dotfiles tool may own the file: change what it points to, and tell the person.
 

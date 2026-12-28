@@ -30,19 +30,22 @@ Some people won't want to give their settings away at all, or to let a tool into
 - `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
 - The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: `docs/sync-trial.md` on the branch `test/chezmoi`.
 - Saved is only what `one` manages: the theme's name, aliases, the prompt, the list of tools, and the settings of the apps that it manages. And files that the person adds with `one add <file>`.
-- **What syncs by itself** is one folder, `~/.config/one/`: `theme`, `tools`, `shell.zsh`, `starship.toml`, and whatever else is put there. All else waits for `one add`, also a file that `one` started: nobody should find something in their repo that they didn't put there. Settled by the lead of sync, not by the user yet. For the files in [defaults.md](defaults.md):
+- **What syncs by itself**, without `one add`, is the settings of `one` and of the apps that it manages, herdr and Neovim. For the files in [defaults.md](defaults.md):
 
   | File | Syncs |
   |---|---|
-  | `~/.config/one/shell.zsh`, `~/.config/one/theme`, `~/.config/one/starship.toml` | by itself |
+  | `~/.config/one/`: `shell.zsh`, `theme`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
+  | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json` and `lazyvim.json`. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
+  | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
   | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/starship.toml`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | after `one add` |
-  | `~/.config/nvim/`: `init.lua`, `lazy-lock.json`, and each file in `lua/` | after `one add` for each file. A new one isn't noticed |
   | `~/.config/btop/btop.conf` | after `one add`, but btop writes it anew each time it ends, so machines would keep changing it for each other |
-  | `~/.config/herdr/config.toml` | no: `one` writes the theme into it, and a machine may have one of its own |
-  | `~/.gitconfig` | no: it's for one machine only, with the name, the email address and what `git config --global` writes |
-  | `~/.zshrc` | no: see below |
+  | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
+  | `~/.zshrc`, and what is made for secrets | never: see below |
 
+- If something else looks after one of them, a link to a dotfiles folder or a git repo of its own, `one` leaves it out, and says so.
+- If a second machine has a version of its own, the first `one pull` puts the shared one there, keeps a copy of the other, and says where.
 - `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
+- What looks like a key and isn't one: the person can say so, in a terminal only, for exactly that text. `one` remembers a code of it, not the text, and never shows the line. An agent is told to ask the person.
 - In `~/.zshrc`, `one` changes only a section of its own. `one init` will write it:
 
   ```
@@ -113,8 +116,5 @@ The core knows nothing about the operating system, so another one can be added w
 - A server that `one push` can't ask without a login, such as one that is only reached over SSH: it can't tell if the repo is public there. For now it says so, and asks as always. For all others it asks for the repo as a stranger would, and refuses if it gets it.
 - How someone without a setup installs what's missing, as everything but syncing works without `one init`. For now `one status` points to `one init`.
 - Whether `one pull` shows what is new before it runs: the proposal under Sync.
-- What to do when the search for keys is wrong about a line. For now there is no way around it.
-- Whether `one add` should take a whole folder, such as `~/.config/nvim/`, with new files in it.
-- Whether herdr's own settings sync. `one add` refuses its `config.toml`, as `one` writes the theme into that, and a machine may have a theme of its own.
 - Which license the program gets.
 - How the bash model is replaced without a gap.
