@@ -163,7 +163,7 @@ pub fn forbidden(path: &str) -> Option<&'static str> {
         return Some("its name is too long, or that of its folder");
     }
     // On a Mac, .ZSHRC is the same file.
-    let path = path.to_lowercase();
+    let path = folded(path);
     if path == ".zshrc" {
         return Some(
             "each machine keeps its own ~/.zshrc, which often holds keys and paths of that machine. \
@@ -191,6 +191,94 @@ pub fn forbidden(path: &str) -> Option<&'static str> {
         return Some("its name has signs in it that `one` can't send");
     }
     None
+}
+
+/// Something in a file that hides what it does from whoever looks at it, if there is any, in words.
+/// Any file may be loaded as code by some tool, but for pictures, fonts and the like.
+pub fn hides_something(path: &str, file: &File) -> Option<String> {
+    if is_data(path, file) {
+        return None;
+    }
+    let content = &file.content;
+    if content.starts_with(&[0xff, 0xfe]) || content.starts_with(&[0xfe, 0xff]) {
+        return Some("is in UTF-16, which a shell reads as something else".to_string());
+    }
+    for (number, line) in content.split(|byte| *byte == b'\n').enumerate() {
+        let line = String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line));
+        let found = line.chars().find_map(|c| match c {
+            '\t' | '\u{c}' => None,
+            '\0' => Some("a zero byte"),
+            '\u{1b}' | '\u{9b}' => Some("a terminal escape"),
+            '\u{61c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' => Some("a mark that turns the direction of the text"),
+            c if c.is_control() => Some("a control character"),
+            _ => None,
+        });
+        if let Some(what) = found {
+            return Some(format!("has {what} in line {}", number + 1));
+        }
+    }
+    None
+}
+
+/// Is it a picture, a font or the like? By its name, and by how it starts: zsh takes a file that
+/// starts with `#compdef` for its own by any name.
+fn is_data(path: &str, file: &File) -> bool {
+    const ENDS: &[&str] = &[
+        "aiff", "bmp", "gif", "heic", "icns", "ico", "jpeg", "jpg", "mov", "mp3", "mp4", "otf",
+        "pdf", "png", "spl", "sug", "tif", "tiff", "ttc", "ttf", "wav", "webp", "woff", "woff2",
+    ];
+    const STARTS: &[&[u8]] = &[
+        b"\x89PNG\r\n",
+        b"\xff\xd8\xff",
+        b"GIF8",
+        b"RIFF",
+        b"\0\0\x01\0",
+        b"icns",
+        b"%PDF-",
+        b"\0\x01\0\0",
+        b"true\0",
+        b"OTTO",
+        b"ttcf",
+        b"wOFF",
+        b"wOF2",
+        b"ID3",
+        b"\xff\xfb",
+        b"FORM",
+        b"VIMspell",
+        b"VIMsug",
+        b"II*\0",
+        b"MM\0*",
+        b"BM",
+    ];
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+    let content = &file.content;
+    let is_known = STARTS.iter().any(|start| content.starts_with(start))
+        || content.get(4..8) == Some(b"ftyp".as_slice());
+    !file.executable && ENDS.contains(&end) && is_known
+}
+
+/// A name as a Mac compares it: these are the letters that are more to it than small ones.
+pub fn folded(name: &str) -> String {
+    let mut folded = String::new();
+    for c in name.to_lowercase().chars() {
+        match c {
+            '\u{17f}' => folded.push('s'),
+            '\u{df}' => folded += "ss",
+            '\u{fb00}' => folded += "ff",
+            '\u{fb01}' => folded += "fi",
+            '\u{fb02}' => folded += "fl",
+            '\u{fb03}' => folded += "ffi",
+            '\u{fb04}' => folded += "ffl",
+            '\u{fb05}' | '\u{fb06}' => folded += "st",
+            c => folded.push(c),
+        }
+    }
+    folded
 }
 
 /// Is it a file whose very use is to hold keys? `path` is in small letters.
@@ -254,6 +342,8 @@ pub fn visible(text: &str) -> String {
     let mut shown = String::new();
     for c in text.chars() {
         let hides = matches!(c,
+            // Also what looks like a space, and is part of a word for a shell.
+            '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}' | '\u{3164}' | '\u{ffa0}' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' |
             '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
         if (c.is_control() && c != '\t') || hides {
@@ -359,6 +449,52 @@ mod tests {
         assert!(forbidden(".config/one/shell.zsh").is_none());
         assert!(forbidden(".config/git/config").is_none());
         assert!(forbidden(".ssh/config").is_none());
+    }
+
+    #[test]
+    fn finds_what_hides() {
+        for text in [
+            "a\0b",
+            "x\u{1b}[2K",
+            "x\rtouch y",
+            "x\u{8}",
+            "x\u{202e}y",
+            "x\u{200f}",
+            "x\u{9b}2K",
+        ] {
+            let mut file = file(&format!("ok\n{text}\n"), false, false);
+            let found = hides_something(".config/one/shell.zsh", &file).unwrap();
+            assert!(found.ends_with("in line 2"), "{found}");
+            // The name alone doesn't make it a picture.
+            assert!(hides_something(".config/one/a.png", &file).is_some());
+            file.content = [b"\x89PNG\r\n".as_slice(), text.as_bytes()].concat();
+            assert!(hides_something(".config/one/a.PNG", &file).is_none());
+            assert!(hides_something(".config/one/a.zsh", &file).is_some());
+            file.executable = true;
+            assert!(hides_something(".config/one/a.PNG", &file).is_some());
+        }
+        for name in [
+            ".z\u{17f}hrc",
+            ".gitcon\u{fb01}g",
+            ".\u{df}h/id_rsa",
+            ".ZSHRC",
+        ] {
+            assert!(forbidden(name).is_some(), "{name}");
+        }
+        for blank in ['\u{a0}', '\u{3164}', '\u{2800}', '\u{115f}', '\u{ffa0}'] {
+            let shown = visible(&format!("x{blank}# y"));
+            assert_eq!(shown, format!("x{}# y", blank.escape_unicode()));
+        }
+        // A system may run what these say, at login.
+        let mut agent = file("", false, false);
+        agent.content = b"bplist00\0".to_vec();
+        assert!(hides_something("Library/LaunchAgents/x.plist", &agent).is_some());
+        // As UTF-16 these are two letters of Chinese, and a shell runs them.
+        let mut odd = file("", false, false);
+        odd.content = b"\xff\xfe\ntouch x\n".to_vec();
+        assert!(hides_something(".config/one/shell.zsh", &odd).is_some());
+        let fine = "a\tb\r\n\u{c}\n\u{1f469}\u{200d}\u{1f4bb} \u{e0b0}\n";
+        assert!(hides_something(".config/one/x", &file(fine, false, false)).is_none());
     }
 
     #[test]

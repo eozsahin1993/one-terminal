@@ -165,6 +165,14 @@ impl App for Herdr {
         is_same.then_some(text)
     }
 
+    fn undo_theme(&self) -> Option<String> {
+        Some(format!(
+            "herdr's: take out all from the line that starts with \"{}\" to the end of {}",
+            OURS.trim_end(),
+            self.config.display()
+        ))
+    }
+
     fn can_read(&self, text: &str, system: &dyn System) -> bool {
         self.check(text, system).is_ok()
     }
