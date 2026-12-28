@@ -49,6 +49,30 @@ impl<'a> Git<'a> {
         Git { repo }
     }
 
+    /// Makes the repo, tied to a server. It asks the server nothing yet.
+    pub fn connect(&self, address: &str) -> io::Result<()> {
+        fs::create_dir_all(self.repo)?;
+        // No template: that could bring hooks along.
+        self.output(
+            &[
+                "init",
+                "--quiet",
+                "--bare",
+                "--template=",
+                "--initial-branch=main",
+            ],
+            b"",
+        )?;
+        self.output(&["remote", "add", "--", "origin", address], b"")?;
+        Ok(())
+    }
+
+    /// The address of the server, as it was given.
+    pub fn origin(&self) -> io::Result<String> {
+        let origin = self.output(&["config", "--get", "remote.origin.url"], b"")?;
+        Ok(String::from_utf8_lossy(&origin).trim_end().to_string())
+    }
+
     /// Gets what is new on the server.
     ///
     /// For `one status` only, which would rather say so than wait or ask: it gives up after
@@ -59,12 +83,7 @@ impl<'a> Git<'a> {
 
     /// Gets what is new on the server. Git may ask for a login, and says itself what is wrong.
     pub fn fetch(&self) -> io::Result<()> {
-        let status = self
-            .fetch_command()
-            .stdout(Stdio::null())
-            .status()
-            .map_err(cant_run)?;
-        if status.success() {
+        if self.fetched()? {
             return Ok(());
         }
         Err(io::Error::other(format!(
@@ -72,6 +91,12 @@ impl<'a> Git<'a> {
              `one` uses the login that git has on this machine. To try it alone: git --git-dir '{}' fetch",
             self.repo.display()
         )))
+    }
+
+    /// The same, but whoever calls it says what to do if it's false.
+    pub fn fetched(&self) -> io::Result<bool> {
+        let status = self.fetch_command().stdout(Stdio::null()).status();
+        Ok(status.map_err(cant_run)?.success())
     }
 
     fn fetch_command(&self) -> Command {
@@ -199,6 +224,12 @@ impl<'a> Git<'a> {
             }
         }
         Ok(files)
+    }
+
+    /// Is there such a folder in it?
+    pub fn has_folder(&self, commit: &str, folder: &str) -> io::Result<bool> {
+        let found = self.output(&["ls-tree", "-d", "--full-tree", commit, folder], b"")?;
+        Ok(!found.is_empty())
     }
 
     /// Makes a commit, which no branch has yet. It doesn't say who or which machine made it.

@@ -22,16 +22,20 @@ use super::diff::{changed, diff};
 use super::files::{FOLDER, File, Files, forbidden, visible};
 use super::git::{Git, Public, SERVER};
 use super::merge::{Merged, merge};
-use super::setup::entries;
+use super::setup::{entries, is_base, tools_with};
 use super::theme::{SHARED, switch};
-use super::{App, Setup, System, chezmoi, keys};
+use super::{App, Setup, System, chezmoi, defaults, keys};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
 const UNFINISHED: &str = "refs/one/unfinished";
 const SENDING: &str = "refs/one/sending";
 
-const THEME: &str = ".config/one/theme";
+pub(super) const THEME: &str = ".config/one/theme";
+const TOOLS: &str = ".config/one/tools";
+
+/// The one tool with an installer of its own.
+pub(super) const CO_HERDR: &str = "co-herdr";
 
 /// In the state folder: which copies were kept, until the person was told.
 const UNTOLD: &str = "untold";
@@ -72,6 +76,23 @@ struct Here {
     left_out: Vec<String>,
 }
 
+/// What the server has for this machine, put together with what is here.
+#[derive(PartialEq)]
+pub(super) struct Incoming {
+    server: String,
+    theirs: Files,
+    here: Files,
+    merged: Merged,
+}
+
+/// Tools that belong here and aren't there.
+#[derive(Default)]
+pub(super) struct Missing {
+    /// Those that the system's installer has.
+    pub tools: Vec<String>,
+    pub co_herdr: bool,
+}
+
 /// What this machine is to get.
 struct Change<'a> {
     from: &'a Files,
@@ -80,9 +101,42 @@ struct Change<'a> {
     keep: &'a [String],
     base: &'a str,
     back: Option<&'a str>,
+    /// Tools that come with it, for one yes to all.
+    install: &'a [String],
 }
 
-type Refs = BTreeMap<String, String>;
+pub(super) type Refs = BTreeMap<String, String>;
+
+impl Incoming {
+    fn change(&self) -> Change<'_> {
+        Change {
+            from: &self.here,
+            to: &self.merged.files,
+            keep: &self.merged.lost,
+            base: &self.server,
+            back: None,
+            install: &[],
+        }
+    }
+
+    /// The files that would change here.
+    pub(super) fn news(&self) -> Vec<String> {
+        changed(&self.here, &self.merged.files)
+    }
+
+    /// The setup as this machine would have it.
+    pub(super) fn files(&self) -> &Files {
+        &self.merged.files
+    }
+
+    /// The person's own tools.
+    pub(super) fn tools(&self) -> Vec<String> {
+        let tools = self.merged.files.get(TOOLS);
+        tools.map_or(Vec::new(), |file| {
+            entries(&String::from_utf8_lossy(&file.content))
+        })
+    }
+}
 
 impl Syncing<'_> {
     /// What was changed on this machine: what `one push` would send.
@@ -157,59 +211,195 @@ impl Syncing<'_> {
         let Some(server) = refs.get(SERVER) else {
             return self.nothing_there(&refs, person);
         };
-        let theirs = self.incoming(server)?;
-        // After `one back`, this machine started from an older version. So only what was changed
-        // since then counts as changed here, and going back doesn't.
-        let start = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
-        let base = self.files_at(refs.get(BASE))?;
-        let here = self.here(&[&start, &base, &theirs])?;
-        person.say(&here.left_out.concat())?;
-        let mut merged = self.merge(&start, &here.files, &theirs)?;
-        self.decide(person, yes, &mut merged)?;
-        self.keep_if_rewritten(person, &refs, &here.files, &mut merged)?;
-
-        let change = Change {
-            from: &here.files,
-            to: &merged.files,
-            keep: &merged.lost,
-            base: server,
-            back: None,
-        };
-        let news = changed(change.from, change.to);
+        let found = self.look(person, yes, &refs, server)?;
+        let news = found.news();
+        let shown = self.shown(&found)?;
         if !news.is_empty() {
-            self.check(&change)?;
-            person.say(&format!(
-                "New from your other machines:\n\n{}\n{}",
-                diff(change.from, change.to),
-                lost(&merged.lost)
-            ))?;
+            chezmoi::check()?;
+            person.say(&format!("New from your other machines:\n\n{shown}"))?;
         }
-        // A theme only has colors. An agent asks for that too.
-        let asks = !news.is_empty() && (news != [THEME] || yes != Yes::Ask);
-        let question = "It can hold commands that will run. Take it over?";
-        if asks && !self.agrees(person, yes, "one pull", question, Some(server), &change)? {
+        let missing = self.missing(found.tools())?;
+        let can_install = self.system.no_installer().is_none();
+        let install = !missing.tools.is_empty() && can_install;
+        let tools = visible(&missing.tools.join(", "));
+        let with = self.system.installer();
+        let agreed = if yes == Yes::Ask {
+            // A theme only has colors.
+            let question = "It can hold commands that will run. Take it over?";
+            let asks = !news.is_empty() && news != [THEME];
+            !asks
+                || self.agrees(
+                    person,
+                    yes,
+                    "one pull",
+                    question,
+                    Some(server),
+                    &found.change(),
+                )?
+        } else {
+            // One yes for all of it. An agent asks for a theme too.
+            if install {
+                person.say(&format!("To install with {with}: {tools}\n"))?;
+            }
+            let mut change = found.change();
+            if install {
+                change.install = &missing.tools;
+            }
+            (news.is_empty() && !install)
+                || self.agrees(person, yes, "one pull", "", Some(server), &change)?
+        };
+        if !agreed {
             return Ok(());
         }
-        self.change(person, &change)?;
+        if self.setup.home.join(defaults::FOLDER).is_dir() && defaults::put_ours(self.setup)? {
+            person.say("updated the settings that come with `one`\n")?;
+        }
+        self.change(person, &found.change())?;
         if news.is_empty() {
             person.say("up to date\n")?;
         }
-        let unsent = changed(&theirs, change.to);
+        let unsent = changed(&found.theirs, &found.merged.files);
         if !unsent.is_empty() {
             person.say(&format!(
                 "only here: {}  (one diff, one push)\n",
                 names(&unsent)
             ))?;
         }
-        let mut missing = self.setup.tools()?;
-        missing.retain(|tool| !self.system.has(tool));
-        if !missing.is_empty() {
-            person.say(&format!(
-                "not installed yet: {}\n",
-                visible(&missing.join(", "))
-            ))?;
+        if missing.co_herdr {
+            person.say("not installed yet: co-herdr  (one init)\n")?;
         }
-        Ok(())
+        if missing.tools.is_empty() {
+            return Ok(());
+        }
+        // Nobody there to answer isn't a yes. All else is done by now.
+        let install = install
+            && (yes != Yes::Ask
+                || person
+                    .ask(&format!("Missing here: {tools}. Install with {with}?"))
+                    .unwrap_or(false));
+        if !install {
+            person.say(&format!("not installed yet: {tools}\n"))?;
+            return match self.system.no_installer() {
+                Some(how) => person.say(&format!("{how}\n")),
+                None => Ok(()),
+            };
+        }
+        let left = self.install(person, &missing.tools)?;
+        if left.is_empty() {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "not installed: {}. All else is done. To try again: one pull",
+            visible(&left.join(", "))
+        )))
+    }
+
+    /// What this machine would get from the server. Changes nothing.
+    pub(super) fn look(
+        &self,
+        person: &mut dyn Person,
+        yes: Yes,
+        refs: &Refs,
+        server: &str,
+    ) -> io::Result<Incoming> {
+        let theirs = self.incoming(server)?;
+        let base = self.files_at(refs.get(BASE))?;
+        // After `one back`, this machine started from an older version. So only what was changed
+        // since then counts as changed here, and going back doesn't.
+        let start = match refs.get(BACK).or(refs.get(BASE)) {
+            Some(commit) => self.git().files(commit)?,
+            // Never synced. What `one` itself has put here is no change by the person.
+            None => self.started(&theirs),
+        };
+        let here = self.here(&[&start, &base, &theirs])?;
+        person.say(&here.left_out.concat())?;
+        let mut merged = self.merge(&start, &here.files, &theirs)?;
+        self.decide(person, yes, &mut merged)?;
+        self.keep_if_rewritten(person, refs, &here.files, &mut merged)?;
+        Ok(Incoming {
+            server: server.to_string(),
+            theirs,
+            here: here.files,
+            merged,
+        })
+    }
+
+    /// The files that `one` starts, as they are before anyone changes them, where both sides have one.
+    fn started(&self, theirs: &Files) -> Files {
+        let mut files = Files::new();
+        for start in defaults::STARTS {
+            let path = start.file.path;
+            if let Some(their) = theirs.get(path)
+                && self.setup.home.join(path).exists()
+            {
+                let content = start.file.text.into();
+                files.insert(
+                    path.to_string(),
+                    File {
+                        content,
+                        ..their.clone()
+                    },
+                );
+            }
+        }
+        files
+    }
+
+    /// All that would change, in words and lines. Fails if it can't be put in place.
+    pub(super) fn shown(&self, found: &Incoming) -> io::Result<String> {
+        if found.news().is_empty() {
+            return Ok(String::new());
+        }
+        for path in found.news() {
+            self.check_place(&path)?;
+        }
+        Ok(format!(
+            "{}\n{}",
+            diff(&found.here, &found.merged.files),
+            lost(&found.merged.lost)
+        ))
+    }
+
+    /// Puts it in place. The person has said yes to it.
+    pub(super) fn take(&self, person: &mut dyn Person, found: &Incoming) -> io::Result<()> {
+        self.check(&found.change())?;
+        self.change(person, &found.change())
+    }
+
+    /// Which tools aren't here? `own` are those that the person has added.
+    pub(super) fn missing(&self, own: Vec<String>) -> io::Result<Missing> {
+        let mut missing = Missing::default();
+        for tool in tools_with(own) {
+            if self.system.has(&tool) {
+                continue;
+            } else if tool == CO_HERDR {
+                missing.co_herdr = true;
+            } else {
+                missing.tools.push(tool);
+            }
+        }
+        Ok(missing)
+    }
+
+    /// Installs tools, and gives those that didn't come. Says itself why, or the installer does.
+    pub(super) fn install(
+        &self,
+        person: &mut dyn Person,
+        tools: &[String],
+    ) -> io::Result<Vec<String>> {
+        // The person's own apart: a name that is wrong would stop all others too.
+        let (base, own): (Vec<String>, Vec<String>) =
+            tools.iter().cloned().partition(|tool| is_base(tool));
+        let mut rounds = vec![base];
+        rounds.extend(own.into_iter().map(|tool| vec![tool]));
+        for round in rounds.iter().filter(|round| !round.is_empty()) {
+            if let Err(error) = self.system.install(round) {
+                person.say(&format!("{error}\n"))?;
+            }
+        }
+        let mut left = tools.to_vec();
+        left.retain(|tool| !self.system.has(tool));
+        Ok(left)
     }
 
     /// Sends what was changed here, on top of the newest setup.
@@ -301,6 +491,7 @@ impl Syncing<'_> {
             keep: &merged.lost,
             base: "",
             back: None,
+            install: &[],
         };
         self.check(&check)?;
         if !self.agrees(person, yes, "one push", "Send it?", server, &check)? {
@@ -394,6 +585,7 @@ impl Syncing<'_> {
             keep: &keep,
             base,
             back: (goal != *base).then_some(&goal),
+            install: &[],
         };
         self.check(&change)?;
         if !gone.is_empty() {
@@ -432,7 +624,7 @@ impl Syncing<'_> {
         Ok(())
     }
 
-    fn git(&self) -> Git<'_> {
+    pub(super) fn git(&self) -> Git<'_> {
         Git::new(&self.setup.repo)
     }
 
@@ -446,31 +638,39 @@ impl Syncing<'_> {
     }
 
     /// Before anything that changes something. Only one `one` at a time, until the lock is dropped.
-    fn start(&self, person: &mut dyn Person) -> io::Result<fs::File> {
+    pub(super) fn start(&self, person: &mut dyn Person) -> io::Result<fs::File> {
         self.has_repo()?;
+        let lock = self.lock()?;
+        self.mend(person)?;
+        Ok(lock)
+    }
+
+    pub(super) fn lock(&self) -> io::Result<fs::File> {
         self.system.private_folder(&self.setup.state)?;
         let path = self.setup.state.join("lock");
         let lock = fs::File::create(&path).map_err(|error| at(&path, error))?;
         match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => {
-                return Err(io::Error::other(
-                    "another `one` is at work. Try again after it",
-                ));
-            }
-            Err(TryLockError::Error(error)) => return Err(at(&path, error)),
+            Ok(()) => Ok(lock),
+            Err(TryLockError::WouldBlock) => Err(io::Error::other(
+                "another `one` is at work. Try again after it",
+            )),
+            Err(TryLockError::Error(error)) => Err(at(&path, error)),
         }
+    }
+
+    /// Finishes what was stopped halfway.
+    pub(super) fn mend(&self, person: &mut dyn Person) -> io::Result<()> {
         self.tell(person)?;
         if self.git().refs()?.contains_key(UNFINISHED) {
             person.say("the last command was stopped halfway, so that is finished first\n")?;
             chezmoi::check()?;
             self.finish(person)?;
         }
-        Ok(lock)
+        Ok(())
     }
 
     /// After a fetch: did the last push arrive, if we don't know that yet?
-    fn settle(&self, person: &mut dyn Person) -> io::Result<Refs> {
+    pub(super) fn settle(&self, person: &mut dyn Person) -> io::Result<Refs> {
         let git = self.git();
         let refs = git.refs()?;
         let Some(sending) = refs.get(SENDING) else {
@@ -611,7 +811,7 @@ impl Syncing<'_> {
     }
 
     /// Does the person say yes to what was just shown? The code is for all of it: the version on the
-    /// server, what this machine has and what it gets, which is also what is sent.
+    /// server, what this machine has and what it gets, which is also what is sent, and the tools.
     fn agrees(
         &self,
         person: &mut dyn Person,
@@ -629,6 +829,7 @@ impl Syncing<'_> {
             return Ok(agreed);
         }
         let mut all = format!("{command}\n{}\n", server.map_or("", |id| id)).into_bytes();
+        all.extend(format!("{:?}\n", change.install).bytes());
         for files in [change.from, change.to] {
             all.extend(format!("{} files\n", files.len()).bytes());
             for (path, file) in files {
@@ -816,7 +1017,7 @@ impl Syncing<'_> {
 
     /// Fails if the file is in a folder that is a link: then it's really somewhere else, where
     /// something else may look after it.
-    fn check_place(&self, path: &str) -> io::Result<()> {
+    pub(super) fn check_place(&self, path: &str) -> io::Result<()> {
         for (end, _) in path.match_indices('/') {
             let folder = self.setup.home.join(&path[..end]);
             let shown = visible(&path[..end]);
@@ -1000,18 +1201,13 @@ impl Syncing<'_> {
     }
 
     /// Copies a file to where nothing is ever deleted. `kept` is the folder for this time.
-    fn keep(&self, path: &str, kept: &mut Option<PathBuf>) -> io::Result<()> {
+    pub(super) fn keep(&self, path: &str, kept: &mut Option<PathBuf>) -> io::Result<PathBuf> {
         let from = self.setup.home.join(path);
         let folder = match kept {
             Some(folder) => folder,
             None => {
-                let all = self.setup.state.join("kept");
-                self.system.private_folder(&all)?;
-                let mut number = 1;
-                while all.join(number.to_string()).exists() {
-                    number += 1;
-                }
-                kept.insert(all.join(number.to_string()))
+                self.system.private_folder(&self.setup.state.join("kept"))?;
+                kept.insert(self.setup.next_kept()?)
             }
         };
         let to = folder.join(path);
@@ -1027,11 +1223,11 @@ impl Syncing<'_> {
             visible(&to.to_string_lossy())
         )?;
         fs::copy(&from, &to).map_err(|error| at(&to, error))?;
-        Ok(())
+        Ok(to)
     }
 
     /// Says which copies were kept, also those of a command that was stopped before it could.
-    fn tell(&self, person: &mut dyn Person) -> io::Result<()> {
+    pub(super) fn tell(&self, person: &mut dyn Person) -> io::Result<()> {
         let list = self.setup.state.join(UNTOLD);
         match fs::read_to_string(&list) {
             Ok(text) => {
@@ -1172,6 +1368,6 @@ fn find_keys(path: &str, before: Option<&File>, file: &File) -> String {
         .collect()
 }
 
-fn at(path: &Path, error: io::Error) -> io::Error {
+pub(super) fn at(path: &Path, error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }

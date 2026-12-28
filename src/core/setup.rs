@@ -92,16 +92,37 @@ impl Setup {
         })
     }
 
+    /// The next free folder for copies. Not made yet, but `kept` is.
+    pub fn next_kept(&self) -> io::Result<PathBuf> {
+        let all = self.state.join("kept");
+        fs::create_dir_all(&all)?;
+        let mut number = 1;
+        while all.join(number.to_string()).exists() {
+            number += 1;
+        }
+        Ok(all.join(number.to_string()))
+    }
+
     /// The tools that belong on every machine: those of `one`, then the person's own.
     pub fn tools(&self) -> io::Result<Vec<String>> {
-        let mut tools: Vec<String> = BASE_TOOLS.iter().map(|tool| tool.to_string()).collect();
-        for tool in lines(&self.folder.join("tools"))? {
-            if !tools.contains(&tool) {
-                tools.push(tool);
-            }
-        }
-        Ok(tools)
+        Ok(tools_with(lines(&self.folder.join("tools"))?))
     }
+}
+
+/// The tools of `one`, then these.
+pub fn tools_with(own: Vec<String>) -> Vec<String> {
+    let mut tools: Vec<String> = BASE_TOOLS.iter().map(|tool| tool.to_string()).collect();
+    for tool in own {
+        if !tools.contains(&tool) {
+            tools.push(tool);
+        }
+    }
+    tools
+}
+
+/// Does it come with `one`?
+pub fn is_base(tool: &str) -> bool {
+    BASE_TOOLS.contains(&tool)
 }
 
 /// The lines of a file, without comments and empty ones. None if there is no such file.

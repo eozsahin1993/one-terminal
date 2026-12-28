@@ -27,6 +27,7 @@ Some people won't want to give their settings away at all, or to let a tool into
 - The setup repo is private, and on GitHub it has the same name for everyone: `one-terminal-live`. The person makes it once, from a link that fills in GitHub's form: `https://github.com/new?name=one-terminal-live&visibility=private`.
 - `one init <GitHub name>` takes it, on each machine, and finds it by that name. The short name means HTTPS, and an option picks SSH.
 - `one init <git address>` takes a repo anywhere else: any address that git understands, another machine over SSH too.
+- `one init` alone sets the machine up and stays off the network but for installing. It then says how to share.
 - `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
 - The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: `docs/sync-trial.md` on the branch `test/chezmoi`.
 - Saved is only what `one` manages: the theme's name, aliases, the prompt, the list of tools, and the settings of the apps that it manages. And files that the person adds with `one add <file>`.
@@ -43,7 +44,7 @@ Some people won't want to give their settings away at all, or to let a tool into
   | `~/.zshrc` | no: see below |
 
 - `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
-- In `~/.zshrc`, `one` changes only a section of its own. `one init` will write it:
+- In `~/.zshrc`, `one` changes only a section of its own. `one init` writes it:
 
   ```
   # >>> one-terminal: managed by `one`, don't edit by hand >>>
@@ -61,9 +62,10 @@ As git's, where git has a word for it.
 
 | | |
 |---|---|
-| `one init <GitHub name or git address>` | takes the private repo that you made for your setup, and syncs with it from then on |
+| `one init` | sets this machine up: tools, settings, theme. Nothing leaves it |
+| `one init <GitHub name or git address>` | the same, and takes the private repo that you made for your setup, and syncs with it from then on. `--ssh` before a GitHub name: over SSH |
 | `one status` | how this machine differs from the others |
-| `one pull` | gets the newest setup and installs what's missing. Installing isn't built yet: it names what is missing |
+| `one pull` | gets the newest setup and installs what's missing. It asks before both |
 | `one diff` | what you changed here |
 | `one add <file>` | has one more file go with the setup |
 | `one push` | shows what would be sent, asks, and sends it: see Sync. Its commits don't carry the machine's own git address |
@@ -74,6 +76,15 @@ As git's, where git has a word for it.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
 - Where `one` can't be sure that nothing gets lost, it stops and says so.
 - Each machine keeps its own `~/.zshrc`; `one` adds a section to it, which loads the shared part: see Sync.
+
+## What `one init` does to a machine
+
+- It shows all of it in one list, and asks once. co-herdr and the skill for Claude Code have a question each, right after that.
+- What is there stays: a file is only started where there is none. `~/.zshrc` gets one section. If it's a link, is read only, or belongs to the person's own chezmoi, `one` leaves it alone and shows the lines.
+- Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there. Homebrew's own installer is never run: `one init` says how to get it.
+- co-herdr has its own installer, so `one init` says what that changes.
+- It can be stopped anywhere, and run again.
+- `~/.local/state/one/undo` says what it did, and how to undo each part.
 
 ## Themes
 
@@ -111,10 +122,9 @@ The core knows nothing about the operating system, so another one can be added w
 ## Open
 
 - A server that `one push` can't ask without a login, such as one that is only reached over SSH: it can't tell if the repo is public there. For now it says so, and asks as always. For all others it asks for the repo as a stranger would, and refuses if it gets it.
-- How someone without a setup installs what's missing, as everything but syncing works without `one init`. For now `one status` points to `one init`.
 - Whether `one pull` shows what is new before it runs: the proposal under Sync.
 - What to do when the search for keys is wrong about a line. For now there is no way around it.
 - Whether `one add` should take a whole folder, such as `~/.config/nvim/`, with new files in it.
 - Whether herdr's own settings sync. `one add` refuses its `config.toml`, as `one` writes the theme into that, and a machine may have a theme of its own.
 - Which license the program gets.
-- How the bash model is replaced without a gap.
+- How the bash model is replaced without a gap. What `one init` would meet there: [code.md](code.md).

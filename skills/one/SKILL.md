@@ -21,6 +21,9 @@ description: Change this machine's terminal settings and run `one`, the command 
 | `one theme`, `one theme --json` | all themes, and the one in use. Changes nothing |
 | `one theme <theme>` | switches to it, on this machine only. Read [themes.md](themes.md) first |
 | `one theme shared` | goes back to the theme of all machines |
+| `one init` | sets a new machine up: installs what is missing, starts the settings, puts one section into `~/.zshrc`. It shows it all and asks, so only the person can run it, in a terminal. Safe to run again |
+| `one init <repo>` | the same, and ties the machine to the person's private setup repo: their GitHub name, for `one-terminal-live` there, or any git address |
+| `one init --ssh <name>` | the same with a GitHub name, over SSH |
 | `one --version` | which version this is |
 
 With `--json` it's for you, without it for people. `one help` lists all that this version can do. What isn't in it isn't built yet, even if `one status` names it: say so, and don't do its work by hand with git or chezmoi.
@@ -40,8 +43,13 @@ It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and
 - `syncs` is false: it isn't tied to other machines yet, so there is nothing to compare with. All after it is null.
 - `server` is `wants-login`, `not-found` or `not-reached`: nobody can tell now, and the numbers are from the last time. Say that, not "up to date".
 - `version` is anything but `compared`: it can't be compared, and the word says why.
+- `missing_tools`: `one pull` installs them, or `one init` if `syncs` is false. co-herdr always comes with `one init`.
 - `changed`: files that were changed here and not sent. `to_send` is how many.
 - `own_theme`: a theme for this machine only. That is a choice, not a fault.
+
+## Undo what `one init` did
+
+`~/.local/state/one/undo` says what it did on this machine, and how to undo each part. Show it to the person, and do only what they pick.
 
 ## Rules
 

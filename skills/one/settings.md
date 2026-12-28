@@ -45,4 +45,4 @@ To see whether it's there, look for the name only: `grep -nEo '^ *export OPENAI_
 - **Prompt:** a `format` with only the parts to keep makes it short, for example `format = "$directory$git_branch$git_status$character"`. Say what you took out. Check it with `starship prompt`, if it is installed.
 - **Shell files:** check with `zsh -n <file>`. New windows have the change; an open one needs `exec zsh`.
 - **herdr:** `herdr server reload-config` has the open windows take it.
-- **Tools:** `one status --json` then has a new one in `missing_tools`. This version doesn't install it: offer to run `brew install <name>`.
+- **Tools:** `one status --json` then has a new one in `missing_tools`. `one pull` installs it, after it has asked: see [sync.md](sync.md). Without syncing, `one init` does.

@@ -113,6 +113,11 @@ pub fn private_folder(folder: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(folder)
 }
 
+/// See `core::System::link`.
+pub fn link(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(from, to)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

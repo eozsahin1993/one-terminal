@@ -1,0 +1,903 @@
+//! `one init`: sets this machine up, and ties it to the person's setup repo if they name one.
+//!
+//! It finds out all that there is to do, shows it, asks, and then does it in an order that can be
+//! stopped anywhere: each step looks for itself if it's still to do. Until the yes, the setup repo
+//! is in a folder beside its place, so that a no leaves nothing behind.
+
+use std::env;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use super::Setup;
+use super::defaults::{self, STARTS, Start};
+use super::files::{FOLDER, Files, visible};
+use super::git::{Git, Public, SERVER};
+use super::setup::entries;
+use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, THEME, Yes, at};
+use super::theme::{SHARED, switch};
+use super::zshrc::{self, Zshrc};
+
+/// Everyone's setup repo has this name on GitHub.
+const NAME: &str = "one-terminal-live";
+
+/// GitHub's form for it, filled in.
+const FORM: &str = "https://github.com/new?name=one-terminal-live&visibility=private";
+
+const CO_HERDR_CODE: &str = "https://github.com/eozsahin1993/co-herdr";
+
+const SKILL_LINK: &str = ".claude/skills/one";
+
+/// In the state folder: what `one init` did, and how to undo it.
+const UNDO: &str = "undo";
+const COLORS: &str = "## Colors";
+
+/// Where this machine stands with the setup repo.
+enum Repo {
+    /// None, and none was named.
+    None,
+    /// It has a version of the setup already: news are for `one pull`.
+    Synced,
+    /// The repo is empty.
+    Empty(Public),
+    /// This is in it, and isn't here yet.
+    Setup(Box<Incoming>, Public),
+}
+
+/// What is to do.
+struct Plan {
+    missing: Missing,
+    ours: bool,
+    starts: Vec<&'static Start>,
+    /// What stays as it is.
+    theirs: Vec<String>,
+    /// The theme to put into the apps, and if it's this machine's own.
+    theme: Option<(String, bool)>,
+    zshrc: Zshrc,
+    /// What the person has said yes to besides.
+    co_herdr: bool,
+    skill: bool,
+}
+
+impl Syncing<'_> {
+    /// `place` is a GitHub name or a git address.
+    pub fn init(&self, person: &mut dyn Person, place: Option<&str>, ssh: bool) -> io::Result<()> {
+        let address = place.map(|place| address(place, ssh)).transpose()?;
+        let zshrc = zshrc_file(&self.setup.home);
+        if fs::read(&zshrc).is_ok_and(|text| zshrc::has_bash_model(&text)) {
+            return Err(io::Error::other(format!(
+                "{} loads the first version of one-terminal, which was a clone of a repo. Taking its \
+                 place isn't built yet, so nothing was changed",
+                self.short(&zshrc)
+            )));
+        }
+        let lock = self.lock()?;
+        self.check_installer()?;
+
+        let new = self.setup.repo.with_extension("new");
+        remove(&new)?;
+        let connects = !self.setup.is_shared();
+        if let (Some(address), true) = (&address, connects) {
+            Git::new(&new).connect(address)?;
+        } else if !connects {
+            self.mend(person)?;
+            let now = self.git().origin()?;
+            if address.as_ref().is_some_and(|address| !same(address, &now)) {
+                return Err(io::Error::other(format!(
+                    "this machine syncs with {} already. Nothing was changed.\n\
+                     To take another repo, first move this folder away: {}",
+                    visible(&now),
+                    self.setup.repo.display()
+                )));
+            }
+        }
+        let done = self.plan_and_do(person, &new, connects && address.is_some(), &zshrc);
+        remove(&new)?;
+        let sends = done?;
+        // `push` takes the lock itself.
+        drop(lock);
+        if sends {
+            person.say("\nYour setup repo is still empty.\n")?;
+            self.push(person, Yes::Ask)?;
+            if !self.git().refs()?.contains_key(BASE) {
+                person.say("To send it later: one push\n")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// True if the setup of this machine is the first one, and is to be sent.
+    fn plan_and_do(
+        &self,
+        person: &mut dyn Person,
+        new: &Path,
+        connects: bool,
+        zshrc: &Path,
+    ) -> io::Result<bool> {
+        let setup = Setup {
+            repo: if connects { new } else { &self.setup.repo }.to_path_buf(),
+            home: self.setup.home.clone(),
+            folder: self.setup.folder.clone(),
+            state: self.setup.state.clone(),
+        };
+        let there = Syncing {
+            setup: &setup,
+            ..*self
+        };
+        let repo = there.look_at_repo(person)?;
+        let mut plan = self.plan(&repo, zshrc)?;
+        let (shown, public) = match &repo {
+            Repo::Setup(found, public) => (there.shown(found)?, *public),
+            Repo::Empty(public) => (String::new(), *public),
+            _ => (String::new(), Public::No),
+        };
+        if !shown.is_empty() {
+            person.say(&format!("From your shared setup:\n\n{shown}"))?;
+        }
+        let list = self.list(&plan, zshrc);
+        let nothing = shown.is_empty() && plan.is_done() && !connects;
+        if nothing {
+            person.say(&format!("this machine is set up already\n{list}"))?;
+        } else {
+            person.say(&format!("What `one init` does here:\n\n{list}\n"))?;
+            if connects {
+                person.say(&format!(
+                    "This machine will sync with {}. It only sends what you say yes to.\n",
+                    visible(&there.git().origin()?)
+                ))?;
+            }
+            if public == Public::CantTell {
+                person.say("`one` can't find out if others can read that repo.\n")?;
+            }
+            if matches!(repo, Repo::None) {
+                person.say("Nothing leaves this machine.\n")?;
+            }
+            let question = if shown.is_empty() {
+                "Do all this?"
+            } else {
+                "Your shared setup can hold commands that will run. Do all this?"
+            };
+            if !person.ask(question)? {
+                person.say("nothing was changed\n")?;
+                return Ok(false);
+            }
+        }
+        // All questions come first, so that nobody has to wait for the next one.
+        if plan.missing.co_herdr {
+            plan.co_herdr = person.ask(&self.about_co_herdr())?;
+        }
+        if self.can_link_skill() {
+            plan.skill = person.ask(&format!(
+                "Claude Code is here. Link the skill that tells it how to use `one`, to ~/{SKILL_LINK}?"
+            ))?;
+        }
+        person.say("\n")?;
+        let done = self.carry_out(person, plan, repo, connects.then_some(new), zshrc)?;
+        self.finish_with(person, zshrc, &done)
+    }
+
+    /// Without it, nothing could be installed.
+    fn check_installer(&self) -> io::Result<()> {
+        let own = entries(&fs::read_to_string(self.setup.folder.join("tools")).unwrap_or_default());
+        match self.system.no_installer() {
+            Some(how) if !self.missing(own)?.tools.is_empty() => Err(io::Error::other(format!(
+                "{how}\nNothing was changed. After that: one init"
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    fn look_at_repo(&self, person: &mut dyn Person) -> io::Result<Repo> {
+        if !self.setup.is_shared() {
+            return Ok(Repo::None);
+        }
+        let git = self.git();
+        if git.refs()?.contains_key(BASE) {
+            return Ok(Repo::Synced);
+        }
+        let mut public = Public::No;
+        for address in git.addresses()? {
+            match git.is_public(&address, self.system)? {
+                Public::Yes => {
+                    return Err(io::Error::other(
+                        "this repo is public: everyone can read it. Nothing was changed.\n\
+                         Make it private where it is kept, then again: one init",
+                    ));
+                }
+                Public::CantTell => public = Public::CantTell,
+                Public::No => {}
+            }
+        }
+        let origin = git.origin()?;
+        if !git.fetched()? {
+            return Err(io::Error::other(no_repo(&origin)));
+        }
+        // A push may have arrived without a word about it.
+        let refs = self.settle(person)?;
+        if refs.contains_key(BASE) {
+            return Ok(Repo::Synced);
+        }
+        let not_ours = |why: &str| {
+            Err(io::Error::other(format!(
+                "{} {why}. Nothing was changed.\n\
+                 `one` takes a repo that is still empty, also without a README, or one that it has \
+                 sent a setup to",
+                visible(&origin)
+            )))
+        };
+        let Some(server) = refs.get(SERVER) else {
+            if refs.keys().any(|name| name.starts_with("refs/remotes/")) {
+                return not_ours(
+                    "has something in it, but no branch \"main\", so it isn't a setup",
+                );
+            }
+            return Ok(Repo::Empty(public));
+        };
+        // First: names that `one` doesn't know may only mean that it's another kind of repo.
+        if !git.has_folder(server, "dot_config/one")? {
+            return not_ours("isn't a setup");
+        }
+        let found = self.look(person, Yes::Ask, &refs, server)?;
+        Ok(Repo::Setup(Box::new(found), public))
+    }
+
+    fn plan(&self, repo: &Repo, zshrc: &Path) -> io::Result<Plan> {
+        let setup = self.setup;
+        let nothing = Files::new();
+        let (own, comes) = match repo {
+            Repo::Setup(found, _) => (found.tools(), found.files()),
+            _ => {
+                let tools = fs::read_to_string(setup.folder.join("tools"));
+                (entries(&tools.unwrap_or_default()), &nothing)
+            }
+        };
+        let missing = self.missing(own)?;
+        let mut theirs = Vec::new();
+        let mut starts = Vec::new();
+        for start in STARTS {
+            let path = start.file.path;
+            if comes_with(start, comes) || (is_co_herdrs(start) && missing.co_herdr) {
+                continue;
+            }
+            if let Some(has) = defaults::theirs(setup, start) {
+                // ~/.gitconfig isn't started because of the file above it, which is in the list.
+                // The shared one takes its place, which is shown.
+                if comes.contains_key(has) {
+                    continue;
+                }
+                let full = setup.home.join(has);
+                let themed = self.apps.iter().any(|app| app.file() == Some(&full));
+                let has = format!("~/{has}{}", if themed { " (but its colors)" } else { "" });
+                if !path.starts_with(FOLDER) && !theirs.contains(&has) {
+                    theirs.push(has);
+                }
+            } else if setup.home.join(path).symlink_metadata().is_err() {
+                starts.push(start);
+            }
+        }
+        if setup.home.join(".config/starship.toml").exists() {
+            theirs.push("~/.config/starship.toml".to_string());
+        }
+        let theme = match (setup.own_theme()?, comes.get(THEME)) {
+            (Some(own), _) => Some((own, true)),
+            (None, Some(file)) => entries(&String::from_utf8_lossy(&file.content))
+                .into_iter()
+                .next()
+                .map(|theme| (theme, false)),
+            (None, None) => {
+                let start = STARTS.iter().find(|start| start.file.path == THEME);
+                let start = start.map(|start| start.file.text.trim().to_string());
+                setup.shared_theme()?.or(start).map(|theme| (theme, false))
+            }
+        };
+        let again = !missing.tools.is_empty() || !self.undo_has(COLORS)?;
+        Ok(Plan {
+            missing,
+            ours: !defaults::has_ours(setup),
+            starts,
+            theirs,
+            theme: theme.filter(|_| again),
+            zshrc: zshrc::look(zshrc, self.system)?,
+            co_herdr: false,
+            skill: false,
+        })
+    }
+
+    /// One line for each thing that it does.
+    fn list(&self, plan: &Plan, zshrc: &Path) -> String {
+        let mut list = String::new();
+        let mut line = |what: &str, text: &str| {
+            for (number, text) in wrapped(text, 74).iter().enumerate() {
+                list += &format!("  {:<10} {text}\n", if number == 0 { what } else { "" });
+            }
+        };
+        if !plan.missing.tools.is_empty() {
+            line(
+                "installs",
+                &format!(
+                    "{}, with {}",
+                    visible(&plan.missing.tools.join(", ")),
+                    self.system.installer()
+                ),
+            );
+        }
+        if plan.ours {
+            line(
+                "settings",
+                &format!("those that come with `one`, in ~/{}", defaults::FOLDER),
+            );
+        }
+        if !plan.starts.is_empty() {
+            let paths = plan
+                .starts
+                .iter()
+                .map(|start| format!("~/{}", start.file.path));
+            let paths: Vec<String> = paths.collect();
+            line(
+                "new files",
+                &format!("{}. They are yours to change", paths.join(", ")),
+            );
+        }
+        if let Some((theme, _)) = &plan.theme {
+            let apps: Vec<&str> = self.apps.iter().map(|app| app.name()).collect();
+            line(
+                "colors",
+                &format!(
+                    "{}, in {}. What you chose there is kept, and you see how to go back",
+                    visible(theme),
+                    apps.join(", ")
+                ),
+            );
+        }
+        let zshrc = self.short(zshrc);
+        match &plan.zshrc {
+            Zshrc::Has => {}
+            Zshrc::Write(_) => line(
+                "shell",
+                &format!(
+                    "a section of its own in {zshrc}, which loads all this. The rest of that file \
+                     stays as it is"
+                ),
+            ),
+            Zshrc::Leave(why) => line(
+                "not done",
+                &format!("the section in {zshrc}: {why}. You get the lines to put there"),
+            ),
+        }
+        if !plan.theirs.is_empty() {
+            line("stay as is", &plan.theirs.join(", "));
+        }
+        list
+    }
+
+    /// Does it, and gives what didn't work.
+    fn carry_out(
+        &self,
+        person: &mut dyn Person,
+        plan: Plan,
+        repo: Repo,
+        new: Option<&Path>,
+        zshrc: &Path,
+    ) -> io::Result<Outcome> {
+        let mut failed = Vec::new();
+        let missing = &plan.missing.tools;
+        if !missing.is_empty() {
+            let left = self.install(person, missing)?;
+            let came: Vec<String> = missing
+                .iter()
+                .filter(|tool| !left.contains(tool))
+                .cloned()
+                .collect();
+            if !came.is_empty() {
+                let command = self.system.uninstall_command(&came);
+                self.undo(
+                    "## Tools",
+                    &format!("Installed. If you don't want them: {}", visible(&command)),
+                )?;
+            }
+            failed.extend(left);
+        }
+        let puts_files = matches!(&repo, Repo::Setup(found, _) if !found.news().is_empty());
+        if puts_files && failed.iter().any(|tool| tool == "chezmoi") {
+            return Err(io::Error::other(
+                "chezmoi couldn't be installed, which puts your shared setup in place. Your files are \
+                 as they were.\nTo go on: the same `one init` again",
+            ));
+        }
+        // Before the files: its installer takes a settings file for an older version of itself.
+        if plan.co_herdr
+            && let Err(error) = self.install_co_herdr(person)
+        {
+            person.say(&format!("{error}\n"))?;
+            failed.push(CO_HERDR.to_string());
+        }
+
+        if let Some(new) = new {
+            fs::rename(new, &self.setup.repo).map_err(|error| at(&self.setup.repo, error))?;
+            self.undo(
+                "## Syncing",
+                &format!(
+                    "To stop it on this machine: rm -rf {}. The repo itself stays on its server",
+                    quoted(&self.setup.repo)
+                ),
+            )?;
+        }
+        if defaults::put_ours(self.setup)? {
+            person.say("the settings that come with `one` are in place\n")?;
+        }
+        let has_co_herdr = self.system.has(CO_HERDR);
+        let (inside, outside): (Vec<&Start>, Vec<&Start>) = plan
+            .starts
+            .iter()
+            .partition(|start| start.file.path.starts_with(FOLDER));
+        let co_herdrs = STARTS.iter().filter(|start| {
+            is_co_herdrs(start) && has_co_herdr && defaults::theirs(self.setup, start).is_none()
+        });
+        let mut started = Vec::new();
+        for start in outside.into_iter().chain(co_herdrs) {
+            self.start_file(start, &mut started)?;
+        }
+        // Before those in the setup's own folder, which would look like a change by the person. And
+        // after the others: the theme goes into some of them.
+        let mut theme = plan.theme;
+        if let Repo::Setup(found, _) = &repo {
+            theme = theme.filter(|(_, own)| *own || !found.news().iter().any(|path| path == THEME));
+            self.take_setup(person, found)?;
+        }
+        for start in inside {
+            self.start_file(start, &mut started)?;
+        }
+        if !started.is_empty() {
+            person.say(&format!("new: {}\n", started.join(", ")))?;
+        }
+        if let Some((theme, own)) = theme {
+            let name = if own { &theme } else { SHARED };
+            match switch(self.setup, self.system, self.apps, name) {
+                Ok(switched) => {
+                    person.say(&format!("theme: {switched}"))?;
+                    self.undo(COLORS, &switched.to_string())?;
+                    if !switched.all_well() {
+                        failed.push("the theme in every app".to_string());
+                    }
+                }
+                Err(error) => {
+                    person.say(&format!(
+                        "the theme stays as it was: {}\n",
+                        visible(&error.to_string())
+                    ))?;
+                    failed.push("the theme".to_string());
+                }
+            }
+        }
+        // Last, when all that it loads is there.
+        self.put_section(person, zshrc)?;
+        if plan.skill
+            && let Err(error) = self.link_skill()
+        {
+            person.say(&format!("~/{SKILL_LINK}: {error}\n"))?;
+            failed.push("the skill for Claude Code".to_string());
+        }
+        self.tell(person)?;
+        let first = matches!(repo, Repo::Empty(_));
+        Ok(Outcome {
+            failed,
+            first,
+            alone: matches!(repo, Repo::None),
+        })
+    }
+
+    fn finish_with(
+        &self,
+        person: &mut dyn Person,
+        zshrc: &Path,
+        done: &Outcome,
+    ) -> io::Result<bool> {
+        let short = self.short(zshrc);
+        let text = fs::read(zshrc).unwrap_or_default();
+        for (number, tool) in zshrc::starts_too(&text) {
+            person.say(&format!(
+                "{short}, line {number}, starts {tool}. Yours wins, and `one` would start it too: you can take that line out\n"
+            ))?;
+        }
+        if let Zshrc::Leave(why) = zshrc::look(zshrc, self.system)? {
+            person.say(&format!(
+                "\n{short} is left alone: {why}. Put this at its end yourself:\n\n{}\n",
+                zshrc::SECTION
+            ))?;
+        }
+        let undo = self.setup.state.join(UNDO);
+        if undo.exists() {
+            person.say(&format!(
+                "\nHow to undo what `one init` did: {}\n",
+                self.short(&undo)
+            ))?;
+        }
+        if !done.failed.is_empty() {
+            return Err(io::Error::other(format!(
+                "this didn't work: {}. All else is done.\nTo go on: one init",
+                visible(&done.failed.join(", "))
+            )));
+        }
+        person.say("Done. A new terminal window has it all.\n")?;
+        if done.alone {
+            person.say(&format!(
+                "\nNothing leaves this machine. To have your other machines the same:\n  \
+                 1. Make a private repo, and leave it empty: {FORM}\n  \
+                 2. On each machine: one init <your GitHub name>\n\
+                 Any other git server works too: one init <git address>\n"
+            ))?;
+        }
+        Ok(done.first)
+    }
+
+    /// Puts the shared setup in place, unless something is different from what the person saw.
+    fn take_setup(&self, person: &mut dyn Person, seen: &Incoming) -> io::Result<()> {
+        let refs = self.git().refs()?;
+        let server = refs.get(SERVER).ok_or(ErrorKind::NotFound)?;
+        let now = self.look(person, Yes::Ask, &refs, server)?;
+        if now != *seen {
+            person.say(&format!(
+                "Something here has changed since you said yes. Now it would be:\n\n{}",
+                self.shown(&now)?
+            ))?;
+            if !person.ask("Take it over?")? {
+                return Err(io::Error::other(
+                    "your shared setup wasn't put in place. To go on: one init",
+                ));
+            }
+        }
+        self.take(person, &now)
+    }
+
+    fn start_file(&self, start: &Start, started: &mut Vec<String>) -> io::Result<()> {
+        if defaults::put_start(self.setup, start)? {
+            let path = format!("~/{}", start.file.path);
+            self.undo(
+                "## New files, with what you have added since",
+                &format!("rm {path}"),
+            )?;
+            started.push(path);
+        }
+        Ok(())
+    }
+
+    fn put_section(&self, person: &mut dyn Person, zshrc: &Path) -> io::Result<()> {
+        // Looked at anew: someone may have changed it since the question.
+        let Zshrc::Write(text) = zshrc::look(zshrc, self.system)? else {
+            return Ok(());
+        };
+        let short = self.short(zshrc);
+        let mut how =
+            format!("Take out the section between the two lines with \"one-terminal\" in {short}");
+        if zshrc.exists() {
+            let path = zshrc
+                .strip_prefix(&self.setup.home)
+                .map_err(io::Error::other)?;
+            let kept = self.keep(&path.to_string_lossy(), &mut None)?;
+            how += &format!(". The file as it was before: {}", self.short(&kept));
+        }
+        zshrc::write(zshrc, &text)?;
+        self.undo(
+            "## The shell. Do this first, as the rest is loaded from there",
+            &how,
+        )?;
+        person.say(&format!("{short} loads it all now\n"))
+    }
+
+    fn about_co_herdr(&self) -> String {
+        format!(
+            "\nco-herdr has Claude Code sessions work as a team in herdr. {} doesn't have it. Its own \
+             installer changes this:\n  \
+             ~/co-herdr               its code, from {CO_HERDR_CODE}\n  \
+             ~/.local/bin/coh         a link to its program\n  \
+             ~/.claude/               links to its skills, colors and role, and herdr's own skill. What is\n                           \
+             in the way is kept, as <name>.before-co-herdr\n  \
+             ~/.claude/settings.json  a hook that tells herdr what Claude is doing. A copy is kept\n\
+             Install co-herdr?",
+            self.system.installer()
+        )
+    }
+
+    fn install_co_herdr(&self, person: &mut dyn Person) -> io::Result<()> {
+        let folder = self.setup.home.join("co-herdr");
+        let run = |command: &mut Command, what: &str| -> io::Result<()> {
+            match command.stdin(Stdio::null()).status() {
+                Ok(status) if status.success() => Ok(()),
+                Ok(_) => Err(io::Error::other(format!("{what} failed: see above"))),
+                Err(error) => Err(io::Error::new(error.kind(), format!("{what}: {error}"))),
+            }
+        };
+        if folder.symlink_metadata().is_err() {
+            // Beside its place first: half a clone would be in the way the next time.
+            let new = self.setup.state.join("co-herdr.new");
+            remove(&new)?;
+            let mut clone = Command::new("git");
+            clone.args(["clone", "--quiet", CO_HERDR_CODE]).arg(&new);
+            run(&mut clone, "getting co-herdr")?;
+            fs::rename(&new, &folder).map_err(|error| at(&folder, error))?;
+        } else if !folder.join("bin/coh").is_file() || !folder.join("install.sh").is_file() {
+            return Err(io::Error::other(
+                "~/co-herdr is there already, and isn't co-herdr, so it's left alone",
+            ));
+        }
+        self.undo(
+            "## co-herdr",
+            "How to take it away: ~/co-herdr/docs/commands.md, under Uninstalling",
+        )?;
+        run(
+            &mut Command::new(folder.join("install.sh")),
+            "co-herdr's installer",
+        )?;
+        if !self.system.has("herdr") {
+            return Ok(());
+        }
+        let hooks = ".claude/settings.json";
+        if self.setup.home.join(hooks).is_file() {
+            let kept = self.keep(hooks, &mut None)?;
+            self.undo(
+                "## co-herdr",
+                &format!("~/{hooks} as it was before: {}", self.short(&kept)),
+            )?;
+        }
+        let mut hook = Command::new("herdr");
+        run(
+            hook.args(["integration", "install", "claude"]),
+            "herdr's hook for Claude Code",
+        )?;
+        person.say("co-herdr is installed\n")
+    }
+
+    /// Is Claude Code here, without anything by that name?
+    fn can_link_skill(&self) -> bool {
+        let is_here = self.setup.home.join(".claude").is_dir() || self.system.has("claude");
+        is_here && self.setup.home.join(SKILL_LINK).symlink_metadata().is_err()
+    }
+
+    fn link_skill(&self) -> io::Result<()> {
+        let link = self.setup.home.join(SKILL_LINK);
+        fs::create_dir_all(link.parent().expect("it's in the home folder"))?;
+        self.system
+            .link(&self.setup.home.join(defaults::SKILL_FOLDER), &link)?;
+        self.undo(
+            "## The skill for Claude Code",
+            &format!("rm ~/{SKILL_LINK}"),
+        )
+    }
+
+    /// Notes how to undo something, right when it's done.
+    fn undo(&self, title: &str, how: &str) -> io::Result<()> {
+        let file = self.setup.state.join(UNDO);
+        let mut text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => format!(
+                "What `one init` did on this machine, and how to undo it.\n\n\
+                 Last of all, what is only `one`'s: rm -rf ~/{}\n\
+                 {} has copies of your files as they were: look there before you delete it.\n",
+                defaults::FOLDER,
+                self.short(&self.setup.state.join("kept"))
+            ),
+            Err(error) => return Err(at(&file, error)),
+        };
+        let how = how.trim_end();
+        if text.contains(&format!("\n{how}\n")) {
+            return Ok(());
+        }
+        let title = format!("\n{title}\n\n");
+        match text.find(&title) {
+            Some(place) => text.insert_str(place + title.len(), &format!("{how}\n")),
+            None => text += &format!("{title}{how}\n"),
+        }
+        let new = self.setup.state.join("undo.new");
+        fs::write(&new, text).map_err(|error| at(&new, error))?;
+        fs::rename(&new, &file).map_err(|error| at(&file, error))
+    }
+
+    fn undo_has(&self, title: &str) -> io::Result<bool> {
+        match fs::read_to_string(self.setup.state.join(UNDO)) {
+            Ok(text) => Ok(text.contains(&format!("\n{title}\n"))),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// A path as people write it.
+    fn short(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.setup.home) {
+            Ok(path) => format!("~/{}", visible(&path.to_string_lossy())),
+            Err(_) => visible(&path.to_string_lossy()),
+        }
+    }
+}
+
+struct Outcome {
+    failed: Vec<String>,
+    /// The repo is still empty.
+    first: bool,
+    /// No repo.
+    alone: bool,
+}
+
+impl Plan {
+    fn is_done(&self) -> bool {
+        self.missing.tools.is_empty()
+            && !self.ours
+            && self.starts.is_empty()
+            && self.theme.is_none()
+            && !matches!(self.zshrc, Zshrc::Write(_))
+    }
+}
+
+/// Does the shared setup bring this file, or one that a tool would read in its place?
+fn comes_with(start: &Start, files: &Files) -> bool {
+    let instead = match start.file.path {
+        ".config/nvim/init.lua" => ".config/nvim/init.vim",
+        ".config/tmux/tmux.conf" => ".tmux.conf",
+        path => path,
+    };
+    files.contains_key(start.file.path) || files.contains_key(instead)
+}
+
+/// Its installer has to come first, and without it the file is of no use.
+fn is_co_herdrs(start: &Start) -> bool {
+    start.file.path.starts_with(".claude/co-herdr/")
+}
+
+/// zsh reads another one if ZDOTDIR says so.
+fn zshrc_file(home: &Path) -> PathBuf {
+    let folder = env::var_os("ZDOTDIR").map(PathBuf::from);
+    let folder = folder.filter(|folder| folder.starts_with(home) && folder.is_dir());
+    folder.unwrap_or(home.to_path_buf()).join(".zshrc")
+}
+
+/// The git address for what the person typed.
+fn address(place: &str, ssh: bool) -> io::Result<String> {
+    let is_name = !place.is_empty()
+        && place.len() <= 39
+        && !place.starts_with('-')
+        && place.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if is_name {
+        return Ok(if ssh {
+            format!("git@github.com:{place}/{NAME}.git")
+        } else {
+            format!("https://github.com/{place}/{NAME}.git")
+        });
+    }
+    let error = |why: String| Err(io::Error::other(why));
+    if place.is_empty() || place.starts_with('-') || place.chars().any(char::is_control) {
+        return error(format!(
+            "\"{}\" is no GitHub name or git address",
+            visible(place)
+        ));
+    }
+    if ssh {
+        return error(
+            "--ssh is for a GitHub name. A git address says by itself how to get there".into(),
+        );
+    }
+    if let Some((_, rest)) = place.split_once("://") {
+        let host = rest.split('/').next().unwrap_or_default();
+        if host
+            .rsplit_once('@')
+            .is_some_and(|(login, _)| login.contains(':'))
+        {
+            return error(
+                "this address has a password or token in it, and `one` keeps none. Leave it out: git \
+                 asks for it, or has it saved"
+                    .into(),
+            );
+        }
+        return Ok(place.to_string());
+    }
+    // As git reads it: a server only if the first colon comes before any slash.
+    if place
+        .split('/')
+        .next()
+        .is_some_and(|start| start.contains(':'))
+    {
+        return Ok(place.to_string());
+    }
+    match Path::new(place).canonicalize() {
+        Ok(folder) if folder.is_dir() => Ok(folder.to_string_lossy().into_owned()),
+        _ => error(format!(
+            "there is no folder {}. For GitHub, give only your name: one init <name>. Your repo there \
+             is always {NAME}",
+            visible(place)
+        )),
+    }
+}
+
+/// The same repo on the same server?
+fn same(one: &str, other: &str) -> bool {
+    let plain = |address: &str| {
+        let address = address.trim_end_matches('/').trim_end_matches(".git");
+        let address = address.replace("git@github.com:", "https://github.com/");
+        address.to_lowercase()
+    };
+    plain(one) == plain(other)
+}
+
+/// Git has said by now what is wrong. This is what to do about it.
+fn no_repo(origin: &str) -> String {
+    let shown = visible(origin);
+    let start = format!("git can't get {shown}: see above. Nothing was changed.\n");
+    if !origin.contains("github.com") {
+        return start
+            + "`one` uses the login that git has on this machine, and asks for none itself";
+    }
+    let login = if origin.starts_with("http") {
+        "gh auth login, and say yes to using it for git. `one init` alone installs gh.\n    \
+         Or with an SSH key that GitHub knows: one init --ssh <name>"
+    } else {
+        "GitHub has to know this machine's SSH key: https://github.com/settings/keys"
+    };
+    format!(
+        "{start}  \
+         If there is no such repo yet, make it, and leave it empty: {FORM}\n  \
+         If it is there, git isn't signed in, and GitHub then says \"not found\" too: {login}\n  \
+         Then again: one init"
+    )
+}
+
+/// Lines of at most this many signs, broken at spaces.
+fn wrapped(text: &str, width: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let line = lines.last_mut().expect("there is one");
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(word.to_string());
+        } else {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+    }
+    lines
+}
+
+/// A path that can be pasted into a shell.
+fn quoted(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
+}
+
+/// Takes a folder of our own away.
+fn remove(folder: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(at(folder, error)),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_repo() {
+        let https = "https://github.com/octo-cat/one-terminal-live.git";
+        let ssh = "git@github.com:octo-cat/one-terminal-live.git";
+        assert_eq!(address("octo-cat", false).unwrap(), https);
+        assert_eq!(address("octo-cat", true).unwrap(), ssh);
+        assert!(same(https, "git@github.com:Octo-Cat/one-terminal-live"));
+        for place in [
+            "me@example.com:/srv/x",
+            "ssh://me@example.com/x",
+            "https://me@example.com/x",
+        ] {
+            assert_eq!(address(place, false).unwrap(), place);
+            assert!(address(place, true).is_err());
+        }
+        for place in [
+            "",
+            "-x",
+            "--upload-pack=x",
+            "https://me:secret@example.com/x",
+            "octo/cat",
+            "a\nb",
+        ] {
+            let error = address(place, false).unwrap_err().to_string();
+            assert!(!error.contains("secret"));
+        }
+    }
+}

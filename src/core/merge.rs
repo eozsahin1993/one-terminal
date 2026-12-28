@@ -7,7 +7,7 @@ use std::path::Path;
 use super::files::{File, Files};
 use super::git::Git;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Merged {
     pub files: Files,
     /// Both changed the same lines of these. The shared ones won, so what was here has to be kept.

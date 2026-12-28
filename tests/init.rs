@@ -1,0 +1,631 @@
+//! `one init` on pretend machines, with stand-ins for Homebrew, Terminal, herdr and GitHub, and the
+//! real chezmoi. Above all: nothing that someone has is lost, wherever it stops.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use common::{Machine, stand_in, write};
+use one_terminal::core::defaults::{OURS, SKILL, STARTS};
+
+const SECTION: &str = "\
+# >>> one-terminal: managed by `one`, don't edit by hand >>>
+[[ ! -r ~/.config/one/shell.zsh ]] || source ~/.config/one/shell.zsh
+# <<< one-terminal <<<
+";
+const ZSHRC: &str = "\
+export ZSH=~/.oh-my-zsh
+ZSH_THEME=robbyrussell
+plugins=(git)
+[[ ! -r $ZSH/oh-my-zsh.sh ]] || source $ZSH/oh-my-zsh.sh
+export SOME_API_KEY=abc
+[[ ! -x ~/no ]] || eval \"$(starship init zsh)\"
+";
+
+/// Every file in the home folder, with its content. A link has where it leads.
+fn all(machine: &Machine) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    let home = machine.home("");
+    let mut folders = vec![home.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(&home).unwrap().to_str().unwrap().into();
+            if path.is_symlink() {
+                found.insert(name, fs::read_link(&path).unwrap().display().to_string());
+            } else if path.is_dir() {
+                folders.push(path);
+            } else {
+                let text = fs::read(&path).unwrap();
+                found.insert(name, String::from_utf8_lossy(&text).into_owned());
+            }
+        }
+    }
+    found
+}
+
+fn init(machine: &Machine, args: &[&str], answers: &str) -> String {
+    let (shown, code) = run(machine, args, answers);
+    assert_eq!(code, 0, "{shown}");
+    shown
+}
+
+fn stopped(machine: &Machine, args: &[&str], answers: &str) -> String {
+    let (shown, code) = run(machine, args, answers);
+    assert_eq!(code, 1, "{shown}");
+    shown
+}
+
+fn run(machine: &Machine, args: &[&str], answers: &str) -> (String, i32) {
+    let args: Vec<&str> = ["init"].iter().chain(args).copied().collect();
+    machine.typed(&args, answers)
+}
+
+fn read(machine: &Machine, file: &str) -> String {
+    fs::read_to_string(machine.home(file)).unwrap_or_else(|error| panic!("{file}: {error}"))
+}
+
+/// Someone who has used their terminal for years.
+fn lived_in() -> Option<Machine> {
+    let machine = Machine::blank()?;
+    for (file, text) in [
+        (".zshrc", ZSHRC),
+        (".oh-my-zsh/oh-my-zsh.sh", "PROMPT='mine> '\n"),
+        (".config/nvim/init.vim", "\" mine\n"),
+        (".config/nvim/lua/mine.lua", "-- mine\n"),
+        (
+            ".config/herdr/config.toml",
+            "# mine\n[theme]\nname = \"nord\"\n\n[ui]\nsidebar_width = 40\n",
+        ),
+        (".config/starship.toml", "format = \"mine\"\n"),
+        (".config/git/config", "[user]\n\tname = Me\n"),
+        (".tmux.conf", "# mine\n"),
+        (".claude/settings.json", "{\"mine\": true}\n"),
+        (".claude/skills/other/SKILL.md", "mine\n"),
+    ] {
+        write(&machine.home(file), text);
+    }
+    Some(machine)
+}
+
+/// Nothing of `before` is gone: each file is as it was, or there is a copy of it.
+fn nothing_lost(machine: &Machine, before: &BTreeMap<String, String>) {
+    let after = all(machine);
+    for (file, text) in before {
+        let kept = || {
+            after.iter().any(|(name, kept)| {
+                name.starts_with(".local/state/one/kept/")
+                    && name.ends_with(file.as_str())
+                    && kept == text
+            }) || after.get(&format!("{file}.before-one")) == Some(text)
+        };
+        assert!(after.get(file) == Some(text) || kept(), "{file} is lost");
+    }
+}
+
+#[test]
+fn a_new_machine() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let shown = init(&machine, &[], "y\ny\n");
+    println!("{shown}");
+    assert!(shown.contains("Nothing leaves this machine."), "{shown}");
+    assert!(
+        shown.contains("https://github.com/new?name=one-terminal-live&visibility=private"),
+        "{shown}"
+    );
+    assert!(!machine.setup.repo.exists());
+    for file in OURS
+        .iter()
+        .chain(SKILL)
+        .chain(STARTS.iter().map(|start| &start.file))
+    {
+        // Its theme is written into it.
+        assert!(
+            read(&machine, file.path).starts_with(file.text.trim_end()),
+            "{}",
+            file.path
+        );
+    }
+    assert!(read(&machine, ".config/herdr/config.toml").contains("name = \"tokyo-night\""));
+    assert_eq!(read(&machine, ".zshrc"), SECTION);
+    assert!(read(&machine, ".claude/settings.json").contains("hook"));
+    assert!(!shown.contains("an older one is here"), "{shown}");
+    let status = machine.status();
+    assert!(
+        status.contains("theme    tokyo-night\ntools    all installed\n"),
+        "{status}"
+    );
+    let calls = machine.calls();
+    let installs = calls.iter().filter(|call| call.starts_with("brew "));
+    assert_eq!(installs.count(), 1, "{calls:?}");
+    assert_eq!(machine.zsh("whence -w ll", true), "ll: function\n");
+
+    // Again: Claude Code is there by now, and has no link to the skill yet.
+    let before = all(&machine);
+    let shown = init(&machine, &[], "n\n");
+    assert!(
+        shown.starts_with("this machine is set up already\n"),
+        "{shown}"
+    );
+    assert_eq!(all(&machine), before);
+    assert!(!machine.calls().iter().any(|call| call.starts_with("brew")));
+    init(&machine, &[], "y\n");
+    assert_eq!(read(&machine, ".claude/skills/one/SKILL.md"), SKILL[0].text);
+    let before = all(&machine);
+    init(&machine, &[], "");
+    assert_eq!(all(&machine), before);
+}
+
+#[test]
+fn what_is_there_stays() {
+    let Some(machine) = lived_in() else { return };
+    let before = all(&machine);
+    let shown = init(&machine, &[], "y\ny\ny\n");
+    println!("{shown}");
+    nothing_lost(&machine, &before);
+    let after = all(&machine);
+    let changed: Vec<&String> = before
+        .iter()
+        .filter(|(file, text)| after.get(*file) != Some(text))
+        .map(|(file, _)| file)
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            ".claude/settings.json",
+            ".config/herdr/config.toml",
+            ".zshrc"
+        ]
+    );
+    assert_eq!(after[".zshrc"], format!("{ZSHRC}\n{SECTION}"));
+    assert!(after[".config/herdr/config.toml"].contains("sidebar_width = 40"));
+    for file in [
+        ".config/nvim/init.lua",
+        ".config/tmux/tmux.conf",
+        ".gitconfig",
+    ] {
+        assert!(!after.contains_key(file), "{file}");
+    }
+    assert!(
+        shown.contains("~/.zshrc, line 6, starts starship"),
+        "{shown}"
+    );
+    assert!(!shown.contains("abc"), "no value from ~/.zshrc: {shown}");
+    let undo = &after[".local/state/one/undo"];
+    println!("{undo}");
+    for how in [
+        "Take out the section",
+        "rm ~/.config/btop/btop.conf",
+        "brew uninstall chezmoi",
+        "rm ~/.claude/skills/one",
+    ] {
+        assert!(undo.contains(how), "{how}: {undo}");
+    }
+    assert_eq!(machine.zsh("print -r - $PROMPT", true), "mine> \n");
+
+    // The person's changes to what was started stay too.
+    write(&machine.home(".config/btop/btop.conf"), "mine\n");
+    let before = all(&machine);
+    init(&machine, &[], "");
+    assert_eq!(all(&machine), before);
+}
+
+#[test]
+fn a_no_changes_nothing() {
+    let Some(machine) = lived_in() else { return };
+    let before = all(&machine);
+    let repo = machine.github_repo("me");
+    for args in [&[][..], &["me"]] {
+        for answers in ["n\n", ""] {
+            let (shown, code) = run(&machine, args, answers);
+            assert_eq!(code, i32::from(answers.is_empty()), "{shown}");
+            let mut after = all(&machine);
+            after.remove(".local/state/one/lock");
+            assert_eq!(after, before, "{args:?} {answers:?}");
+        }
+    }
+    // Nor does a script.
+    let output = machine.one(&["init"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        fs::read_dir(repo.join("refs/heads"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    assert!(!machine.calls().iter().any(|call| call.starts_with("brew")));
+
+    // No co-herdr and no skill, but all else.
+    let shown = init(&machine, &[], "y\nn\nn\n");
+    assert!(shown.contains("Done."), "{shown}");
+    assert!(!machine.home("co-herdr").exists());
+    assert!(!machine.home(".claude/skills/one").exists());
+    assert!(!machine.home(".claude/co-herdr").exists());
+    assert_eq!(
+        read(&machine, ".claude/settings.json"),
+        "{\"mine\": true}\n"
+    );
+    assert!(machine.status().contains("missing: co-herdr"));
+}
+
+/// The first machine of someone with an empty repo, all set up and sent.
+fn first() -> Option<Machine> {
+    let machine = Machine::blank()?;
+    machine.github_repo("me");
+    let shown = init(&machine, &["me"], "y\ny\ny\n");
+    println!("{shown}");
+    assert!(shown.contains("To send to all your machines:"), "{shown}");
+    assert!(machine.status().ends_with("version  up to date\n"));
+    Some(machine)
+}
+
+#[test]
+fn a_first_and_a_second_machine() {
+    let Some(first) = first() else { return };
+    let shell = read(&first, ".config/one/shell.zsh") + "alias mine=ls\n";
+    write(&first.home(".config/one/shell.zsh"), &shell);
+    write(&first.home(".config/one/theme"), "nord\n");
+    write(
+        &first.home(".config/one/tools"),
+        "htop\nno-such-tool\nme/tap/thing\n",
+    );
+    let config = read(&first, ".config/git/config") + "[alias]\n\tx = y\n";
+    write(&first.home(".config/git/config"), &config);
+    first.typed(
+        &["add", first.home(".config/git/config").to_str().unwrap()],
+        "",
+    );
+    let (shown, code) = first.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    first.calls();
+
+    let mut second = lived_in().unwrap();
+    second.share_github(&first);
+    let before = all(&second);
+    let shown = stopped(&second, &["me"], "y\ny\ny\n");
+    println!("{shown}");
+    assert!(shown.contains("+ alias mine=ls"), "{shown}");
+    let stays = shown.split("  stay as is ").nth(1).unwrap();
+    let stays = stays.split("\n\n").next().unwrap();
+    assert!(!stays.contains("git/config"), "it is replaced: {stays}");
+    assert!(stays.contains("config.toml (but its colors)"), "{stays}");
+    assert!(shown.contains("this didn't work: no-such-tool"), "{shown}");
+    nothing_lost(&second, &before);
+    assert_eq!(read(&second, ".config/one/shell.zsh"), shell);
+    assert_eq!(
+        read(&second, ".config/git/config"),
+        config,
+        "the shared one wins, with a copy"
+    );
+    assert!(read(&second, ".config/herdr/config.toml").contains("name = \"nord\""));
+    let calls = second.calls();
+    for call in ["brew install htop", "brew install me/tap/thing"] {
+        assert!(calls.iter().any(|had| had == call), "{calls:?}");
+    }
+    let status = second.status();
+    assert!(
+        status.contains("missing: no-such-tool") && status.ends_with("version  up to date\n"),
+        "{status}"
+    );
+
+    // The other way around, and a machine that was set up alone before.
+    let mut third = Machine::blank().unwrap();
+    third.share_github(&first);
+    init(&third, &[], "y\nn\n");
+    write(
+        &third.home(".config/one/shell.zsh"),
+        &(read(&third, ".config/one/shell.zsh")
+            .replace("# setopt share_history", "setopt share_history")),
+    );
+    let shown = stopped(
+        &third,
+        &["https://github.com/me/one-terminal-live"],
+        "y\nn\n",
+    );
+    let merged = read(&third, ".config/one/shell.zsh");
+    assert!(
+        merged.contains("\nsetopt share_history") && merged.contains("alias mine=ls"),
+        "{shown}{merged}"
+    );
+    assert!(read(&third, ".config/herdr/config.toml").contains("name = \"nord\""));
+}
+
+#[test]
+fn a_no_to_sending() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    machine.github_repo("me");
+    let shown = init(&machine, &["me"], "y\nn\nn\n");
+    assert!(shown.contains("To send it later: one push"), "{shown}");
+    assert!(machine.status().ends_with("never sent: one push\n"));
+    // Again, without the name.
+    let shown = init(&machine, &[], "n\ny\n");
+    assert!(shown.contains("sent\n"), "{shown}");
+    let shown = stopped(&machine, &["other"], "");
+    assert!(
+        shown.contains("syncs with https://github.com/me/one-terminal-live.git already"),
+        "{shown}"
+    );
+    init(&machine, &["--ssh", "me"], "n\n");
+}
+
+#[test]
+fn only_an_empty_repo_or_a_setup() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let before = all(&machine);
+    let same = |shown: &str| {
+        let mut after = all(&machine);
+        after.remove(".local/state/one/lock");
+        assert_eq!(after, before, "{shown}");
+    };
+    // None there, or no login: GitHub says the same to both.
+    let shown = stopped(&machine, &["nobody"], "");
+    assert!(
+        shown.contains("gh auth login") && shown.contains("visibility=private"),
+        "{shown}"
+    );
+    same(&shown);
+
+    let repo = machine.github_repo("me");
+    let work = machine.path("work");
+    machine.git(
+        &machine.path(""),
+        &["clone", "-q", repo.to_str().unwrap(), "work"],
+    );
+    write(&work.join("README.md"), "# one-terminal-live\n");
+    machine.git(&work, &["add", "-A"]);
+    machine.git(&work, &["commit", "-q", "-m", "x"]);
+    machine.git(&work, &["push", "-q", "origin", "HEAD:other"]);
+    let shown = stopped(&machine, &["me"], "");
+    assert!(shown.contains("no branch \"main\""), "{shown}");
+    machine.git(&work, &["push", "-q", "origin", "HEAD:main"]);
+    let shown = stopped(&machine, &["me"], "");
+    assert!(shown.contains("isn't a setup"), "{shown}");
+    same(&shown);
+
+    // Someone's chezmoi repo, which could run programs.
+    write(&work.join("dot_config/one/theme"), "nord\n");
+    write(&work.join("run_once_x.sh"), "touch ~/ran\n");
+    machine.git(&work, &["add", "-A"]);
+    machine.git(&work, &["commit", "-q", "-m", "x"]);
+    machine.git(&work, &["push", "-q", "origin", "HEAD:main"]);
+    let shown = stopped(&machine, &["me"], "");
+    assert!(shown.contains("run_once_x.sh"), "{shown}");
+    same(&shown);
+
+    // A public one: this address shows everything to everyone.
+    let shown = stopped(&machine, &["git://127.0.0.1/x"], "");
+    assert!(shown.contains("this repo is public"), "{shown}");
+    same(&shown);
+}
+
+#[test]
+fn no_network() {
+    let Some(machine) = lived_in() else { return };
+    let before = all(&machine);
+    write(&machine.path("no-network"), "");
+    let shown = stopped(&machine, &[], "y\nn\ny\n");
+    println!("{shown}");
+    assert!(shown.contains("this didn't work: chezmoi"), "{shown}");
+    nothing_lost(&machine, &before);
+    assert!(read(&machine, ".zshrc").contains(SECTION));
+    machine.zsh("true", true);
+    fs::remove_file(machine.path("no-network")).unwrap();
+    let shown = init(&machine, &[], "y\nn\n");
+    assert!(shown.contains("Done."), "{shown}");
+    assert!(machine.status().contains("missing: co-herdr  "));
+}
+
+#[test]
+fn no_network_for_a_second_machine() {
+    let Some(first) = first() else { return };
+    let mut second = lived_in().unwrap();
+    second.share_github(&first);
+    let before = all(&second);
+    write(&second.path("no-network"), "");
+    let shown = stopped(&second, &["me"], "y\nn\nn\n");
+    assert!(shown.contains("chezmoi couldn't be installed"), "{shown}");
+    let mut after = all(&second);
+    after.remove(".local/state/one/lock");
+    assert_eq!(after, before);
+    fs::remove_file(second.path("no-network")).unwrap();
+    init(&second, &["me"], "y\nn\nn\n");
+    assert!(second.status().ends_with("version  up to date\n"));
+}
+
+#[test]
+fn stopped_anywhere_it_goes_on() {
+    let Some(first) = first() else { return };
+    write(&first.home(".config/one/theme"), "nord\n");
+    write(&first.home(".config/one/tools"), "htop\n");
+    let (shown, code) = first.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    // A stand-in stops `one` itself, as hard as it goes, when it calls it for the nth time.
+    let stop = |program: &str, nth: usize| {
+        let mut second = lived_in().unwrap();
+        second.share_github(&first);
+        let before = all(&second);
+        let place = ["bin", "cellar"].map(|folder| second.path(folder).join(program));
+        let file = place.iter().find(|file| file.exists()).unwrap();
+        let real = second.path("real").join(program);
+        fs::create_dir_all(real.parent().unwrap()).unwrap();
+        fs::rename(file, &real).unwrap();
+        let killer = format!(
+            "echo x >>\"$ROOT/count\"\n\
+             [ ! -e \"$ROOT/armed\" ] || [ $(wc -l <\"$ROOT/count\") -ne $(cat \"$ROOT/armed\") ] || kill -9 $PPID\n\
+             exec \"$ROOT/real/{program}\" \"$@\""
+        );
+        symlink(stand_in(&format!("{program}-killer"), &killer), file).unwrap();
+        write(&second.path("armed"), &nth.to_string());
+        let (shown, code) = run(&second, &["me"], "y\ny\ny\n");
+        fs::remove_file(second.path("armed")).unwrap();
+        nothing_lost(&second, &before);
+        // By then it may or may not have the repo. The same command goes on either way.
+        let (again, ended) = run(&second, &["me"], "y\ny\ny\n");
+        assert_eq!(ended, 0, "{program} {nth}:\n{shown}\n{again}");
+        nothing_lost(&second, &before);
+        let status = second.status();
+        assert!(
+            status.contains("theme    nord\ntools    all installed"),
+            "{program} {nth}: {status}"
+        );
+        assert!(
+            status.ends_with("version  up to date\n"),
+            "{program} {nth}: {status}"
+        );
+        assert_eq!(
+            read(&second, ".zshrc").matches(">>> one-terminal").count(),
+            1
+        );
+        assert!(
+            read(&second, ".config/herdr/config.toml").contains("name = \"nord\""),
+            "{program} {nth}"
+        );
+        code != 0
+    };
+    let next = AtomicUsize::new(1);
+    std::thread::scope(|scope| {
+        let (stop, next) = (&stop, &next);
+        for (program, times) in [
+            ("brew", 1..3),
+            ("chezmoi", 1..4),
+            ("herdr", 1..4),
+            ("defaults", 1..4),
+            ("osascript", 1..2),
+        ] {
+            for nth in times {
+                scope.spawn(move || stop(program, nth));
+            }
+        }
+        // Git is called for each step of the setup: at each call of it, until there are no more.
+        for _ in 0..6 {
+            scope.spawn(move || while stop("git", next.fetch_add(1, Ordering::Relaxed)) {});
+        }
+    });
+}
+
+#[test]
+fn a_zshrc_of_someone_else() {
+    for dotfiles in ["link", "chezmoi", "read only", "broken marks"] {
+        let machine = Machine::new();
+        let zshrc = machine.home(".zshrc");
+        write(&zshrc, "mine\n");
+        match dotfiles {
+            "link" => {
+                fs::rename(&zshrc, machine.home("dotfiles")).unwrap();
+                symlink(machine.home("dotfiles"), &zshrc).unwrap();
+            }
+            "chezmoi" => machine.program("chezmoi", "[ \"$2\" = source-path ]"),
+            "read only" => fs::set_permissions(&zshrc, fs::Permissions::from_mode(0o444)).unwrap(),
+            _ => write(&zshrc, "# >>> one-terminal\nmine\n"),
+        }
+        let text = read(&machine, ".zshrc");
+        let shown = init(&machine, &[], "y\n");
+        assert!(
+            shown.contains("~/.zshrc is left alone"),
+            "{dotfiles}: {shown}"
+        );
+        assert!(shown.contains(SECTION), "{shown}");
+        assert_eq!(read(&machine, ".zshrc"), text, "{dotfiles}");
+        assert_eq!(zshrc.is_symlink(), dotfiles == "link");
+    }
+}
+
+#[test]
+fn the_bash_model_stays() {
+    let machine = Machine::new();
+    write(
+        &machine.home(".zshrc"),
+        "source \"/x/one-terminal/shell/one.zsh\"  # one-terminal\n",
+    );
+    let before = all(&machine);
+    let shown = stopped(&machine, &[], "");
+    assert!(shown.contains("first version of one-terminal"), "{shown}");
+    assert_eq!(all(&machine), before);
+}
+
+#[test]
+fn without_homebrew() {
+    let machine = Machine::new();
+    fs::remove_file(machine.path("bin/brew")).unwrap();
+    // Nothing to install: it isn't needed.
+    init(&machine, &[], "y\n");
+    let machine = Machine::new();
+    fs::remove_file(machine.path("bin/brew")).unwrap();
+    machine.uninstall("fzf");
+    let shown = stopped(&machine, &[], "");
+    assert!(shown.contains("https://brew.sh"), "{shown}");
+    assert!(!machine.setup.folder.exists());
+}
+
+#[test]
+fn other_things_are_in_the_way() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    write(&machine.home("co-herdr/notes"), "mine\n");
+    write(&machine.home(".claude/skills/one/SKILL.md"), "mine\n");
+    write(&machine.home(".local/share/one/defaults/mine"), "mine\n");
+    symlink("gone", machine.home(".tmux.conf")).unwrap();
+    let before = all(&machine);
+    let shown = stopped(&machine, &[], "y\ny\n");
+    assert!(shown.contains("this didn't work: co-herdr"), "{shown}");
+    nothing_lost(&machine, &before);
+    assert!(!machine.home(".config/tmux/tmux.conf").exists());
+}
+
+#[test]
+fn pull_installs_what_is_missing() {
+    let Some(first) = first() else { return };
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    init(&second, &["me"], "y\ny\ny\n");
+    write(&first.home(".config/one/tools"), "htop\n");
+    assert_eq!(first.typed(&["push"], "y\n").1, 0);
+
+    let has = || Path::new(&second.path("homebrew/opt/htop")).exists();
+    let (shown, code) = second.typed(&["pull"], "y\nn\n");
+    assert!(
+        code == 0 && shown.contains("not installed yet: htop") && !has(),
+        "{shown}"
+    );
+    // For agents: one code for all of it.
+    let show = String::from_utf8(second.one(&["pull", "--show"]).stdout).unwrap();
+    assert!(
+        show.contains("To install with Homebrew: htop") && !has(),
+        "{show}"
+    );
+    let code = show.trim_end().rsplit(' ').next().unwrap();
+    second.calls();
+    assert!(!second.one(&["pull", "--yes", "x"]).status.success() && !has());
+    assert!(second.one(&["pull", "--yes", code]).status.success() && has());
+    assert_eq!(second.calls(), ["brew install htop"]);
+    assert_eq!(second.typed(&["pull"], ""), ("up to date\n".to_string(), 0));
+
+    // A name that would be an option goes nowhere.
+    write(&second.home(".config/one/tools"), "--force\n");
+    let (shown, code) = second.typed(&["pull"], "y\n");
+    assert!(
+        code == 1 && shown.contains("no tool with such a name"),
+        "{shown}"
+    );
+    assert!(second.calls().is_empty());
+}
+
+#[test]
+fn init_is_quick() {
+    let machine = Machine::new();
+    let start = Instant::now();
+    init(&machine, &[], "y\n");
+    println!("init without installing: {:?}", start.elapsed());
+}

@@ -67,7 +67,7 @@ impl Took {
 #[derive(Debug)]
 pub struct Switched {
     theme: &'static str,
-    shared: bool,
+    whose: &'static str,
     apps: Vec<(&'static str, io::Result<Took>)>,
 }
 
@@ -97,7 +97,11 @@ pub fn switch(
     setup.set_own_theme((!shared).then_some(theme.name))?;
     Ok(Switched {
         theme: theme.name,
-        shared,
+        whose: match (shared, setup.is_shared()) {
+            (true, true) => "as on the other machines",
+            (true, false) => "the theme of your setup",
+            (false, _) => "on this machine only",
+        },
         apps: apps
             .iter()
             .map(|app| (app.name(), app.take(&theme, system)))
@@ -107,12 +111,7 @@ pub fn switch(
 
 impl fmt::Display for Switched {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let whose = if self.shared {
-            "as on the other machines"
-        } else {
-            "on this machine only"
-        };
-        writeln!(f, "{}, {whose}", self.theme)?;
+        writeln!(f, "{}, {}", self.theme, self.whose)?;
         for (app, took) in &self.apps {
             match took {
                 Ok(took) => {

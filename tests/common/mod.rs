@@ -46,10 +46,26 @@ const STAND_INS: &[(&str, &str)] = &[
             grep -q "not toml" "$HERDR_CONFIG_PATH" 2>/dev/null && { echo "config parse error"; exit 1; }
             exit 0 ;;
           "server reload-config") [ ! -e "$ROOT/herdr-is-off" ] ;;
+          "integration install") echo hook >>"$HOME/.claude/settings.json" ;;
           *) exit 9 ;;
         esac"#,
     ),
     ("coh", "exit 9"),
+    // Puts a folder where the real one would, and the program if there is one in `cellar`.
+    (
+        "brew",
+        r#"[ "$1" = install ] || exit 9
+        [ ! -e "$ROOT/no-network" ] || { echo "curl: (6) Could not resolve host" >&2; exit 1; }
+        shift
+        for tool; do
+          [ "$tool" != no-such-tool ] || { echo "No available formula: $tool" >&2; exit 1; }
+        done
+        for tool; do
+          case $tool in font-*) kind=Caskroom ;; *) kind=opt ;; esac
+          mkdir -p "$ROOT/homebrew/$kind/${tool##*/}" "$ROOT/homebrew/bin"
+          [ ! -e "$ROOT/cellar/$tool" ] || mv "$ROOT/cellar/$tool" "$ROOT/homebrew/bin/$tool"
+        done"#,
+    ),
     // The real one would read the real settings: it doesn't go by HOME.
     ("ssh", "[ \"$1\" = -G ] && echo \"hostname $2\""),
     ("osascript", "[ ! -e \"$ROOT/osascript-fails\" ]"),
@@ -81,6 +97,8 @@ const TERMINAL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 pub struct Machine {
     root: PathBuf,
     server: PathBuf,
+    /// Stands in for https://github.com/
+    github: PathBuf,
     pub setup: Setup,
 }
 
@@ -95,14 +113,9 @@ impl Machine {
         for tool in HOMEBREW {
             fs::create_dir_all(root.join("homebrew").join(tool)).unwrap();
         }
+        fs::create_dir_all(root.join("bin")).unwrap();
         for (name, script) in STAND_INS {
-            let file = root.join("bin").join(name);
-            let note = format!(
-                "#!/bin/sh\nROOT='{}'\necho \"{name} $*\" >>\"$ROOT/calls\"\n",
-                root.display()
-            );
-            write(&file, &(note + script + "\n"));
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            symlink(stand_in(name, script), root.join("bin").join(name)).unwrap();
         }
         // The git that the tests are run with. The rest of that PATH stays out: herdr may be in it.
         let path = std::env::var_os("PATH").unwrap();
@@ -117,9 +130,53 @@ impl Machine {
         fs::create_dir_all(root.join("home")).unwrap();
         Machine {
             server: root.join("server"),
+            github: root.join("github"),
             root,
             setup,
         }
+    }
+
+    /// A machine with nothing but Homebrew, which can get the real chezmoi. None if there is none.
+    pub fn blank() -> Option<Self> {
+        let machine = Machine::new();
+        if !machine.use_chezmoi() {
+            return None;
+        }
+        fs::remove_dir_all(machine.root.join("homebrew")).unwrap();
+        fs::create_dir(machine.root.join("cellar")).unwrap();
+        for tool in ["chezmoi", "herdr"] {
+            let (from, to) = (machine.root.join("bin"), machine.root.join("cellar"));
+            fs::rename(from.join(tool), to.join(tool)).unwrap();
+        }
+        fs::remove_file(machine.root.join("bin/coh")).unwrap();
+        let co_herdr = machine.github.join("eozsahin1993/co-herdr");
+        write(&co_herdr.join("bin/coh"), "#!/bin/sh\n");
+        write(
+            &co_herdr.join("install.sh"),
+            "#!/bin/sh\nset -e\n[ ! -e ~/.claude/co-herdr ] || echo 'an older one is here'\n\
+             mkdir -p ~/.local/bin ~/.claude/co-herdr\nln -sf ~/co-herdr/bin/coh ~/.local/bin/coh\n",
+        );
+        for file in ["bin/coh", "install.sh"] {
+            let mode = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(co_herdr.join(file), mode).unwrap();
+        }
+        machine.git(&co_herdr, &["init", "-q", "-b", "main"]);
+        machine.git(&co_herdr, &["add", "-A"]);
+        machine.git(&co_herdr, &["commit", "-q", "-m", "x"]);
+        Some(machine)
+    }
+
+    /// Makes an empty setup repo for this GitHub name, and gives its folder.
+    pub fn github_repo(&self, name: &str) -> PathBuf {
+        let folder = self.github.join(name).join("one-terminal-live.git");
+        fs::create_dir_all(&folder).unwrap();
+        self.git(&folder, &["init", "-q", "--bare", "-b", "main"]);
+        folder
+    }
+
+    /// From now on, both see the same GitHub.
+    pub fn share_github(&mut self, other: &Machine) {
+        self.github = other.github.clone();
     }
 
     /// A machine that is the same as the others: the setup is shared, and bat is one of its tools.
@@ -149,6 +206,7 @@ impl Machine {
         let mut machine = Machine::new();
         machine.install("bat");
         machine.server = self.server.clone();
+        machine.share_github(self);
         machine.connect();
         machine
     }
@@ -354,6 +412,7 @@ impl Machine {
 
     /// Nothing from the machine that the tests run on, but its programs.
     fn clean<'a>(&self, command: &'a mut Command) -> &'a mut Command {
+        let github = format!("url.{}/.insteadOf", self.github.display());
         command
             .env_clear()
             .env(
@@ -363,15 +422,39 @@ impl Machine {
                     self.root.join("bin").display()
                 ),
             )
+            .env("ROOT", &self.root)
             .env("HOME", self.root.join("home"))
             .env("HOMEBREW_PREFIX", self.root.join("homebrew"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_COUNT", "2")
+            .env("GIT_CONFIG_KEY_0", &github)
+            .env("GIT_CONFIG_VALUE_0", "https://github.com/")
+            .env("GIT_CONFIG_KEY_1", &github)
+            .env("GIT_CONFIG_VALUE_1", "git@github.com:")
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.com")
             .env("GIT_COMMITTER_NAME", "Test")
             .env("GIT_COMMITTER_EMAIL", "test@example.com")
     }
+}
+
+/// The program for a stand-in, the same one for all machines: macOS looks at each new program
+/// before it first runs, which takes longer than all it does. It finds its machine by ROOT.
+pub fn stand_in(name: &str, script: &str) -> PathBuf {
+    let text = format!("#!/bin/sh\necho \"{name} $*\" >>\"$ROOT/calls\"\n{script}\n");
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stand-ins");
+    let file = folder.join(name);
+    if fs::read_to_string(&file).ok().as_ref() != Some(&text) {
+        // Other tests may run it right now, or write it too.
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let new = folder.join(format!("{name}-{}-{count}", std::process::id()));
+        write(&new, &text);
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(&new, &file).unwrap();
+    }
+    file
 }
 
 impl Drop for Machine {

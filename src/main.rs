@@ -8,6 +8,9 @@ use one_terminal::core::{App, Person, Setup, Syncing, Yes, list, status, switch,
 use one_terminal::system::{Mac, Terminal};
 
 const HELP: &str = "\
+one init            sets this machine up: tools, settings and theme. It shows it first, and asks
+one init <repo>     the same, with your setup from your private git repo. Your GitHub name will do
+one init --ssh <name>  the same, over SSH
 one status          is this machine the same as the others?
 one diff            what was changed on this machine
 one push            shows that, asks, and sends it to your other machines
@@ -32,6 +35,7 @@ fn main() -> ExitCode {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    find_new_tools();
     match run(&args) {
         Ok(code) => code,
         // `one status | head -1` closes the pipe early, which is fine.
@@ -40,6 +44,15 @@ fn main() -> ExitCode {
             eprintln!("one: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// What was installed a moment ago may not be on this shell's PATH yet.
+fn find_new_tools() {
+    let path = home().and_then(|home| Mac::here().path_with_new_tools(&home));
+    if let Ok(path) = path {
+        // SAFETY: nothing else runs yet that could read the environment.
+        unsafe { env::set_var("PATH", path) };
     }
 }
 
@@ -55,6 +68,13 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         ["pull", "--show"] => sync(|syncing| syncing.pull(&mut Typing, Yes::Show))?,
         ["pull", "--yes", code] => sync(|syncing| syncing.pull(&mut Typing, Yes::Code(code)))?,
         ["back"] => sync(|syncing| syncing.back(&mut Typing))?,
+        ["init"] => sync(|syncing| syncing.init(&mut Typing, None, false))?,
+        ["init", "--ssh", name] | ["init", name, "--ssh"] => {
+            sync(|syncing| syncing.init(&mut Typing, Some(name), true))?
+        }
+        ["init", place] if !place.starts_with('-') => {
+            sync(|syncing| syncing.init(&mut Typing, Some(place), false))?
+        }
         ["add", file] => sync(|syncing| syncing.add(&mut Typing, file))?,
         ["theme"] => print(&list(&setup()?)?)?,
         ["theme", "--json"] => print(&themes_json(&setup()?)?)?,

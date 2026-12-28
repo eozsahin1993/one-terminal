@@ -22,9 +22,9 @@ If this machine has a theme of its own, only the person can send that: they run 
 
 ## Get
 
-`one pull` brings shell lines and tool names that then run on this machine, so do this only when the person asks. Run `one pull --show`, show them all of it, and after their yes run the line that it ended with, `one pull --yes <code>`. If it shows that everything is up to date, there is nothing to ask.
+`one pull` brings shell lines and tool names that then run on this machine, so do this only when the person asks. Run `one pull --show`, show them all of it, and after their yes run the line that it ended with, `one pull --yes <code>`. If it ends without such a line, there is nothing to ask.
 
-What was changed here is kept. If both changed the same line, the shared one wins, and it says where the copy of theirs is. It names tools that are missing, but doesn't install them.
+What was changed here is kept. If both changed the same line, the shared one wins, and it says where the copy of theirs is. It also installs tools that are missing: `--show` lists them, and the code is for those too.
 
 ## Undo
 

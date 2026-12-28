@@ -15,7 +15,7 @@ All three of these repos are MIT. Their notices come with the files, in `default
 | `defaults/share/` | `~/.local/share/one/defaults/` | ours: each version of `one` replaces all of it. Only this folder: the setup's own repo is beside it |
 | `defaults/home/` | the home folder | theirs: a start, written only where there is none, and never again |
 
-`src/core/defaults.rs` has the list of both, for `one init`. It also says which other files mean that someone has their own already: any `~/.config/nvim`, or a `~/.tmux.conf`.
+`src/core/defaults.rs` has the list of both, for `one init`. `one pull` replaces ours too, once there is a new version of `one`. It also says which other files mean that someone has their own already: any `~/.config/nvim`, or a `~/.tmux.conf`.
 
 Theirs load ours first, so what is in theirs wins:
 

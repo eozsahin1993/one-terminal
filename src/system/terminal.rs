@@ -20,8 +20,8 @@ const PROFILES: &str = "Window Settings";
 const CHOICES: [&str; 2] = ["Default Window Settings", "Startup Window Settings"];
 
 /// JetBrains Mono Nerd Font, as macOS calls it.
-const FONT: &str = "JetBrainsMonoNF-Regular";
-const FONT_TOOL: &str = "jetbrains-mono-nerd-font";
+pub(super) const FONT: &str = "JetBrainsMonoNF-Regular";
+pub(super) const FONT_TOOL: &str = "jetbrains-mono-nerd-font";
 
 const ANSI: [&str; 8] = [
     "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",

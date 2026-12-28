@@ -5,7 +5,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | Where | What |
 |---|---|
 | `src/main.rs` | the commands: one line in `run` and one in `HELP` for each |
-| `src/core/` | the setup, and one file per command or topic. `System` is all it asks of an operating system |
+| `src/core/` | the setup, and one file per command or topic. `init.rs` and `zshrc.rs` set a machine up. `System` is all it asks of an operating system |
 | `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
 | `src/system/` | one file per operating system |
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
@@ -19,9 +19,10 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 |---|---|
 | `~/.config/one/` | the setup. `theme` has the theme's name, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
 | `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
-| `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` will make it, with the remote `origin` |
+| `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` makes it, with the remote `origin`, first as `setup.new` beside it |
 | `~/.local/state/one/nvim.lua` | the theme for Neovim |
-| `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it. Only this folder: `setup.git` is beside it |
+| `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
+| `~/.local/state/one/undo` | what `one init` did here, and how to undo it, noted as it goes |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
 A machine's own theme isn't in the setup folder, so `one push` doesn't send it unasked.
@@ -55,11 +56,36 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 
 Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST_CHEZMOI=<program>`. Without it they are skipped, and say so. `ONE_TEST_NEEDS_CHEZMOI=1` makes that an error, as in CI.
 
-## What comes next
+## `one init`
 
-This has files of its own, and shares only its lines in `src/main.rs`, `src/core/mod.rs` and the `System` trait:
+`src/core/init.rs`. It works out a plan, shows it, asks, and only then changes something.
 
-- **init and installing**: `src/core/init.rs`. To tie a machine to a server is `git init --bare` for `setup.git` and `git remote add origin`; then `one pull` does the rest, or `one push` if the server is empty. Chezmoi is one of the tools to install, and packages in `src/system/`
+- **Order**: tools, co-herdr, the setup repo, our settings, the files that are the person's own, the shared setup, the theme, `~/.zshrc`, the skill. Each step looks for itself whether it's still to do, so a second run goes on where the first was stopped. A test kills it at every single call of git, and at calls of the other programs.
+- **co-herdr before its settings file**: its installer takes `~/.claude/co-herdr` for an older install.
+- **Files outside `~/.config/one/` before the shared setup, those in it after**: the theme goes into some of the first. The others would look like changes that the person made.
+- **A machine that was set up alone, and then gets a shared setup**: what `one` started counts as the version that both began with, so only the person's own lines are changes.
+- **The repo**: until the yes, it's in `setup.new`, and a no takes that away. `one init` stops at a repo without `dot_config/one/`.
+- **Installing** (`src/system/mac.rs`): one call of `brew install` for the tools of `one`, then one for each of the person's own, as a wrong name stops a whole call. Homebrew is told not to upgrade what is there, but may upgrade a library that a new tool needs.
+- **The font**: macOS needs a few seconds to see it, so this asks macOS for it until it's there.
+- **`~/.zshrc`** (`zshrc.rs`): or the one in `$ZDOTDIR`, if that is in the home folder.
+
+`one pull` installs too, with the same code.
+
+### On a Mac with the bash model
+
+`one init` stops there, as `~/.zshrc` loads that model's `shell/one.zsh`. To take its place (found by looking, 2026-12-28):
+
+| There | What it means |
+|---|---|
+| the last line of `~/.zshrc` loads `shell/one.zsh` from the clone, and ends with `# one-terminal` | it has to go when our section comes: it puts `~/.local/bin` first on the `PATH`, and sets starship's config, fzf's options and the short commands |
+| `~/.local/bin/one` is a link into the clone | the same name as ours, and it comes first on the `PATH` |
+| `~/.config/herdr/config.toml` is a link to `my/herdr.toml` | `one theme` would write through it, into a file that the clone has under git |
+| `~/.config/nvim` is a link to `my/nvim` | counts as the person's own, so ours isn't started, and `one theme` doesn't reach it |
+| `~/.claude/co-herdr/settings.md` is a link to `my/co-herdr.md` | stays |
+| `my/shell.zsh`, `my/starship.toml`, `my/Brewfile` | become `~/.config/one/shell.zsh`, `starship.toml` and `tools` |
+| the theme is in a comment in `my/herdr.toml`: as committed the shared one, and in the file this machine's own | become `~/.local/state/one/theme` and `~/.config/one/theme`. Some of its themes aren't in ours |
+| Terminal's profiles are named after the theme alone | ours start with `One `, so both can be there |
+| `<name>.before-setup` beside each link | what was there before the model |
 
 ## `--json`
 
