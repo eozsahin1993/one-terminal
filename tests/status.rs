@@ -160,7 +160,6 @@ fn a_branch_without_an_upstream() {
 #[test]
 fn a_branch_that_is_gone_from_the_server() {
     let machine = Machine::synced();
-    machine.git(&machine.setup.folder, &["config", "fetch.prune", "true"]);
     machine.git(&machine.server(), &["branch", "-m", "renamed"]);
     assert!(
         machine

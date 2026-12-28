@@ -51,7 +51,8 @@ impl<'a> Git<'a> {
     /// Syncing needs a fetch of its own, without the limit, and which may ask.
     pub fn fetch_for_status(&self, system: &dyn System) -> io::Result<Fetched> {
         let mut said = nameless_file()?;
-        let mut fetch = self.command(&["fetch", "--quiet"]);
+        // Without --prune, a branch that is gone from the server would still look up to date.
+        let mut fetch = self.command(&["fetch", "--quiet", "--prune"]);
         fetch
             .stdin(Stdio::null())
             .stdout(Stdio::null())
