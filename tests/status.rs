@@ -3,6 +3,10 @@
 mod common;
 
 use std::fs;
+use std::os::unix::process::ExitStatusExt;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use common::{Machine, write};
 
@@ -100,14 +104,91 @@ fn no_setup_yet() {
 }
 
 #[test]
+fn a_missing_tool_without_a_setup() {
+    let machine = Machine::new();
+    machine.uninstall("fzf");
+    assert!(
+        machine
+            .status()
+            .contains("tools    missing: fzf  (one init)\n")
+    );
+}
+
+#[test]
 fn never_sent() {
+    let machine = Machine::synced();
+    let folder = &machine.setup.folder;
+    let empty = machine.server().with_file_name("empty");
+    let empty = empty.to_str().unwrap();
+    machine.git(folder, &["init", "-q", "--bare", empty]);
+    machine.git(folder, &["remote", "remove", "origin"]);
+    machine.git(folder, &["remote", "add", "origin", empty]);
+    assert!(
+        machine
+            .status()
+            .ends_with("installed\nversion  never sent: one push\n")
+    );
+}
+
+#[test]
+fn not_on_a_branch() {
+    let machine = Machine::synced();
+    machine.git(&machine.setup.folder, &["checkout", "-q", "--detach"]);
+    let version = "version  can't compare: the setup isn't on a branch\n";
+    assert!(machine.status().ends_with(&format!("installed\n{version}")));
+
+    fs::remove_dir_all(machine.server()).unwrap();
+    let unreached = "version  couldn't reach your shared setup\n";
+    assert!(
+        machine
+            .status()
+            .ends_with(&format!("installed\n{unreached}{version}"))
+    );
+}
+
+#[test]
+fn a_branch_without_an_upstream() {
     let machine = Machine::synced();
     machine.git(&machine.setup.folder, &["branch", "--unset-upstream"]);
     assert!(
         machine
             .status()
-            .ends_with("version  never sent: one push\n")
+            .ends_with("installed\nversion  can't compare: the branch has no upstream\n")
     );
+}
+
+#[test]
+fn stopping_one_stops_the_fetch_too() {
+    let machine = Machine::synced();
+    let folder = &machine.setup.folder;
+    let pid_file = machine.server().with_file_name("pid");
+    // Git runs this in place of ssh.
+    let ssh = format!("echo $$ >'{}'; exec sleep 60 #", pid_file.display());
+    machine.git(folder, &["config", "core.sshCommand", &ssh]);
+    machine.git(
+        folder,
+        &["remote", "set-url", "origin", "ssh://example.invalid/x"],
+    );
+    let mut one = machine.command(&["status"]).spawn().unwrap();
+    let kill = |signal: &str, pid: &str| {
+        let output = Command::new("kill").args([signal, pid]).output();
+        output.unwrap().status.success()
+    };
+    let read_pid = || fs::read_to_string(&pid_file).unwrap_or_default();
+    wait_for(|| read_pid().ends_with('\n'));
+    // As Ctrl-C does, which a job in the background would ignore.
+    assert!(kill("-TERM", &one.id().to_string()));
+    assert_eq!(one.wait().unwrap().signal(), Some(15));
+    wait_for(|| !kill("-0", read_pid().trim()));
+}
+
+/// Fails if it doesn't happen within a few seconds.
+fn wait_for(happened: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !happened() {
+        assert!(start.elapsed() < Duration::from_secs(8), "waited too long");
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]

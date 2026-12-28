@@ -69,15 +69,25 @@ impl Machine {
         self.root.join("server")
     }
 
+    /// Takes one of the tools of `one` away.
+    pub fn uninstall(&self, tool: &str) {
+        fs::remove_dir(self.root.join("homebrew/opt").join(tool)).unwrap();
+    }
+
     pub fn install(&self, tool: &str) {
         fs::create_dir_all(self.root.join("homebrew/opt").join(tool)).unwrap();
     }
 
     /// Runs `one` as someone on this machine would.
     pub fn one(&self, args: &[&str]) -> Output {
-        self.clean(Command::new(env!("CARGO_BIN_EXE_one")).args(args))
-            .output()
-            .unwrap()
+        self.command(args).output().unwrap()
+    }
+
+    /// `one`, not run yet.
+    pub fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_one"));
+        self.clean(command.args(args));
+        command
     }
 
     /// What `one status` prints.
