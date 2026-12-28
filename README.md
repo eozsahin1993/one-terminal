@@ -1,6 +1,6 @@
 <h1 align="center">one-terminal</h1>
 
-<p align="center">One command sets your Mac's terminal up, one theme colors all of it,<br>and all your Macs stay the same.</p>
+<p align="center">One command sets your Mac's terminal up, one theme colors all of it, and all your Macs stay the same.</p>
 
 <p align="center">
   <picture>
