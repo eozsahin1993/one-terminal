@@ -86,7 +86,12 @@ impl App for Terminal {
             .replace('\'', r"'\''");
         Some(format!(
             "if [ -f '{before}' ]; then\n  \
-             case $(defaults read {DOMAIN} '{}' 2>/dev/null) in 'One '*) sh '{before}' ;; esac\n\
+             case $(defaults read {DOMAIN} '{}' 2>/dev/null) in\n    \
+             'One '*)\n      \
+             sh '{before}'\n      \
+             echo 'Terminal: new windows have your own profile again. For an open one: Cmd-I, then Profile.'\n      \
+             ;;\n  \
+             esac\n\
              fi",
             CHOICES[0]
         ))

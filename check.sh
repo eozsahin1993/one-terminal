@@ -13,7 +13,7 @@ lint() {
   cargo clippy --locked --all-targets -- -D warnings
   local tools
   tools=$(packaging/tools.sh shellcheck)
-  "$tools/shellcheck" check.sh packaging/*.sh themes/*.sh
+  "$tools/shellcheck" check.sh packaging/*.sh themes/*.sh src/core/*.sh
 }
 
 test() {

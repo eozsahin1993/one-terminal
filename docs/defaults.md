@@ -64,7 +64,7 @@ Which of them sync, and which stay on each machine: "What syncs by itself" in [d
 | `ff` `eff` `sff`, `ga` `gd`, `fip` `dip` `lip` | Omarchy | find a file, git worktrees, ports over ssh |
 | `hdl` `hdlm` `hsl`, `ic` `ix` `icx` | Omarchy | herdr tabs with Neovim, an agent and a shell |
 | History, completion, arrow keys, man pages in color | Omarchy | 32768 lines; Up searches for what is typed |
-| git, tmux | Omarchy | all but the lines named below |
+| git, tmux | Omarchy | all but the lines named below. That `git pull` rebases is in `~/.config/git/config` itself, so that it's seen, and easy to take out |
 | fastfetch | Omarchy | its layout, with modules that macOS has |
 | Neovim's theme | Omarchy | any theme from its colors, with aether.nvim. No news at the start |
 
