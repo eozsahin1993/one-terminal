@@ -62,14 +62,15 @@ Every call names `--config`, `--source`, `--destination`, `--persistent-state` a
 | `one` | Steps |
 |---|---|
 | save, first in each of these | `status`: `re-add` only files whose first column is `A` or `M`, `forget` those with `D`; `unmanaged <folder>` and `add` for new files; commit. The first column means "changed here", which avoids the trap in 1 |
-| put in place, last in each | copy away every file that `status` marks in its second column; remove files that left the setup (`managed` before and after), copied away too; then `apply --force` |
-| `pull` | save, keep a ref to it, `git fetch`, `git rebase -X ours` (shared wins), put in place |
+| put in place, last in each | copy away everything that `status` marks in its second column, whole folders with a `D` too: `exact_` folders and `.chezmoiremove` in someone's own repo delete what isn't in the setup, and our trial version lost such files; remove files that left the setup (`managed` before and after), copied away too; then `apply --force` |
+| `pull` | save, keep a ref to it, `git fetch`, show what is new and may run, `git rebase -X ours` (shared wins), put in place |
 | `push` | pull, look for keys, show, ask, `git push` |
-| `back` | pick the older commit, save, keep a ref, `git restore` that commit, put in place |
+| `back` | pick the older commit, save, keep a ref, `git restore` that commit, put in place, and note that a `back` is open. `push` then commits it. `pull` has to drop it first: in our trial version, in both ways, `pull` kept it as a change to send, against decisions.md |
 
 - **Deleted on one machine, changed on the other:** `-X ours` doesn't settle that, and git stops, in both ways. `one` undoes the rebase, which leaves everything as it was, and has to ask which one to keep.
 - **Keys:** chezmoi's own check only warns in `re-add`, and takes the file anyway. As saving makes local commits, `one push` has to search all unsent commits, not just the last difference.
-- **Scripts** in a chezmoi repo run on `apply`. So `one pull` should show new ones before they run.
+- **Code in a chezmoi repo runs early.** `run_` scripts run on `apply`, but `modify_` scripts and templates that call programs run on `status`, `diff` and `apply --dry-run` too. So `one pull` has to show them from git, before it calls chezmoi on what it fetched.
+- **Stopped between rebase and `apply`:** the next save kept the other machine's change. But if the person edits that file again before then, `re-add` would revert it (by its rules, not tried). So `one` marks an unfinished `apply`, and finishes it before it saves, with copies kept.
 
 **What would change in decisions.md**
 
@@ -77,7 +78,7 @@ Every call names `--config`, `--source`, `--destination`, `--persistent-state` a
 - *Sync*: `one init` also takes an existing chezmoi repo, by its address. Today it stops at anything that isn't empty or a setup.
 - *Sync*: what `one` does with a public dotfiles repo: refuse, or only refuse to push.
 - *Later*: settings for some machines only, and replacing a dotfiles repo, come with this.
-- *Open*: showing what is new before it runs gets more important.
+- *Open*: showing what is new before it runs gets more important, and has to cover templates and `modify_` scripts.
 - In code.md, the source folder moves from `~/.config/one` to, say, `~/.local/share/one`. chezmoi refuses to add files from inside its own source folder, and `~/.config/one/shell.zsh` has to be one of them. `theme` and `tools` move to `.one/`.
 
 ## Tried, and only read or not tried
