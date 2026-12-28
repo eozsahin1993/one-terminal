@@ -340,19 +340,44 @@ pub fn readable(content: &[u8]) -> String {
 /// Text from elsewhere, with nothing in it that could change or hide what the terminal shows.
 pub fn visible(text: &str) -> String {
     let mut shown = String::new();
-    for c in text.chars() {
-        let hides = matches!(c,
-            // Also what looks like a space, and is part of a word for a shell.
-            '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}' | '\u{3164}' | '\u{ffa0}' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' |
-            '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
-        if (c.is_control() && c != '\t') || hides {
+    let mut before = None;
+    let mut rest = text.chars();
+    while let Some(c) = rest.next() {
+        let hides = c.is_control() && c != '\t'
+            || looks_blank(c)
+            || is_variation(c) && !can_vary(before, rest.clone().next());
+        if hides {
             shown.extend(c.escape_unicode());
         } else {
             shown.push(c);
         }
+        before = (!hides).then_some(c);
     }
     shown
+}
+
+/// Shows nothing, or looks like a space, and is part of a word for a shell.
+fn looks_blank(c: char) -> bool {
+    matches!(c,
+        '\u{a0}' | '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{1680}'
+        | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2000}'..='\u{200f}'
+        | '\u{2028}'..='\u{202f}' | '\u{205f}'..='\u{206f}' | '\u{2800}' | '\u{3000}' | '\u{3164}'
+        | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{13430}'..='\u{1345f}'
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e00ff}'
+        | '\u{e01f0}'..='\u{e0fff}')
+}
+
+/// Says how the sign before it looks, as in many emoji.
+fn is_variation(c: char) -> bool {
+    matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+}
+
+/// Is it after a sign that has such forms? After a letter, a blank or nothing it only hides.
+fn can_vary(before: Option<char>, after: Option<char>) -> bool {
+    before.is_some_and(|before| {
+        let is_keycap = after == Some('\u{20e3}') && "0123456789#*".contains(before);
+        is_keycap || !before.is_ascii() && !is_variation(before)
+    })
 }
 
 #[cfg(test)]
@@ -484,6 +509,29 @@ mod tests {
         for blank in ['\u{a0}', '\u{3164}', '\u{2800}', '\u{115f}', '\u{ffa0}'] {
             let shown = visible(&format!("x{blank}# y"));
             assert_eq!(shown, format!("x{}# y", blank.escape_unicode()));
+        }
+        for sign in [
+            '\u{fe00}',
+            '\u{fe0f}',
+            '\u{e0100}',
+            '\u{1d173}',
+            '\u{1bca0}',
+            '\u{fff9}',
+            '\u{13430}',
+        ] {
+            for before in ["", "\t", "x ", "x;", "x\u{a0}", "\u{2764}\u{fe0f}"] {
+                let shown = visible(&format!("{before}{sign}# y"));
+                let end = format!("{}# y", sign.escape_unicode());
+                assert!(shown.ends_with(&end), "{shown}");
+            }
+        }
+        for emoji in [
+            "\u{2764}\u{fe0f}",
+            "x \u{2601}\u{fe0f}  y",
+            "#\u{fe0f}\u{20e3}",
+            "\u{845b}\u{e0100}",
+        ] {
+            assert_eq!(visible(emoji), emoji);
         }
         // A system may run what these say, at login.
         let mut agent = file("", false, false);

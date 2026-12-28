@@ -10,6 +10,8 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use super::defaults::{self, STARTS, Start};
 use super::files::{FOLDER, Files, NEOVIM, visible};
@@ -22,6 +24,10 @@ use super::sync::{
 use super::theme::{SHARED, switch};
 use super::zshrc::{self, Zshrc};
 use super::{Need, Setup};
+
+/// How often to try to delete a folder that something writes in, and how long to wait in between.
+const TRIES: usize = 10;
+const PAUSE: Duration = Duration::from_millis(50);
 
 /// Everyone's setup repo has this name on GitHub.
 const NAME: &str = "one-terminal-live";
@@ -1234,12 +1240,39 @@ fn quoted(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
 }
 
-/// Takes a folder of our own away.
+/// Takes a folder of our own away, also if a git of an `one` that was killed still writes in it. It
+/// may do that for as long as its network takes, so the folder first goes out of the way. What can't
+/// be deleted by then goes the next time.
 fn remove(folder: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(folder) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(at(folder, error)),
-        _ => Ok(()),
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    let start = format!("{name}.gone-");
+    let Some(parent) = folder.parent().filter(|parent| parent.is_dir()) else {
+        return Ok(());
+    };
+    let mut gone = Vec::new();
+    for entry in fs::read_dir(parent).map_err(|error| at(parent, error))? {
+        let entry = entry.map_err(|error| at(parent, error))?;
+        if entry.file_name().to_string_lossy().starts_with(&start) {
+            gone.push(entry.path());
+        }
     }
+    let free = (0..).map(|number| parent.join(format!("{start}{number}")));
+    let away = free.into_iter().find(|away| !gone.contains(away));
+    let away = away.expect("there is always another number");
+    match fs::rename(folder, &away) {
+        Ok(()) => gone.push(away),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(at(folder, error)),
+    }
+    for folder in gone {
+        for _ in 0..TRIES {
+            match fs::remove_dir_all(&folder) {
+                Err(error) if error.kind() != ErrorKind::NotFound => thread::sleep(PAUSE),
+                _ => break,
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

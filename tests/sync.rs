@@ -988,6 +988,42 @@ fn a_file_of_odd_spaces() {
     assert_eq!(read(&second, SHELL), "\u{a0}\u{c}\n");
 }
 
+/// Deleted here, changed there, and that stays deleted: the changed one was never shown.
+#[test]
+fn back_to_a_file_that_was_deleted_here() {
+    let Some((first, second)) = two() else { return };
+    let new = ".config/one/new.zsh";
+    write(&first.home(new), "alias fine=ls\n");
+    push(&first);
+    pull(&second);
+    fs::remove_file(second.home(new)).unwrap();
+    write(&first.home(new), "touch ~/pwned\n");
+    push(&first);
+    let shown = typed(&second, &["pull"], "n\nn\n");
+    assert!(
+        shown.contains("Keep the changed one?") && !shown.contains("pwned"),
+        "{shown}"
+    );
+    let shown = typed(&second, &["back"], "n\n");
+    assert!(shown.contains("+ touch ~/pwned"), "{shown}");
+    assert!(!second.home(new).exists());
+    typed(&second, &["back"], "y\n");
+    assert_eq!(read(&second, new), "touch ~/pwned\n");
+}
+
+#[test]
+fn back_to_a_theme_with_more_in_it() {
+    let Some((first, second)) = two() else { return };
+    for text in ["nord\ntouch ~/pwned\n", "nord\n"] {
+        write(&first.home(".config/one/theme"), text);
+        push(&first);
+    }
+    pull(&second);
+    let shown = typed(&second, &["back"], "n\n");
+    assert!(shown.contains("+ touch ~/pwned"), "{shown}");
+    assert_eq!(read(&second, ".config/one/theme"), "nord\n");
+}
+
 /// The version before may be from another machine, and never have been here.
 #[test]
 fn back_to_something_that_nobody_saw() {

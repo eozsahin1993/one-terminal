@@ -28,4 +28,4 @@ What was changed here is kept. If both changed the same line, the shared one win
 
 ## Undo
 
-`one back` undoes the last change on this machine: first what wasn't sent yet, then one shared version more each time. Run it only when the person asks. Going back to a shared version shows it and asks, so the person has to run that in a terminal. Sending afterwards has all machines go back, and `one pull` undoes it. It says where it keeps a copy of what wasn't sent. If it would take a file away that wasn't in the setup before, it asks, and only the person can answer, in a terminal.
+`one back` undoes the last change on this machine: first what wasn't sent yet, then one shared version more each time. Run it only when the person asks. It shows what it would put back and asks, so the person has to run it in a terminal. Sending afterwards has all machines go back, and `one pull` undoes it. It says where it keeps a copy of what wasn't sent. If it would take a file away that wasn't in the setup before, it asks, and only the person can answer, in a terminal.

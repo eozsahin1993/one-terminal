@@ -81,7 +81,7 @@ As git's, where git has a word for it.
 | `one diff` | what you changed here |
 | `one add <file>` | has one more file go with the setup |
 | `one push` | shows what would be sent, asks, and sends it: see Sync. Its commits don't carry the machine's own git address |
-| `one back` | undoes the last change to your setup, on this machine only. It shows a shared version before it goes back to it, and asks. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
+| `one back` | undoes the last change to your setup, on this machine only. It shows what it would put back, and asks. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
 
 - Everything happens when the user asks for it: no background sync.
