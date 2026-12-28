@@ -245,12 +245,7 @@ fn nothing_of_chezmois_runs() {
         fs::remove_file(file).unwrap();
         first.send_from_other();
     }
-    for name in [
-        "dot_zshrc",
-        "dot_gitconfig",
-        "dot_local/state/one/theme",
-        "dot_config/herdr/config.toml",
-    ] {
+    for name in ["dot_zshrc", "dot_gitconfig", "dot_local/state/one/theme"] {
         let file = first.path("other").join(name);
         write(&file, "x\n");
         first.send_from_other();
@@ -481,7 +476,7 @@ fn a_key_stays_here() {
     assert!(!shown.contains(&key));
     let shown = typed(&machine, &["diff"], "");
     assert!(
-        shown.contains("(a GitHub token, not shown)") && !shown.contains(&key),
+        shown.contains("(looks like a GitHub token, not shown)") && !shown.contains(&key),
         "{shown}"
     );
 
@@ -506,8 +501,8 @@ fn a_private_key_is_never_shown() {
     write(&machine.home(SHELL), &key);
     assert!(!typed(&machine, &["diff"], "").contains("bm90"));
     // A server that brings another file for the same place, to have the old one shown.
-    write(&machine.home(".ssh/id_x"), &key);
-    write(&machine.path("other/dot_ssh/id_x"), "x\n");
+    write(&machine.home(".inputrc"), &key);
+    write(&machine.path("other/dot_inputrc"), "x\n");
     machine.send_from_other();
     fs::remove_file(machine.home(SHELL)).unwrap();
     machine.program("chezmoi", "echo 'chezmoi version v2.75.0'");
@@ -551,12 +546,12 @@ fn what_cant_be_added() {
     for (file, says) in [
         (".zshrc", "each machine keeps its own ~/.zshrc"),
         (".gitconfig", "only for this machine"),
+        (".netrc", "made for keys or passwords"),
         ("dotfiles", "a folder"),
         (".x", "a link"),
         (".linked/x", "a link"),
         ("nothing", "No such file"),
         ("../outside", "isn't in your home folder"),
-        (".config/herdr/config.toml", "writes the theme into it"),
         (".local/state/one/lock", "its own records"),
     ] {
         let shown = stopped(&machine, &["add", machine.home(file).to_str().unwrap()], "");
@@ -1028,4 +1023,268 @@ fn back_past_a_file_that_came_and_went() {
     assert!(has_kept(&first, ".inputrc", "x\n"));
     pull(&first);
     assert!(!file.exists());
+}
+
+const HERDR: &str = ".config/herdr/config.toml";
+
+#[test]
+fn herdrs_settings_go_around_and_the_theme_stays() {
+    let Some((first, second)) = two() else { return };
+    // It has only a theme so far, and another one is no change either.
+    typed(&first, &["theme", "nord"], "");
+    assert!(typed(&first, &["diff"], "").contains("nothing was changed"));
+    assert!(typed(&first, &["push"], "n\n").contains("nothing to send"));
+
+    let nord = read(&first, HERDR);
+    write(
+        &first.home(HERDR),
+        &format!("onboarding = false\n\n[ui]\nsidebar_width = 28\n\n{nord}"),
+    );
+    let shown = typed(&first, &["push"], "n\ny\n");
+    assert!(
+        shown.contains("+ sidebar_width = 28") && !shown.contains("[theme]"),
+        "{shown}"
+    );
+    second.calls();
+    pull(&second);
+    let config = read(&second, HERDR);
+    assert!(
+        config.starts_with("onboarding = false\n\n[ui]\nsidebar_width = 28\n\n# From"),
+        "{config}"
+    );
+    assert!(
+        config.contains("name = \"tokyo-night\"") && !config.contains("nord"),
+        "{config}"
+    );
+    assert!(
+        second
+            .calls()
+            .contains(&"herdr server reload-config".to_string())
+    );
+    assert!(kept(&second).is_empty());
+    assert!(second.status().ends_with("version  up to date\n"));
+
+    // Changed on both, and a theme that isn't from `one`.
+    write(
+        &second.home(HERDR),
+        &config
+            .replace("28", "30")
+            .replace("tokyo-night\"", "mine\""),
+    );
+    write(
+        &first.home(HERDR),
+        &read(&first, HERDR).replace("false", "true"),
+    );
+    typed(&first, &["push"], "n\ny\n");
+    push(&second);
+    let config = read(&second, HERDR);
+    assert!(
+        config.contains("onboarding = true") && config.contains("= 30"),
+        "{config}"
+    );
+    assert!(config.contains("name = \"mine\""), "{config}");
+
+    // Gone on one machine: the other keeps its theme.
+    pull(&first);
+    fs::remove_file(first.home(HERDR)).unwrap();
+    typed(&first, &["push"], "n\ny\n");
+    pull(&second);
+    let config = read(&second, HERDR);
+    assert!(
+        config.contains("name = \"mine\"") && !config.contains("[ui]"),
+        "{config}"
+    );
+}
+
+#[test]
+fn a_machine_with_herdr_settings_of_its_own() {
+    let first = Machine::synced();
+    let second = first.next();
+    if !second.use_chezmoi() {
+        return;
+    }
+    write(&first.home(HERDR), "[ui]\nsidebar_width = 28\n");
+    push(&first);
+    let mine = "[ui]\nmine = 1\n\n[theme]\nname = \"mine\"\n";
+    write(&second.home(HERDR), mine);
+    pull(&second);
+    assert!(has_kept(&second, HERDR, mine));
+    let config = read(&second, HERDR);
+    assert!(
+        config.contains("sidebar_width = 28") && !config.contains("mine = 1"),
+        "{config}"
+    );
+}
+
+/// Lines of both that herdr can't read together: the shared version, and a copy of the other.
+#[test]
+fn herdr_has_the_last_word_on_what_is_put_together() {
+    let Some((first, second)) = two() else { return };
+    let text = |top: &str, end: &str| format!("a = 1{top}\nb = 2\nc = 3\nd = 4{end}\n");
+    write(&first.home(HERDR), &text("", ""));
+    push(&first);
+    pull(&second);
+    write(&first.home(HERDR), &text("0", ""));
+    push(&first);
+    let mine = read(&second, HERDR).replace("d = 4", "d = 4 # not toml");
+    write(&second.home(HERDR), &mine);
+    pull(&second);
+    assert!(read(&second, HERDR).starts_with(&text("0", "")));
+    assert!(has_kept(&second, HERDR, &mine));
+
+    // One that isn't TOML at all stops it, and nothing is touched.
+    write(&second.home(HERDR), "a = [\n");
+    for command in ["diff", "pull", "push"] {
+        assert!(stopped(&second, &[command], "y\n").contains("which part of ~/.config/herdr"));
+    }
+    assert_eq!(read(&second, HERDR), "a = [\n");
+}
+
+#[test]
+fn neovims_settings_go_around() {
+    let Some((first, second)) = two() else { return };
+    let nvim = |machine: &Machine, name: &str| machine.home(".config/nvim").join(name);
+    write(&nvim(&first, "init.lua"), "-- mine\n");
+    write(
+        &nvim(&first, "lazy-lock.json"),
+        "{\n  \"a\": 1,\n  \"b\": 1\n}\n",
+    );
+    let made = [
+        "plugin/packer_compiled.lua",
+        "spell/en.utf-8.add.spl",
+        "undo/x",
+        ".netrwhist",
+        "pack/x/start/y/.git/HEAD",
+        "pack/x/start/y/y.lua",
+    ];
+    for name in made {
+        write(&nvim(&first, name), "made here\n");
+    }
+    push(&first);
+    pull(&second);
+    // A new one, on the other machine, and a word for the spell checker.
+    write(&nvim(&second, "lua/plugins/new.lua"), "return {}\n");
+    write(&nvim(&second, "spell/en.utf-8.add"), "herdr\n");
+    write(
+        &nvim(&second, "lazy-lock.json"),
+        "{\n  \"a\": 1,\n  \"b\": 1,\n  \"c\": 1\n}\n",
+    );
+    assert!(
+        second
+            .status()
+            .contains("~/.config/nvim/lua/plugins/new.lua")
+    );
+    push(&second);
+    // Put together line by line, this would be no JSON any more.
+    let mine = "{\n  \"a\": 2,\n  \"b\": 1\n}\n";
+    write(&nvim(&first, "lazy-lock.json"), mine);
+    pull(&first);
+    assert_eq!(
+        read(&first, ".config/nvim/lua/plugins/new.lua"),
+        "return {}\n"
+    );
+    assert_eq!(read(&first, ".config/nvim/spell/en.utf-8.add"), "herdr\n");
+    let lock = ".config/nvim/lazy-lock.json";
+    assert_eq!(read(&first, lock), read(&second, lock));
+    assert!(has_kept(&first, lock, mine));
+    for name in made {
+        assert!(
+            nvim(&first, name).exists() && !nvim(&second, name).exists(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_neovim_that_something_else_looks_after() {
+    let machine = Machine::synced();
+    write(&machine.home("dotfiles/nvim/init.lua"), "x\n");
+    symlink(machine.home("dotfiles/nvim"), machine.home(".config/nvim")).unwrap();
+    write(&machine.home("dotfiles/herdr.toml"), "a = 1\n");
+    fs::create_dir_all(machine.home(".config/herdr")).unwrap();
+    symlink(machine.home("dotfiles/herdr.toml"), machine.home(HERDR)).unwrap();
+    let shown = typed(&machine, &["diff"], "");
+    assert!(
+        shown.contains("left out: ~/.config/nvim: it's a link"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("left out: ~/.config/herdr/config.toml: it's a link"),
+        "{shown}"
+    );
+    assert!(shown.contains("nothing was changed"), "{shown}");
+
+    fs::remove_file(machine.home(".config/nvim")).unwrap();
+    write(&machine.home(".config/nvim/init.lua"), "x\n");
+    write(&machine.home(".config/nvim/.git/HEAD"), "x\n");
+    let shown = typed(&machine, &["diff"], "");
+    assert!(shown.contains("a git repo of its own"), "{shown}");
+    assert!(shown.contains("nothing was changed"), "{shown}");
+}
+
+/// Settings that were there before `one` looked at them.
+#[test]
+fn back_leaves_what_was_never_shared() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "new\n");
+    push(&first);
+    pull(&second);
+    write(&second.home(".config/nvim/init.lua"), "mine\n");
+    write(&second.home(HERDR), "mine = 1\n");
+    typed(&second, &["back"], "");
+    assert_eq!(read(&second, TOOLS), "# my own\nbat # a better cat\n");
+    assert_eq!(read(&second, ".config/nvim/init.lua"), "mine\n");
+    assert_eq!(read(&second, HERDR), "mine = 1\n");
+    pull(&second);
+    push(&second);
+    // Shared once, so going back to before that takes it away, but asks.
+    typed(&second, &["back"], "y\n");
+    assert!(!second.home(".config/nvim/init.lua").exists());
+    assert!(has_kept(&second, ".config/nvim/init.lua", "mine\n"));
+    pull(&second);
+    assert_eq!(read(&second, ".config/nvim/init.lua"), "mine\n");
+}
+
+#[test]
+fn only_the_person_says_that_it_is_no_key() {
+    let machine = Machine::synced();
+    let text = "c0ffee12".repeat(3);
+    let line = |more: &str| format!("export BUILD_TOKEN={text}{more}\n");
+    write(&machine.home(SHELL), &line(""));
+    let agent = |args: &[&str]| {
+        let output = machine.one(args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(!said.contains(&text), "{said}");
+        assert!(
+            said.contains("only the person can say so, no agent"),
+            "{said}"
+        );
+    };
+    agent(&["push", "--show"]);
+    agent(&["push", "--yes", "x"]);
+    // Not even with a terminal.
+    assert!(stopped(&machine, &["push", "--show"], "").contains("only the person"));
+
+    assert!(stopped(&machine, &["push"], "n\n").contains("has to stay on this machine"));
+    // It's remembered, though not sent yet.
+    let shown = typed(&machine, &["push"], "y\nn\n");
+    assert!(shown.contains("~/.config/one/shell.zsh, line 1"), "{shown}");
+    assert!(!shown.contains(&text), "{shown}");
+    let state = fs::read_to_string(machine.setup.state.join("not-keys")).unwrap();
+    assert!(!state.contains(&text));
+    let shown = machine.one(&["push", "--show"]);
+    assert!(shown.status.success(), "{shown:?}");
+
+    // For exactly that text.
+    write(&machine.home(SHELL), &line("1"));
+    agent(&["push", "--show"]);
+    write(&machine.home(SHELL), &format!("\n{}", line("")));
+    assert!(typed(&machine, &["push"], "y\n").contains("sent"));
+
+    write(&machine.home(".inputrc"), &line("2"));
+    let file = machine.home(".inputrc");
+    agent(&["add", file.to_str().unwrap()]);
+    typed(&machine, &["add", file.to_str().unwrap()], "y\n");
+    push(&machine);
 }

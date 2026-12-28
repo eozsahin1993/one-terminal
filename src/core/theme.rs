@@ -35,10 +35,31 @@ pub trait App {
     /// Makes the theme this app's. Changes nothing that is the person's own without keeping it.
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took>;
 
-    /// The person's file that the theme is written into, if there is one. It can't be shared: its
-    /// theme is this machine's.
+    /// The person's file that the theme is written into, if there is one. It is shared without the
+    /// theme, which is this machine's.
     fn file(&self) -> Option<&Path> {
         None
+    }
+
+    /// The text of that file without the theme. None if it can't be told which part that is.
+    fn without_theme(&self, text: &str) -> Option<String> {
+        Some(text.to_string())
+    }
+
+    /// The other way: a text without a theme, with the one that `here` has. None if that can't be
+    /// told, or if the theme couldn't be taken out again.
+    fn with_theme_of(&self, shared: &str, _here: &str) -> Option<String> {
+        Some(shared.to_string())
+    }
+
+    /// Could the app read this? Yes, if it can't be asked.
+    fn can_read(&self, _text: &str, _system: &dyn System) -> bool {
+        true
+    }
+
+    /// Has the app take what is new in that file, if it's running.
+    fn reload(&self, _system: &dyn System) -> bool {
+        false
     }
 }
 

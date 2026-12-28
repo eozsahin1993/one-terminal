@@ -1,3 +1,5 @@
+# The parts of ./check.sh, which does the same before a push. macOS minutes cost ten times as much
+# as Linux ones while the repo is private, so what can runs on Linux.
 name: CI
 
 on:
@@ -13,15 +15,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  macos:
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # tools.sh checks them again, so a cache can't change them. `one` itself has no dependencies.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/tools/files
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/tools.sh') }}
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: brew install chezmoi
-      - run: cargo test --locked
+      - run: ./check.sh lint test package
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The search for secrets looks at each commit.
+          fetch-depth: 0
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: ./check.sh linux secrets
         env:
-          ONE_TEST_NEEDS_CHEZMOI: 1
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

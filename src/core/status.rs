@@ -5,7 +5,7 @@ use std::io;
 
 use super::git::{Fetched, Git, SERVER};
 use super::sync::{BASE, changed_here};
-use super::{Setup, System, json};
+use super::{App, Setup, System, json};
 
 #[derive(Debug, PartialEq)]
 pub struct Status {
@@ -39,18 +39,18 @@ pub enum Version {
     Gone,
 }
 
-pub fn status(setup: &Setup, system: &dyn System) -> io::Result<Status> {
+pub fn status(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Status> {
     let mut missing_tools = setup.tools()?;
     missing_tools.retain(|tool| !system.has(tool));
     Ok(Status {
         shared_theme: setup.shared_theme()?,
         own_theme: setup.own_theme()?,
         missing_tools,
-        sync: sync(setup, system)?,
+        sync: sync(setup, system, apps)?,
     })
 }
 
-fn sync(setup: &Setup, system: &dyn System) -> io::Result<Sync> {
+fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Sync> {
     if !setup.is_shared() {
         return Ok(Sync::Off);
     }
@@ -67,7 +67,7 @@ fn sync(setup: &Setup, system: &dyn System) -> io::Result<Sync> {
         (Some(_), None) => Version::Gone,
     };
     Ok(Sync::On {
-        changed: changed_here(setup, system)?,
+        changed: changed_here(setup, system, apps)?,
         fetched,
         version,
     })

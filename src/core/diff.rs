@@ -66,22 +66,21 @@ fn one_file(path: &str, from: Option<&File>, to: Option<&File>) -> String {
     };
     match (text(&before.content), text(&after.content)) {
         (Some(before), Some(after)) => {
-            let secret: BTreeMap<&str, &str> = [before, after]
-                .iter()
-                .flat_map(|text| {
-                    let lines: Vec<&str> = text.lines().collect();
-                    keys::find(text)
-                        .into_iter()
-                        .map(move |(number, what)| (lines[number], what))
-                })
-                .collect();
+            let mut secret = BTreeMap::new();
+            for text in [before, after] {
+                let lines: Vec<&str> = text.lines().collect();
+                for found in keys::find(text) {
+                    let its = &lines[found.line..found.line + found.lines];
+                    secret.extend(its.iter().map(|line| (*line, found.what)));
+                }
+            }
             let lines = lines(before, after);
             if lines.is_empty() {
                 shown += "  only the end of its last line differs\n";
             }
             for (sign, line) in lines {
                 shown += &match secret.get(line.trim_end_matches('\r')) {
-                    Some(what) => format!("  {sign} ({what}, not shown)\n"),
+                    Some(what) => format!("  {sign} (looks like {what}, not shown)\n"),
                     None => format!("  {sign} {}\n", visible(line)),
                 };
             }

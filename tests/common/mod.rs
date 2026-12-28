@@ -219,30 +219,38 @@ impl Machine {
         self.git(&self.setup.repo, &["remote", "add", "origin", server]);
     }
 
-    /// Gives it the real chezmoi, if there is one: the program in ONE_TEST_CHEZMOI, or on the PATH.
-    /// False if there is none, and then says so.
+    /// Gives it the real chezmoi. See `use_tool`.
     pub fn use_chezmoi(&self) -> bool {
+        self.use_tool("chezmoi")
+    }
+
+    /// Gives it the real one of a tool, if there is one: for chezmoi the program in
+    /// ONE_TEST_CHEZMOI, or on the PATH. False if there is none, and then says so.
+    pub fn use_tool(&self, name: &str) -> bool {
         let path = std::env::var_os("PATH").unwrap();
-        let named = std::env::var_os("ONE_TEST_CHEZMOI").map(PathBuf::from);
+        let variable = format!("ONE_TEST_{}", name.to_uppercase());
+        let named = std::env::var_os(&variable).map(PathBuf::from);
         let on_path = || {
             std::env::split_paths(&path)
-                .map(|folder| folder.join("chezmoi"))
-                .find(|chezmoi| chezmoi.is_file())
+                .map(|folder| folder.join(name))
+                .find(|tool| tool.is_file())
         };
-        let Some(chezmoi) = named.or_else(on_path) else {
+        let Some(tool) = named.or_else(on_path) else {
             assert!(
-                std::env::var_os("ONE_TEST_NEEDS_CHEZMOI").is_none(),
-                "no chezmoi"
+                std::env::var_os("ONE_TEST_NEEDS_TOOLS").is_none(),
+                "no {name}"
             );
             // Not `eprintln!`: the output of tests that pass isn't shown.
-            let _ = std::io::stderr()
-                .write_all(b"SKIPPED a test of syncing: no chezmoi. Set ONE_TEST_CHEZMOI\n");
+            let _ = std::io::stderr().write_all(
+                format!("SKIPPED a test: no {name}. Run ./check.sh, or set {variable}\n")
+                    .as_bytes(),
+            );
             return false;
         };
-        assert!(chezmoi.is_file(), "{}", chezmoi.display());
-        let link = self.root.join("bin/chezmoi");
+        assert!(tool.is_file(), "{}", tool.display());
+        let link = self.root.join("bin").join(name);
         let _ = fs::remove_file(&link);
-        symlink(chezmoi, link).unwrap();
+        symlink(tool, link).unwrap();
         true
     }
 

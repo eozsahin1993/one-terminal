@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 
 use super::Setup;
 use super::defaults::{self, STARTS, Start};
-use super::files::{FOLDER, Files, visible};
+use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::git::{Git, Public, SERVER};
 use super::setup::entries;
 use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, THEME, Yes, at};
@@ -238,7 +238,7 @@ impl Syncing<'_> {
         if !git.has_folder(server, "dot_config/one")? {
             return not_ours("isn't a setup");
         }
-        let found = self.look(person, Yes::Ask, &refs, server)?;
+        let found = self.compare(person, Yes::Ask, &refs, server)?;
         Ok(Repo::Setup(Box::new(found), public))
     }
 
@@ -427,29 +427,29 @@ impl Syncing<'_> {
             person.say("the settings that come with `one` are in place\n")?;
         }
         let has_co_herdr = self.system.has(CO_HERDR);
-        let (inside, outside): (Vec<&Start>, Vec<&Start>) = plan
-            .starts
-            .iter()
-            .partition(|start| start.file.path.starts_with(FOLDER));
         let co_herdrs = STARTS.iter().filter(|start| {
             is_co_herdrs(start) && has_co_herdr && defaults::theirs(self.setup, start).is_none()
         });
         let mut started = Vec::new();
-        for start in outside.into_iter().chain(co_herdrs) {
-            self.start_file(start, &mut started)?;
+        // Before the shared setup: the theme that comes with it goes into some of them.
+        for start in plan.starts.iter().copied().chain(co_herdrs) {
+            if defaults::put_start(self.setup, start)? {
+                let path = start.file.path;
+                self.undo(
+                    "## New files, with what you have added since",
+                    &format!("rm ~/{path}"),
+                )?;
+                started.push(path);
+            }
         }
-        // Before those in the setup's own folder, which would look like a change by the person. And
-        // after the others: the theme goes into some of them.
         let mut theme = plan.theme;
         if let Repo::Setup(found, _) = &repo {
             theme = theme.filter(|(_, own)| *own || !found.news().iter().any(|path| path == THEME));
-            self.take_setup(person, found)?;
-        }
-        for start in inside {
-            self.start_file(start, &mut started)?;
+            self.take_setup(person, found, &started)?;
         }
         if !started.is_empty() {
-            person.say(&format!("new: {}\n", started.join(", ")))?;
+            let paths: Vec<String> = started.iter().map(|path| format!("~/{path}")).collect();
+            person.say(&format!("new: {}\n", paths.join(", ")))?;
         }
         if let Some((theme, own)) = theme {
             let name = if own { &theme } else { SHARED };
@@ -506,6 +506,12 @@ impl Syncing<'_> {
                 zshrc::SECTION
             ))?;
         }
+        let has = |file: &str| self.setup.home.join(NEOVIM).join(file).is_file();
+        if has("init.lua") && has("init.vim") {
+            person.say(
+                "~/.config/nvim has an init.lua and an init.vim now, and Neovim wants only one of them\n",
+            )?;
+        }
         let undo = self.setup.state.join(UNDO);
         if undo.exists() {
             person.say(&format!(
@@ -532,11 +538,16 @@ impl Syncing<'_> {
     }
 
     /// Puts the shared setup in place, unless something is different from what the person saw.
-    fn take_setup(&self, person: &mut dyn Person, seen: &Incoming) -> io::Result<()> {
+    fn take_setup(
+        &self,
+        person: &mut dyn Person,
+        seen: &Incoming,
+        started: &[&str],
+    ) -> io::Result<()> {
         let refs = self.git().refs()?;
         let server = refs.get(SERVER).ok_or(ErrorKind::NotFound)?;
-        let now = self.look(person, Yes::Ask, &refs, server)?;
-        if now != *seen {
+        let now = self.compare(person, Yes::Ask, &refs, server)?;
+        if !now.is_like(seen, started) {
             person.say(&format!(
                 "Something here has changed since you said yes. Now it would be:\n\n{}",
                 self.shown(&now)?
@@ -548,18 +559,6 @@ impl Syncing<'_> {
             }
         }
         self.take(person, &now)
-    }
-
-    fn start_file(&self, start: &Start, started: &mut Vec<String>) -> io::Result<()> {
-        if defaults::put_start(self.setup, start)? {
-            let path = format!("~/{}", start.file.path);
-            self.undo(
-                "## New files, with what you have added since",
-                &format!("rm {path}"),
-            )?;
-            started.push(path);
-        }
-        Ok(())
     }
 
     fn put_section(&self, person: &mut dyn Person, zshrc: &Path) -> io::Result<()> {
@@ -693,6 +692,11 @@ impl Syncing<'_> {
         fs::rename(&new, &file).map_err(|error| at(&file, error))
     }
 
+    /// Did `one` start this file here?
+    pub(super) fn has_started(&self, path: &str) -> io::Result<bool> {
+        self.undo_has(&format!("rm ~/{path}"))
+    }
+
     fn undo_has(&self, title: &str) -> io::Result<bool> {
         match fs::read_to_string(self.setup.state.join(UNDO)) {
             Ok(text) => Ok(text.contains(&format!("\n{title}\n"))),
@@ -731,10 +735,12 @@ impl Plan {
 /// Does the shared setup bring this file, or one that a tool would read in its place?
 fn comes_with(start: &Start, files: &Files) -> bool {
     let instead = match start.file.path {
-        ".config/nvim/init.lua" => ".config/nvim/init.vim",
         ".config/tmux/tmux.conf" => ".tmux.conf",
         path => path,
     };
+    if start.file.path.starts_with(NEOVIM) && files.keys().any(|path| path.starts_with(NEOVIM)) {
+        return true;
+    }
     files.contains_key(start.file.path) || files.contains_key(instead)
 }
 

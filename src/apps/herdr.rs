@@ -112,6 +112,63 @@ impl App for Herdr {
         Some(&self.config)
     }
 
+    fn without_theme(&self, text: &str) -> Option<String> {
+        let (rest, _) = split(text)?;
+        let rest = rest.trim_end();
+        Some(if rest.is_empty() {
+            String::new()
+        } else {
+            format!("{rest}\n")
+        })
+    }
+
+    fn with_theme_of(&self, shared: &str, here: &str) -> Option<String> {
+        let (_, theme) = split(here)?;
+        // Keys such as `theme.name = 1` have to stay above all tables, and tables below all keys.
+        let is_table = |piece: &&str| piece.trim_start().starts_with('[');
+        let pieces = pieces(&theme)?;
+        let tables = pieces.iter().position(is_table);
+        let (keys, tables) = pieces.split_at(tables.unwrap_or(pieces.len()));
+        let mut keys = keys.to_vec();
+        // The line that says whose the table is goes with it.
+        let mut ours = Vec::new();
+        if !tables.is_empty() {
+            while keys.last().is_some_and(|piece| {
+                let line = piece.trim();
+                line.is_empty() || line.starts_with('#')
+            }) {
+                ours.insert(0, keys.pop()?);
+            }
+        }
+        let mut text = keys.concat();
+        text += shared;
+        if !tables.is_empty() {
+            text.truncate(text.trim_end().len());
+            if !text.is_empty() {
+                text += "\n\n";
+            }
+            text += ours.concat().trim_start_matches('\n');
+            text += &tables.concat();
+        }
+        let is_same = self.without_theme(&text)? == self.without_theme(shared)?;
+        is_same.then_some(text)
+    }
+
+    fn can_read(&self, text: &str, system: &dyn System) -> bool {
+        self.check(text, system).is_ok()
+    }
+
+    fn reload(&self, system: &dyn System) -> bool {
+        let mut reload = Command::new("herdr");
+        reload
+            .args(["server", "reload-config"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let reloaded = system.run_within(&mut reload, PATIENCE);
+        matches!(reloaded, Ok(Some(status)) if status.success())
+    }
+
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
         if !system.has("herdr") && !on_path("herdr") {
             return Ok(Took::new("not installed"));
@@ -150,20 +207,11 @@ impl App for Herdr {
         }
         write(&self.config, &after).map_err(failed)?;
 
-        let mut reload = Command::new("herdr");
-        reload
-            .args(["server", "reload-config"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let reloaded = system.run_within(&mut reload, PATIENCE);
-        let took = Took::new(
-            if matches!(reloaded, Ok(Some(status)) if status.success()) {
-                "switched, open windows too"
-            } else {
-                "switched, from its next start"
-            },
-        );
+        let took = Took::new(if self.reload(system) {
+            "switched, open windows too"
+        } else {
+            "switched, from its next start"
+        });
         Ok(match kept {
             Some(kept) => took.note(format!(
                 "It had theme settings of your own. The file as it was: {}",
@@ -437,6 +485,52 @@ theme = 1
             (rest.as_str(), theme.as_str()),
             ("", "[theme]\nname = \"nord\"\n")
         );
+    }
+
+    #[test]
+    fn the_rest_is_shared_and_the_theme_stays() {
+        let herdr = Herdr {
+            config: PathBuf::new(),
+        };
+        let nord = part(&Theme::named("nord").unwrap());
+        let vesper = part(&Theme::named("vesper").unwrap());
+        for theme in [
+            nord.as_str(),
+            vesper.as_str(),
+            "",
+            "[theme]\nname = \"x\"\n",
+            "theme.name = \"x\"\n",
+            "theme.name = \"x\"\n# mine\n[theme.custom]\ntext = \"#fff\"\n",
+        ] {
+            for shared in ["", "a = 1\n", "# top\na = 1\n\n[ui]\nb = 2\n# last\n"] {
+                for old in ["", "[old]\nc = 1\n"] {
+                    let here = if theme.starts_with('[') || theme.starts_with('#') {
+                        format!("{old}\n{theme}")
+                    } else {
+                        format!("{theme}{old}")
+                    };
+                    let both = herdr.with_theme_of(shared, &here).unwrap();
+                    assert_eq!(
+                        herdr.without_theme(&both).unwrap().is_empty(),
+                        shared.is_empty()
+                    );
+                    let words = |text: &str| {
+                        let lines = text.lines().map(str::trim);
+                        let mut lines: Vec<String> = lines
+                            .filter(|l| !l.is_empty() && *l != "# mine")
+                            .map(String::from)
+                            .collect();
+                        lines.sort();
+                        lines
+                    };
+                    assert_eq!(words(&both), words(&format!("{shared}{theme}")), "{here}");
+                }
+            }
+        }
+        // Only the theme differs, so there is nothing to share.
+        let text = |theme: &str| herdr.without_theme(&format!("a = 1\n\n{theme}"));
+        assert_eq!(text(&nord), text(&vesper));
+        assert_eq!(text(&nord), text(""));
     }
 
     #[test]

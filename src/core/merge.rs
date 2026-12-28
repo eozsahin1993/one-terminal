@@ -40,7 +40,9 @@ pub fn merge(
         } else if their == was {
             our.cloned()
         } else if let (Some(our), Some(their)) = (our, their) {
-            let (file, lost) = both(git, folder, was, our, their)?;
+            // Lines put together may be no JSON any more, as every one but the last ends with a comma.
+            let by_line = ![".json", ".jsonc"].iter().any(|end| path.ends_with(end));
+            let (file, lost) = both(git, folder, was, our, their, by_line)?;
             if lost {
                 merged.lost.push(path.clone());
             }
@@ -66,6 +68,7 @@ fn both(
     was: Option<&File>,
     our: &File,
     their: &File,
+    by_line: bool,
 ) -> io::Result<(File, bool)> {
     let base = was.unwrap_or(their);
     let (content, lost) = if our.content == their.content || our.content == base.content {
@@ -73,7 +76,7 @@ fn both(
         (their.content.clone(), false)
     } else if was.is_some() && their.content == base.content {
         (our.content.clone(), false)
-    } else if was.is_none() {
+    } else if was.is_none() || !by_line {
         (their.content.clone(), true)
     } else {
         match git.merge(folder, [&base.content, &our.content, &their.content])? {

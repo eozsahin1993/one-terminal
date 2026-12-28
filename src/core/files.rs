@@ -17,6 +17,29 @@ pub struct File {
 /// Where the setup's own files are. All in it belongs to the setup, but hidden files.
 pub const FOLDER: &str = ".config/one/";
 
+/// Neovim's settings, which belong to the setup too: but not what `made_by_neovim` says.
+pub const NEOVIM: &str = ".config/nvim/";
+
+/// Is this file or folder one that Neovim or a plugin makes on each machine?
+pub fn made_by_neovim(name: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "backup",
+        "node_modules",
+        "packer_compiled.lua",
+        "plugged",
+        "session",
+        "sessions",
+        "shada",
+        "swap",
+        "undo",
+        "undodir",
+        "view",
+    ];
+    // Lists of words that Neovim compiles from the person's own, which is `.add`.
+    const ENDS: &[&str] = &[".spl", ".sug", ".swp", ".swo", ".log"];
+    NAMES.contains(&name) || ENDS.iter().any(|end| name.ends_with(end))
+}
+
 /// Every word that chezmoi reads at the start of a name.
 const PREFIXES: &[&str] = &[
     "after_",
@@ -142,6 +165,9 @@ pub fn forbidden(path: &str) -> Option<&'static str> {
              which you can add",
         );
     }
+    if is_for_secrets(&path) {
+        return Some("it's made for keys or passwords, which stay on this machine");
+    }
     if [".local/share/one", ".local/state/one"]
         .iter()
         .any(|own| path == *own || path.starts_with(&format!("{own}/")))
@@ -153,6 +179,32 @@ pub fn forbidden(path: &str) -> Option<&'static str> {
         return Some("its name has signs in it that `one` can't send");
     }
     None
+}
+
+/// Is it a file whose very use is to hold keys? `path` is in small letters.
+fn is_for_secrets(path: &str) -> bool {
+    const FILES: &[&str] = &[
+        ".aws/credentials",
+        ".config/gh/hosts.yml",
+        ".docker/config.json",
+        ".git-credentials",
+        ".config/git/credentials",
+        ".kube/config",
+        ".netrc",
+        ".pgpass",
+    ];
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let is_ssh_key =
+        path.starts_with(".ssh/") && name.starts_with("id_") && !name.ends_with(".pub");
+    FILES.contains(&path)
+        || path.starts_with(".gnupg/")
+        || path.starts_with(".password-store/")
+        || is_ssh_key
+        || name == ".env"
+        || name.starts_with(".env.")
+        || [".pem", ".key", ".p12", ".pfx", ".kdbx"]
+            .iter()
+            .any(|end| name.ends_with(end))
 }
 
 /// Text from elsewhere, with nothing in it that could change or hide what the terminal shows.
@@ -255,11 +307,16 @@ mod tests {
             "a/../.zshrc",
             "a//b",
             "a\nb",
+            ".netrc",
+            ".ssh/id_ed25519",
+            "work/.env",
+            ".config/one/server.pem",
         ] {
             assert!(forbidden(path).is_some(), "{path}");
         }
         assert!(forbidden(".config/one/shell.zsh").is_none());
         assert!(forbidden(".config/git/config").is_none());
+        assert!(forbidden(".ssh/config").is_none());
     }
 
     #[test]

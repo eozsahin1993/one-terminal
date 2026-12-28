@@ -169,6 +169,10 @@ fn what_is_there_stays() {
     let before = all(&machine);
     let shown = init(&machine, &[], "y\ny\ny\n");
     println!("{shown}");
+    assert!(
+        shown.contains("herdr/config.toml (but its colors)"),
+        "{shown}"
+    );
     nothing_lost(&machine, &before);
     let after = all(&machine);
     let changed: Vec<&String> = before
@@ -295,7 +299,11 @@ fn a_first_and_a_second_machine() {
     let stays = shown.split("  stay as is ").nth(1).unwrap();
     let stays = stays.split("\n\n").next().unwrap();
     assert!(!stays.contains("git/config"), "it is replaced: {stays}");
-    assert!(stays.contains("config.toml (but its colors)"), "{stays}");
+    let herdr = read(&second, ".config/herdr/config.toml");
+    assert!(
+        herdr.contains("sidebar_width = 28"),
+        "the shared one: {herdr}"
+    );
     assert!(shown.contains("this didn't work: no-such-tool"), "{shown}");
     nothing_lost(&second, &before);
     assert_eq!(read(&second, ".config/one/shell.zsh"), shell);
