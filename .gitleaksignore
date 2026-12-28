@@ -4,3 +4,5 @@
 300cb7645caead635d8fa784fb54186b8c26c648:src/core/keys.rs:generic-api-key:349
 300cb7645caead635d8fa784fb54186b8c26c648:src/core/keys.rs:generic-api-key:371
 300cb7645caead635d8fa784fb54186b8c26c648:tests/sync.rs:curl-auth-user:1733
+# A made-up home folder in the test of public-copy.sh, in a commit that is pushed. It's put together there now.
+f81bdcab285bf6f56e30ebc1129cad5ca3eebe15:packaging/try-public-copy.sh:home-folder:77

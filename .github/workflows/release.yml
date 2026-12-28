@@ -83,7 +83,7 @@ jobs:
           pattern: built-*
           path: built
           merge-multiple: true
-      # With a tag, it stops if that isn't the version, or if a license or the owner is missing.
+      # With a tag, it stops if that isn't the version, or if README.md doesn't know of releases yet.
       - run: node packaging/pack.mjs built release ${TAG:+"$TAG"}
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}

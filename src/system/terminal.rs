@@ -5,9 +5,10 @@
 //! They have names of their own, starting with "One": the person's profiles stay as they are.
 
 use std::env;
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -36,6 +37,9 @@ const OURS: [&str; 5] = [
     "DynamicANSIForegroundColors",
     "BackgroundImageBookmark",
 ];
+
+/// Where the system looks for a program if there is no PATH at all.
+const WITHOUT_PATH: &str = "/usr/bin:/bin";
 
 /// How long Terminal may take, to take a profile in or to change its windows.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -89,6 +93,11 @@ impl App for Terminal {
     }
 
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+        if reaches_past_home() {
+            return Ok(Took::new(
+                "left as it is: HOME isn't your own home folder, and Terminal's settings don't go by it",
+            ));
+        }
         let profile = profile_name(theme);
         let mut settings = settings()?;
         let is_new = !has(&settings, &profile);
@@ -169,6 +178,38 @@ impl App for Terminal {
         }
         Ok(took)
     }
+}
+
+/// Would this change the settings of someone who only tries `one` in another home folder? macOS's
+/// programs go by the account, whatever HOME says. Stand-ins for all of them are fine.
+fn reaches_past_home() -> bool {
+    if !finds_macos_own(env::var_os("PATH"), WITHOUT_PATH) {
+        return false;
+    }
+    let real = |home: PathBuf| home.canonicalize().ok();
+    let home = env::var_os("HOME").map(PathBuf::from).and_then(real);
+    home.is_none() || home != account_home().and_then(real)
+}
+
+/// Is one of the three that change Terminal macOS's own, and no stand-in? `without`: where they are
+/// looked for if there is no PATH.
+fn finds_macos_own(path: Option<OsString>, without: &str) -> bool {
+    let path = path.unwrap_or_else(|| without.into());
+    ["defaults", "open", "osascript"].iter().any(|program| {
+        env::split_paths(&path)
+            .map(|folder| folder.join(program))
+            .find(|file| file.is_file())
+            .and_then(|file| file.canonicalize().ok())
+            // Not only /usr/bin itself, so that a test can try this with stand-ins.
+            .is_some_and(|file| file.ends_with(Path::new("usr/bin").join(program)))
+    })
+}
+
+/// The home folder that macOS has for this account.
+fn account_home() -> Option<PathBuf> {
+    // name:password:user:group:class:change:expire:full name:home:shell
+    let about = run(Command::new("/usr/bin/id").arg("-P")).ok()?;
+    about.trim().rsplit(':').nth(1).map(PathBuf::from)
 }
 
 /// The command that sets a choice to what it is now. None if that is a profile of ours.
@@ -411,6 +452,28 @@ fn run(command: &mut Command) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only looks at files, and runs none of them.
+    #[test]
+    fn finds_macos_own_programs_without_a_path_too() {
+        let root = env::temp_dir().join(format!("one-no-path-{}", std::process::id()));
+        let (macos, other) = (root.join("usr/bin"), root.join("bin"));
+        for folder in [&macos, &other] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("open"), "").unwrap();
+        }
+        let (macos, other) = (macos.to_str().unwrap(), other.to_str().unwrap());
+        assert!(finds_macos_own(None, macos));
+        assert!(finds_macos_own(Some(macos.into()), ""));
+        // A stand-in that comes first is the one that runs.
+        assert!(!finds_macos_own(
+            Some(format!("{other}:{macos}").into()),
+            macos
+        ));
+        assert!(!finds_macos_own(Some(other.into()), macos));
+        fs::remove_dir_all(&root).unwrap();
+        assert!(env::split_paths(WITHOUT_PATH).any(|folder| folder == Path::new("/usr/bin")));
+    }
 
     #[test]
     fn base64_there_and_back() {

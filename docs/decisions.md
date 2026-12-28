@@ -15,7 +15,7 @@ The project is **one-terminal**, the command is `one`.
 - **The program**: this repo. Written in Rust. Installed and updated with npm or brew; the npm package carries ready-built programs, so nobody needs Rust. A package never has personal settings in it.
 - **Your setup**: a private git repo of each person's own, with only their settings, usually on GitHub. Not a fork: a fork of a public repo is always public on GitHub, and there would be something to merge each time the program gets better.
 
-The program can become open source. So nothing of anyone's own setup may be in this repo or its history.
+**Decided by the user:** the program is open source, under the MIT license, "Copyright (c) 2026 The one-terminal authors". So nothing of anyone's own setup may be in this repo or its history.
 
 ## Sync
 
@@ -139,5 +139,4 @@ The core knows nothing about the operating system, so another one can be added w
 
 - A server that `one push` can't ask without a login, such as one that is only reached over SSH: it can't tell if the repo is public there. For now it says so, and asks as always. For all others it asks for the repo as a stranger would, and refuses if it gets it.
 - Whether `one pull` shows what is new before it runs: the proposal under Sync.
-- Which license the program gets.
 - How the bash model is replaced without a gap. What `one init` would meet there: [code.md](code.md).

@@ -107,7 +107,7 @@ try {
     assert.ok(said.endsWith("\nNext: ~/.local/bin/one init\n"), said);
     assert.equal(fs.readFileSync(join(mac.home, ".zshrc"), "utf8"), "# mine\n");
     const installed = join(mac.home, ".local/share/one/installed");
-    for (const file of ["themes/LICENSES.md", "defaults/LICENSES.md", "rust/COPYRIGHT-library.html.gz"]) {
+    for (const file of ["LICENSE", "themes/LICENSES.md", "defaults/LICENSES.md", "rust/COPYRIGHT-library.html.gz"]) {
       assert.ok(fs.existsSync(join(installed, "LICENSES", file)), file);
     }
     assert.deepEqual(mac.left(), []);
