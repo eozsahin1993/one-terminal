@@ -1,0 +1,130 @@
+# What comes with `one`
+
+What someone gets without choosing anything. Three sources, and where they differ on the same thing, the first wins:
+
+1. **The bash model** that `one` replaces: its look and feel is the default, as its user is happy with it.
+2. **[Omarchy](https://github.com/omacom/omarchy)**, for what the model doesn't have: v4.6.3, commit `470ba00`. Its zsh options are from [omarchy-zsh](https://github.com/omacom/omarchy-zsh), commit `734b1d4`. How it sets up Neovim is from [omarchy-pkgs](https://github.com/omacom/omarchy-pkgs), commit `a2d6bab`.
+3. The tools' own defaults.
+
+All three of these repos are MIT. Their notices come with the files, in `defaults/share/LICENSES.md`.
+
+## Whose file is it
+
+| In this repo | On the machine | Whose |
+|---|---|---|
+| `defaults/share/` | `~/.local/share/one/defaults/` | ours: each version of `one` replaces all of it. Only this folder: the setup's own repo is beside it |
+| `defaults/home/` | the home folder | a start, written only where there is none. Ours until the person changes it, and then theirs: see "Whose is it now" |
+
+`src/core/defaults.rs` has the list of both, for `one init`. `one pull` replaces ours too, once there is a new version of `one`. It also says which other files mean that someone has their own already: any `~/.config/nvim`, or a `~/.tmux.conf`.
+
+### Whose is it now
+
+A start that nobody has changed is replaced when `one` gets a new version of it, by `one pull` or `one init`, and is never sent to the setup repo. For that, `~/.local/state/one/defaults/<path>` has the file as `one` put it on this machine last, by whichever version. A file that is the same as that, or as this version of `one` has it, is ours. Whoever goes back to an older text has chosen that, so it's theirs. herdr's theme doesn't count, as `one` writes it. Any other text is the person's, and stays.
+
+- `~/.config/nvim/lazy-lock.json`, which Neovim copies from ours, is treated the same. `:Lazy restore` in Neovim then gets the plugins in these versions.
+- btop writes its file anew each time it ends, so it soon counts as changed. It never syncs by itself, nor does `~/.gitconfig`.
+- `~/.config/one/theme` is a choice, and always the person's.
+
+Theirs load ours first, so what is in theirs wins:
+
+| Theirs | loads ours | Their own go |
+|---|---|---|
+| `~/.config/one/shell.zsh`, which `~/.zshrc` loads with one line | `shell.zsh`, which loads `start.zsh` and `functions/` | below the line that loads ours. Only for one machine: `~/.zshrc` |
+| `~/.config/nvim/init.lua` | `nvim/` | in `lua/plugins/` and `lua/config/` beside it |
+| `~/.config/git/config` | `git.conf` | below the include. Name, email and what is only for this machine: `~/.gitconfig`, which `one` starts too, so that `git config --global` writes there |
+| `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
+| `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml` | there: copy ours to start from it. The first one syncs |
+| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | nothing: these tools can't load a second file | anywhere in it. From then on, an update of `one` doesn't change that file |
+
+In the shell, whatever someone has set wins, before our line or after it:
+
+- A name, key, prompt or setting that is taken stays. What is as macOS sets it counts as not set.
+- Our short commands are functions, as zsh can't read someone's own function by the name of an alias.
+- Folders go on the `PATH` only if they aren't there, after theirs and before the system's.
+- zsh can't show that someone turned an option off, or chose vi keys. So ours turns no option on, sets no keymap, and sets no `EDITOR`: zsh takes vi's keys if that has "vi" in it. `~/.config/one/shell.zsh` lists the ones of Omarchy's that are worth having, each with a `#` before it.
+- Ours is read with zsh's own options and without aliases, whatever theirs are.
+
+Three things can't be told from our side, if they come **after** our line: `BAT_CONFIG_PATH` with a theme in that file needs `unset BAT_THEME`, `FZF_DEFAULT_OPTS_FILE` needs `unset FZF_DEFAULT_OPTS`, and `autoload` of a function with one of our names needs its folder in front, as in `fpath=(~/functions $fpath)`.
+
+Which of them sync, and which stay on each machine: "What syncs by itself" in [decisions.md](decisions.md).
+
+## What is taken
+
+| | From | What |
+|---|---|---|
+| Prompt | **model**, not Omarchy | folder, branch, changes, time of long commands, on two lines. Omarchy's is one line, all cyan |
+| `ls`, `cd` | **model**, not Omarchy | stay macOS's own. Omarchy makes `ls` eza, and `cd` jump to another folder if there is none of that name: both break scripts' and agents' expectations |
+| `l` `ll` `la` `lt`, `n`, `lg` | **model**, not Omarchy | Omarchy's `lt` is long, its `n` opens the folder if no file is named, and it has `lsa` for `la` |
+| fzf, zoxide | **model**; Omarchy sets nothing | the terminal's colors, list below the prompt; Ctrl-R, Ctrl-T, Alt-C; `z` |
+| Neovim | **model**, not Omarchy | LazyVim with its defaults. Omarchy turns off relative line numbers, formatting on save and smooth scrolling, takes neo-tree for files, and makes the background see-through |
+| herdr | **model**, not Omarchy | the narrow sidebar, names in the frames, plan limits at the right, no sounds or pop-ups. Omarchy's has tmux's keys (Ctrl-Space first) and no frames |
+| btop | **model** | the terminal's colors. From Omarchy: vi keys |
+| Claude Code | **model** | see below |
+| `..` `...` `....`, `lta`, `g` `gcm` `gcam` `gcad`, `d` `t` `h`, `c` `cx` `cy` | Omarchy | as there, but see [Agents](#agents). If the tool is missing, zsh names it |
+| `ff` `eff` `sff`, `ga` `gd`, `fip` `dip` `lip` | Omarchy | find a file, git worktrees, ports over ssh |
+| `hdl` `hdlm` `hsl`, `ic` `ix` `icx` | Omarchy | herdr tabs with Neovim, an agent and a shell |
+| History, completion, arrow keys, man pages in color | Omarchy | 32768 lines; Up searches for what is typed |
+| git, tmux | Omarchy | all but the lines named below |
+| fastfetch | Omarchy | its layout, with modules that macOS has |
+| Neovim's theme | Omarchy | any theme from its colors, with aether.nvim. No news at the start |
+
+## What is left out
+
+| | Why |
+|---|---|
+| Window manager, bar, launcher, menus, installers, all `omarchy-*` commands | the desktop, and Linux |
+| `open` | would hide macOS's |
+| `r` for rails | hides zsh's own `r`, which repeats a command |
+| `compress`, `decompress` | macOS has another `compress` |
+| the `ssh` that connects again by itself | hides `ssh`, and may surprise |
+| `ca` | starts an agent with all its checks off |
+| `iso2sd`, `format-drive` | Linux disks, and they erase |
+| `rsw` `lsw` `dsw` | need Linux's inotify |
+| `a`, `mup`, `try`, `hds`, mise | tools that don't come with `one` |
+| `tdl` `tdlm` `tsl` | tmux's version of `hdl` and the others. `ic` `ix` `icx` use herdr's |
+| the hook that names herdr's tabs by folder | asks herdr at each new folder |
+| git's `defaultBranch = master` | git's own setting decides |
+| git's `diff.mnemonicPrefix` | scripts and agents look for `a/` and `b/` in a diff |
+| git's `rerere.autoupdate` | adds a file that git solved by itself, before anyone has looked at it |
+| `EDITOR`, history shared by all windows, `cd` by a folder's name alone, and zsh's other options | see above: the person turns them on |
+| zsh's `CHASE_LINKS`, `EXTENDED_GLOB`, `NO_HASH_CMDS` | change what paths and `^` mean, or are slow |
+| lazygit, eza, ripgrep, fd | Omarchy has no settings for them |
+
+## What differs on macOS
+
+- `sff`, `lip` and `gd` are written anew: they used Linux's `find` and `pgrep`, and `gum`. `gd` also shows files that aren't committed, ignored ones too, and commits that are on no other branch, before it asks. It then removes both by force. `dip` and `lip` only see what `fip` started.
+- Neovim uses macOS's clipboard by itself, so Omarchy's own code for that isn't needed.
+- tmux: the Alt keys need Terminal's "Use Option as Meta key". It's off, as many keyboards type @ or [ with Option. All of them also have a key after the prefix. macOS may use Ctrl-Space to switch keyboards: Ctrl-B works too.
+- Homebrew's folder goes on the `PATH` if no profile has put it there.
+
+## Neovim
+
+**The first start** needs the network and git. It gets lazy.nvim and 33 plugins, then builds 24 parsers and gets two formatters in the background: about 7 seconds in all on a fast line with an M4, 140 MB in `~/.local/share/nvim`. Without a network it says so, opens as plain Neovim, and tries again at the next start.
+
+**Versions** are those in `defaults/share/nvim/lazy-lock.json`, which the first start copies to `~/.config/nvim/`. As long as that copy is as `one` has it, an update of `one` brings its newer list, and `:Lazy restore` gets the plugins in these versions. After a `:Lazy update` it's the person's: it syncs, and no update of `one` touches it.
+
+**Themes:** `one theme` writes `~/.local/state/one/nvim.lua`, and open windows follow. The Tokyo Nights and Catppuccins are drawn by the plugins that LazyVim has anyway. The other 43 are drawn by [aether.nvim](https://github.com/omacom/aether.nvim) from the theme's own colors, as Omarchy does. Neovim needs a terminal with 24-bit color: macOS's Terminal has it since macOS 26.
+
+Who has a Neovim setup of their own keeps it, and `one theme` leaves it alone.
+
+## Agents
+
+`c`, `cx` and `cy` start opencode, Claude Code and Codex as they start by themselves. Omarchy's start them in a mode that asks less (`--auto`, `--permission-mode auto`, `--approve-for-me`): nobody gets that here without having chosen it. To choose it, put this in `~/.config/one/shell.zsh`, below our line:
+
+```zsh
+cx() { claude --permission-mode auto "$@" }
+```
+
+The bash model has none of the three. The sessions that co-herdr starts have a setting of their own for this, `Permissions`, and its default is `auto`.
+
+## Claude Code
+
+`one` changes none of its settings. co-herdr does this:
+
+- With `Message color: theme`, the sessions that co-herdr starts get a theme that fits herdr's, and lines of at most 90 characters. It hands both over at the start, and writes `~/.claude/themes/co-herdr-theme.json`. A `claude` or `cx` that someone starts by hand looks as before, unless they pick that theme in `/config`.
+- Its installer links its skills into `~/.claude/skills`, its colors into `~/.claude/themes` and its own files into `~/.claude/co-herdr`.
+- `herdr integration install claude`, which co-herdr asks for, adds a hook to `~/.claude/settings.json`.
+
+## Time
+
+A new shell takes 47 ms with all of it and 18 ms with nothing, on an M4 Pro: 29 ms more. It would be 49 ms more if fzf, starship and zoxide were asked for their shell lines each time: these are kept in `~/.cache/one/`, until the tool changes.

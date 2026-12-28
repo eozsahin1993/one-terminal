@@ -1,0 +1,4 @@
+[
+  { "target": "aarch64-apple-darwin", "runner": "macos-latest", "os": "darwin", "cpu": "arm64" },
+  { "target": "x86_64-apple-darwin", "runner": "macos-15-intel", "os": "darwin", "cpu": "x64" }
+]

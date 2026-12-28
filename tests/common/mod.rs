@@ -1,26 +1,130 @@
-//! A throwaway home with a stand-in setup repo and a stand-in Homebrew. Nothing here touches the real ones.
+//! A throwaway home with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal. Nothing here touches the real ones.
 #![allow(dead_code)] // each test file uses its own part of this
 
 use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use one_terminal::core::Setup;
+use one_terminal::core::defaults::{OURS, STARTS};
 
 /// The tools that come with `one`, as Homebrew has them.
 const HOMEBREW: &[&str] = &[
     "opt/git",
+    "opt/chezmoi",
+    "opt/gh",
     "opt/herdr",
     "opt/starship",
     "opt/eza",
     "opt/zoxide",
     "opt/fzf",
+    "opt/bat",
+    "opt/fd",
+    "opt/ripgrep",
+    "opt/jq",
+    "opt/neovim",
+    "opt/tree-sitter-cli",
+    "opt/lazygit",
+    "opt/btop",
+    "opt/fastfetch",
+    "opt/tmux",
     "Caskroom/font-jetbrains-mono-nerd-font",
 ];
 
+/// Programs that must never be the real ones: each notes its call in the file `calls`.
+/// `defaults` and `open` keep Terminal's settings in a file. All others are looked for only in the
+/// folders of macOS itself.
+const STAND_INS: &[(&str, &str)] = &[
+    (
+        "herdr",
+        r#"case "$1 $2" in
+          "config check")
+            grep -q "not known" "$HERDR_CONFIG_PATH" 2>/dev/null && { echo "unknown config key"; exit 1; }
+            grep -q "not toml" "$HERDR_CONFIG_PATH" 2>/dev/null && { echo "config parse error"; exit 1; }
+            exit 0 ;;
+          "server reload-config") [ ! -e "$ROOT/herdr-is-off" ] ;;
+          "integration install") echo hook >>"$HOME/.claude/settings.json" ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
+    ("coh", "exit 9"),
+    // Puts a folder where the real one would, and the program if there is one in `cellar`.
+    (
+        "brew",
+        r#"[ "$1" = install ] || exit 9
+        [ ! -e "$ROOT/no-network" ] || { echo "curl: (6) Could not resolve host" >&2; exit 1; }
+        shift
+        for tool; do
+          [ "$tool" != no-such-tool ] || { echo "No available formula: $tool" >&2; exit 1; }
+        done
+        for tool; do
+          case $tool in font-*) kind=Caskroom ;; *) kind=opt ;; esac
+          mkdir -p "$ROOT/homebrew/$kind/${tool##*/}" "$ROOT/homebrew/bin"
+          [ ! -e "$ROOT/cellar/$tool" ] || mv "$ROOT/cellar/$tool" "$ROOT/homebrew/bin/$tool"
+        done"#,
+    ),
+    // The real one would read the real settings: it doesn't go by HOME.
+    ("ssh", "[ \"$1\" = -G ] && echo \"hostname $2\""),
+    // On a Mac with nothing, `git` is Apple's, and only opens a window.
+    (
+        "xcode-select",
+        r#"case $1 in
+          -p) [ -e "$ROOT/apple-tools" ] ;;
+          --install) [ ! -e "$ROOT/no-window" ] && touch "$ROOT/apple-tools" ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
+    // Homebrew's installer. It asks something of its own, and brings Apple's tools.
+    (
+        "curl",
+        r#"for address; do :; done
+        [ "$address" = https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh ] || exit 9
+        [ ! -e "$ROOT/no-network" ] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
+        cat <<'END'
+#!/bin/bash
+[[ -t 0 && -z "${CI-}${NONINTERACTIVE-}" ]] || { echo "nobody to ask"; exit 1; }
+read -r -p "Homebrew's own question [y/n] " answer
+[[ $answer == y ]] || exit 1
+touch "$ROOT/apple-tools"
+mkdir -p "$ROOT/homebrew/bin"
+mv "$ROOT/brew" "$ROOT/homebrew/bin/brew"
+END"#,
+    ),
+    ("uname", "echo arm64"),
+    ("osascript", "[ ! -e \"$ROOT/osascript-fails\" ]"),
+    (
+        "defaults",
+        r#"[ "$2" = com.apple.Terminal ] || exit 9
+        case $1 in
+          export) plutil -convert xml1 -o - "$ROOT/terminal.plist" ;;
+          write) plutil -replace "$3" -string "$4" "$ROOT/terminal.plist" ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
+    (
+        "open",
+        r#"[ "$1 $2" = "-a Terminal" ] || exit 9
+        profile=":Window Settings:$(plutil -extract name raw "$3")"
+        /usr/libexec/PlistBuddy -c "Add '$profile' dict" -c "Merge '$3' '$profile'" "$ROOT/terminal.plist""#,
+    ),
+];
+
+/// Terminal on a new Mac.
+const TERMINAL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Default Window Settings</key><string>Basic</string>
+<key>Startup Window Settings</key><string>Basic</string>
+<key>Window Settings</key><dict/>
+</dict></plist>"#;
+
 pub struct Machine {
     root: PathBuf,
+    server: PathBuf,
+    /// Stands in for https://github.com/
+    github: PathBuf,
     pub setup: Setup,
 }
 
@@ -35,42 +139,202 @@ impl Machine {
         for tool in HOMEBREW {
             fs::create_dir_all(root.join("homebrew").join(tool)).unwrap();
         }
+        fs::create_dir_all(root.join("bin")).unwrap();
+        for (name, script) in STAND_INS {
+            symlink(stand_in(name, script), root.join("bin").join(name)).unwrap();
+        }
+        // The git that the tests are run with. The rest of that PATH stays out: herdr may be in it.
+        let path = std::env::var_os("PATH").unwrap();
+        let git = std::env::split_paths(&path).map(|folder| folder.join("git"));
+        symlink(
+            git.into_iter().find(|git| git.is_file()).unwrap(),
+            root.join("bin/git"),
+        )
+        .unwrap();
+        write(&root.join("terminal.plist"), TERMINAL);
         let setup = Setup::in_home(&root.join("home"));
         fs::create_dir_all(root.join("home")).unwrap();
-        Machine { root, setup }
+        Machine {
+            server: root.join("server"),
+            github: root.join("github"),
+            root,
+            setup,
+        }
+    }
+
+    /// A machine with nothing but Homebrew, which can get the real chezmoi. None if there is none.
+    pub fn blank() -> Option<Self> {
+        let machine = Machine::new();
+        if !machine.use_chezmoi() {
+            return None;
+        }
+        fs::remove_dir_all(machine.root.join("homebrew")).unwrap();
+        fs::create_dir(machine.root.join("cellar")).unwrap();
+        for tool in ["chezmoi", "herdr"] {
+            let (from, to) = (machine.root.join("bin"), machine.root.join("cellar"));
+            fs::rename(from.join(tool), to.join(tool)).unwrap();
+        }
+        fs::remove_file(machine.root.join("bin/coh")).unwrap();
+        let co_herdr = machine.github.join("eozsahin1993/co-herdr");
+        write(&co_herdr.join("bin/coh"), "#!/bin/sh\n");
+        write(
+            &co_herdr.join("install.sh"),
+            "#!/bin/sh\nset -e\n[ ! -e ~/.claude/co-herdr ] || echo 'an older one is here'\n\
+             mkdir -p ~/.local/bin ~/.claude/co-herdr\nln -sf ~/co-herdr/bin/coh ~/.local/bin/coh\n",
+        );
+        for file in ["bin/coh", "install.sh"] {
+            let mode = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(co_herdr.join(file), mode).unwrap();
+        }
+        machine.git(&co_herdr, &["init", "-q", "-b", "main"]);
+        machine.git(&co_herdr, &["add", "-A"]);
+        machine.git(&co_herdr, &["commit", "-q", "-m", "x"]);
+        Some(machine)
+    }
+
+    /// A Mac out of the box: no Homebrew, and no git but the one that opens a window.
+    pub fn bare() -> Option<Self> {
+        let machine = Machine::blank()?;
+        fs::rename(machine.path("bin/brew"), machine.path("brew")).unwrap();
+        fs::remove_file(machine.path("bin/git")).unwrap();
+        Some(machine)
+    }
+
+    /// Makes an empty setup repo for this GitHub name, and gives its folder.
+    pub fn github_repo(&self, name: &str) -> PathBuf {
+        let folder = self.github.join(name).join("one-terminal-live.git");
+        fs::create_dir_all(&folder).unwrap();
+        self.git(&folder, &["init", "-q", "--bare", "-b", "main"]);
+        folder
+    }
+
+    /// From now on, both see the same GitHub.
+    pub fn share_github(&mut self, other: &Machine) {
+        self.github = other.github.clone();
     }
 
     /// A machine that is the same as the others: the setup is shared, and bat is one of its tools.
     pub fn synced() -> Self {
         let machine = Machine::new();
         machine.install("bat");
-        machine.git(&machine.root, &["init", "-q", "--bare", "server"]);
-        machine.git(&machine.root, &["clone", "-q", "server", "other"]);
-        write(&machine.other().join("theme"), "tokyo-night\n");
-        write(
-            &machine.other().join("tools"),
-            "# my own\nbat # a better cat\n",
+        machine.git(
+            &machine.root,
+            &["init", "-q", "--bare", "-b", "main", "server"],
         );
-        machine.commit_and_push(&machine.other());
-        fs::create_dir_all(machine.setup.folder.parent().unwrap()).unwrap();
-        let folder = machine.setup.folder.to_str().unwrap();
-        machine.git(&machine.root, &["clone", "-q", "server", folder]);
+        machine.git(&machine.root, &["clone", "-q", "server", "other"]);
+        let (theme, tools) = ("tokyo-night\n", "# my own\nbat # a better cat\n");
+        write(&machine.other("theme"), theme);
+        write(&machine.other("tools"), tools);
+        machine.send_from_other();
+        machine.connect();
+        machine.git(&machine.setup.repo, &["fetch", "-q"]);
+        let base = ["update-ref", "refs/one/base", "refs/remotes/origin/main"];
+        machine.git(&machine.setup.repo, &base);
+        write(&machine.setup.folder.join("theme"), theme);
+        write(&machine.setup.folder.join("tools"), tools);
         machine
     }
 
-    /// The setup folder of another machine.
-    pub fn other(&self) -> PathBuf {
-        self.root.join("other")
+    /// Another machine that syncs with the same server, and has nothing of the setup yet.
+    pub fn next(&self) -> Self {
+        let mut machine = Machine::new();
+        machine.install("bat");
+        machine.server = self.server.clone();
+        machine.share_github(self);
+        machine.connect();
+        machine
+    }
+
+    /// What `one init` will do.
+    fn connect(&self) {
+        let repo = self.setup.repo.to_str().unwrap();
+        self.git(&self.root, &["init", "-q", "--bare", "-b", "main", repo]);
+        let server = self.server.to_str().unwrap();
+        self.git(&self.setup.repo, &["remote", "add", "origin", server]);
+    }
+
+    /// Gives it the real chezmoi. See `use_tool`.
+    pub fn use_chezmoi(&self) -> bool {
+        self.use_tool("chezmoi")
+    }
+
+    /// Gives it the real one of a tool, if there is one: for chezmoi the program in
+    /// ONE_TEST_CHEZMOI, or on the PATH. False if there is none, and then says so.
+    pub fn use_tool(&self, name: &str) -> bool {
+        let path = std::env::var_os("PATH").unwrap();
+        let variable = format!("ONE_TEST_{}", name.to_uppercase());
+        let named = std::env::var_os(&variable).map(PathBuf::from);
+        let on_path = || {
+            std::env::split_paths(&path)
+                .map(|folder| folder.join(name))
+                .find(|tool| tool.is_file())
+        };
+        let Some(tool) = named.or_else(on_path) else {
+            assert!(
+                std::env::var_os("ONE_TEST_NEEDS_TOOLS").is_none(),
+                "no {name}"
+            );
+            // Not `eprintln!`: the output of tests that pass isn't shown.
+            let _ = std::io::stderr().write_all(
+                format!("SKIPPED a test: no {name}. Run ./check.sh, or set {variable}\n")
+                    .as_bytes(),
+            );
+            return false;
+        };
+        assert!(tool.is_file(), "{}", tool.display());
+        let link = self.root.join("bin").join(name);
+        let _ = fs::remove_file(&link);
+        symlink(tool, link).unwrap();
+        true
+    }
+
+    /// A program that is only on this machine.
+    pub fn program(&self, name: &str, script: &str) {
+        let file = self.root.join("bin").join(name);
+        let _ = fs::remove_file(&file);
+        write(&file, &format!("#!/bin/sh\n{script}\n"));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// A file in the setup's folder, as another machine has it in its repo.
+    pub fn other(&self, name: &str) -> PathBuf {
+        self.root.join("other/dot_config/one").join(name)
+    }
+
+    /// Sends what was changed in `other`.
+    pub fn send_from_other(&self) {
+        let folder = self.root.join("other");
+        self.git(&folder, &["add", "-A"]);
+        self.git(&folder, &["commit", "-q", "-m", "a change"]);
+        self.git(&folder, &["push", "-q", "-u", "origin", "HEAD"]);
     }
 
     /// The server's repo.
     pub fn server(&self) -> PathBuf {
-        self.root.join("server")
+        self.server.clone()
+    }
+
+    /// A file outside the home folder: of the stand-ins, for one.
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    pub fn home(&self, name: &str) -> PathBuf {
+        self.root.join("home").join(name)
+    }
+
+    /// The calls of the stand-ins since the last time.
+    pub fn calls(&self) -> Vec<String> {
+        let file = self.root.join("calls");
+        let calls = fs::read_to_string(&file).unwrap_or_default();
+        let _ = fs::remove_file(file);
+        calls.lines().map(String::from).collect()
     }
 
     /// Takes one of the tools of `one` away.
     pub fn uninstall(&self, tool: &str) {
         fs::remove_dir(self.root.join("homebrew/opt").join(tool)).unwrap();
+        let _ = fs::remove_file(self.root.join("bin").join(tool));
     }
 
     pub fn install(&self, tool: &str) {
@@ -79,7 +343,7 @@ impl Machine {
 
     /// Has the setup sync over ssh, with this shell command in place of ssh.
     pub fn use_ssh(&self, command: &str) {
-        let folder = &self.setup.folder;
+        let folder = &self.setup.repo;
         self.git(folder, &["config", "core.sshCommand", command]);
         // Or else git first runs it once to see which ssh it is.
         self.git(folder, &["config", "ssh.variant", "ssh"]);
@@ -90,6 +354,51 @@ impl Machine {
     /// Runs `one` as someone on this machine would.
     pub fn one(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()
+    }
+
+    /// Puts the settings that come with `one` in place, as `one init` will.
+    pub fn with_defaults(self) -> Self {
+        for file in OURS {
+            write(&self.home(file.path), file.text);
+        }
+        let missing = STARTS
+            .iter()
+            .filter(|start| !start.unless.iter().any(|path| self.home(path).exists()));
+        for start in missing.collect::<Vec<_>>() {
+            write(&self.home(start.file.path), start.file.text);
+        }
+        let zshrc = self.home(".zshrc");
+        let own = fs::read_to_string(&zshrc).unwrap_or_default();
+        write(&zshrc, &(own + "source ~/.config/one/shell.zsh\n"));
+        self
+    }
+
+    /// What a line prints in an interactive zsh, which mustn't print any errors. With a terminal,
+    /// as in a window, or without, as an agent has it.
+    pub fn zsh(&self, line: &str, terminal: bool) -> String {
+        let mut command = if terminal {
+            let mut command = Command::new("/usr/bin/script");
+            command.args(["-q", "/dev/null", "zsh", "-i", "-c", line]);
+            command
+        } else {
+            let mut command = Command::new("zsh");
+            command.args(["-i", "-c", line]);
+            command
+        };
+        let output = self
+            .clean(&mut command)
+            .env("TERM", "xterm-256color")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("^D\u{8}\u{8}", "")
+            .replace('\r', "")
     }
 
     /// `one`, not run yet.
@@ -106,14 +415,33 @@ impl Machine {
         String::from_utf8(output.stdout).unwrap()
     }
 
-    pub fn commit(&self, folder: &Path) {
-        self.git(folder, &["add", "-A"]);
-        self.git(folder, &["commit", "-q", "-m", "a change"]);
+    /// Runs `one` in a terminal, with someone who types these answers. What it shows, and its code.
+    pub fn typed(&self, args: &[&str], answers: &str) -> (String, i32) {
+        let mut one = self.in_terminal(args);
+        let mut shown = Vec::new();
+        for answer in answers.lines() {
+            if !wait_for_question(&mut one, &mut shown) {
+                break;
+            }
+            let stdin = one.stdin.as_mut().unwrap();
+            stdin.write_all(format!("{answer}\n").as_bytes()).unwrap();
+        }
+        let (rest, code) = ended(one);
+        (
+            String::from_utf8(shown).unwrap().replace('\r', "") + &rest,
+            code,
+        )
     }
 
-    pub fn commit_and_push(&self, folder: &Path) {
-        self.commit(folder);
-        self.git(folder, &["push", "-q", "-u", "origin", "HEAD"]);
+    /// The same, still running.
+    pub fn in_terminal(&self, args: &[&str]) -> Child {
+        let mut script = Command::new("/usr/bin/script");
+        script
+            .args(["-q", "/dev/null", env!("CARGO_BIN_EXE_one")])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        self.clean(&mut script).spawn().unwrap()
     }
 
     pub fn git(&self, folder: &Path, args: &[&str]) {
@@ -126,13 +454,26 @@ impl Machine {
 
     /// Nothing from the machine that the tests run on, but its programs.
     fn clean<'a>(&self, command: &'a mut Command) -> &'a mut Command {
+        let github = format!("url.{}/.insteadOf", self.github.display());
         command
             .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env(
+                "PATH",
+                format!(
+                    "{}:/usr/bin:/bin:/usr/sbin:/sbin",
+                    self.root.join("bin").display()
+                ),
+            )
+            .env("ROOT", &self.root)
             .env("HOME", self.root.join("home"))
             .env("HOMEBREW_PREFIX", self.root.join("homebrew"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_COUNT", "2")
+            .env("GIT_CONFIG_KEY_0", &github)
+            .env("GIT_CONFIG_VALUE_0", "https://github.com/")
+            .env("GIT_CONFIG_KEY_1", &github)
+            .env("GIT_CONFIG_VALUE_1", "git@github.com:")
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.com")
             .env("GIT_COMMITTER_NAME", "Test")
@@ -140,10 +481,56 @@ impl Machine {
     }
 }
 
+/// The program for a stand-in, the same one for all machines: macOS looks at each new program
+/// before it first runs, which takes longer than all it does. It finds its machine by ROOT.
+pub fn stand_in(name: &str, script: &str) -> PathBuf {
+    let text = format!("#!/bin/sh\necho \"{name} $*\" >>\"$ROOT/calls\"\n{script}\n");
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stand-ins");
+    let file = folder.join(name);
+    if fs::read_to_string(&file).ok().as_ref() != Some(&text) {
+        // Other tests may run it right now, or write it too.
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let new = folder.join(format!("{name}-{}-{count}", std::process::id()));
+        write(&new, &text);
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(&new, &file).unwrap();
+    }
+    file
+}
+
 impl Drop for Machine {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+/// Reads until `one` asks something. False if it ends without that.
+pub fn wait_for_question(one: &mut Child, shown: &mut Vec<u8>) -> bool {
+    let start = shown.len();
+    let mut byte = [0];
+    while !shown[start..].ends_with(b"[y/n] ") {
+        if one.stdout.as_mut().unwrap().read(&mut byte).unwrap() == 0 {
+            return false;
+        }
+        shown.push(byte[0]);
+    }
+    true
+}
+
+/// Waits for one that runs in a terminal. No more answers: a question then fails.
+pub fn ended(mut one: Child) -> (String, i32) {
+    let mut shown = Vec::new();
+    if wait_for_question(&mut one, &mut shown) {
+        drop(one.stdin.take());
+    }
+    one.stdout
+        .as_mut()
+        .unwrap()
+        .read_to_end(&mut shown)
+        .unwrap();
+    let code = one.wait().unwrap().code().unwrap();
+    (String::from_utf8(shown).unwrap().replace('\r', ""), code)
 }
 
 /// Writes a file, and the folders it is in.

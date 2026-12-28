@@ -1,0 +1,2 @@
+# _one_split <pane> <right|down> <share that stays> <folder>: splits a herdr pane, and prints the new one
+herdr pane split "$1" --direction "$2" --ratio "$3" --cwd "$4" --no-focus | jq -r .result.pane.pane_id

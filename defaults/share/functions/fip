@@ -1,0 +1,16 @@
+# fip <host> <port>...: makes ports of another machine this one's, over ssh
+emulate -L zsh
+(( ! $+commands[fip] )) || { command fip "$@"; return }  # theirs, from after ours
+if (( $# < 2 )); then
+  print -u2 'Usage: fip <host> <port>...'
+  return 1
+fi
+local host=$1 port
+shift
+for port in "$@"; do
+  if [[ $port != <1-65535> ]]; then
+    print -u2 "fip: $port isn't a port"
+    return 1
+  fi
+  ssh -f -N -L "${port}:localhost:${port}" "$host" && print "localhost:${port} is now ${host}:${port}"
+done

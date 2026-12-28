@@ -1,0 +1,6 @@
+# Made-up passwords in the tests of keys.rs, in a commit that is pushed. They are put together there now.
+300cb7645caead635d8fa784fb54186b8c26c648:src/core/keys.rs:curl-auth-user:351
+300cb7645caead635d8fa784fb54186b8c26c648:src/core/keys.rs:curl-auth-user:352
+300cb7645caead635d8fa784fb54186b8c26c648:src/core/keys.rs:generic-api-key:349
+300cb7645caead635d8fa784fb54186b8c26c648:src/core/keys.rs:generic-api-key:371
+300cb7645caead635d8fa784fb54186b8c26c648:tests/sync.rs:curl-auth-user:1733

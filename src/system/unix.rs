@@ -1,12 +1,17 @@
 //! What every Unix has in common: running a program for a limited time, and stopping it
-//! together with the programs that it started.
+//! together with the programs that it started. And who may use a file.
 
+use std::fs::{self, DirBuilder};
 use std::io;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::core::Access;
 
 const SIGHUP: i32 = 1;
 const SIGINT: i32 = 2;
@@ -20,10 +25,16 @@ const IGNORED: usize = 1;
 /// How long a program gets to clean up once it is asked to stop.
 const GRACE: Duration = Duration::from_millis(300);
 
+#[cfg(target_os = "macos")]
+type Mode = u16;
+#[cfg(not(target_os = "macos"))]
+type Mode = u32;
+
 unsafe extern "C" {
     fn kill(pid: i32, signal: i32) -> i32;
     fn raise(signal: i32) -> i32;
     fn signal(signal: i32, handler: usize) -> usize;
+    fn umask(mask: Mode) -> Mode;
 }
 
 /// The signal that `one` itself was stopped with, or 0.
@@ -79,6 +90,50 @@ fn run(command: &mut Command, limit: Duration) -> io::Result<Option<ExitStatus>>
     unsafe { kill(group, SIGKILL) };
     child.wait()?;
     Ok(None)
+}
+
+/// See `core::System::access`.
+pub fn access(file: &Path) -> io::Result<Access> {
+    const OTHERS_READ: u32 = 0o004;
+    let about = fs::metadata(file)?;
+    let mode = about.permissions().mode();
+    // SAFETY: plain system calls. There is no other way to ask for it than to set it.
+    let mask = unsafe {
+        let mask = umask(0o077);
+        umask(mask);
+        mask
+    };
+    Ok(Access {
+        private: (mask & (OTHERS_READ as Mode) == 0).then_some(mode & OTHERS_READ == 0),
+        executable: mode & 0o100 != 0,
+        has_twin: about.is_file() && about.nlink() > 1,
+    })
+}
+
+/// See `core::System::private_folder`.
+pub fn private_folder(folder: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(folder)
+}
+
+/// See `core::System::remove_folder`.
+pub fn remove_folder(folder: &Path) -> io::Result<()> {
+    fn open(folder: &Path) -> io::Result<()> {
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                open(&entry.path())?;
+            }
+        }
+        Ok(())
+    }
+    open(folder)?;
+    fs::remove_dir_all(folder)
+}
+
+/// See `core::System::link`.
+pub fn link(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(from, to)
 }
 
 #[cfg(test)]

@@ -3,14 +3,17 @@
 use std::fmt;
 use std::io;
 
-use super::git::{Fetched, Git};
-use super::{Setup, System};
+use super::git::{Fetched, Git, SERVER};
+use super::sync::{BASE, changed_here};
+use super::{App, Setup, System, defaults, json};
 
 #[derive(Debug, PartialEq)]
 pub struct Status {
     pub shared_theme: Option<String>,
     pub own_theme: Option<String>,
     pub missing_tools: Vec<String>,
+    /// The settings that come with `one` are here as another version of it has them.
+    pub old_defaults: bool,
     pub sync: Sync,
 }
 
@@ -30,49 +33,105 @@ pub enum Sync {
 #[derive(Debug, PartialEq)]
 pub enum Version {
     Compared {
-        to_send: usize,
         to_get: usize,
     },
     /// The server has nothing yet.
     NeverSent,
-    /// The setup is on an older commit, not on a branch.
-    Detached,
-    /// The server has a setup, but this branch isn't tied to it.
-    Untied,
-    /// The branch that this one is tied to is gone from the server.
+    /// The server had it before, but not any more.
     Gone,
 }
 
-pub fn status(setup: &Setup, system: &dyn System) -> io::Result<Status> {
+pub fn status(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Status> {
     let mut missing_tools = setup.tools()?;
     missing_tools.retain(|tool| !system.has(tool));
     Ok(Status {
         shared_theme: setup.shared_theme()?,
         own_theme: setup.own_theme()?,
         missing_tools,
-        sync: sync(setup, system)?,
+        old_defaults: setup.home.join(defaults::FOLDER).is_dir() && !defaults::has_ours(setup),
+        sync: sync(setup, system, apps)?,
     })
 }
 
-fn sync(setup: &Setup, system: &dyn System) -> io::Result<Sync> {
+fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Sync> {
     if !setup.is_shared() {
         return Ok(Sync::Off);
     }
-    let git = Git::new(&setup.folder);
+    if let Some(how) = system.no_git() {
+        return Err(io::Error::other(how));
+    }
+    let git = Git::new(&setup.repo);
     let fetched = git.fetch_for_status(system)?;
-    let state = git.state()?;
-    let version = match state.ahead_behind {
-        Some((to_send, to_get)) => Version::Compared { to_send, to_get },
-        None if state.detached => Version::Detached,
-        None if !git.is_on_server()? => Version::NeverSent,
-        None if state.has_upstream => Version::Gone,
-        None => Version::Untied,
+    let refs = git.refs()?;
+    let version = match (refs.get(BASE), refs.get(SERVER)) {
+        (base, Some(server)) if base == Some(server) => Version::Compared { to_get: 0 },
+        (base, Some(server)) => Version::Compared {
+            // At least one: the server may have gone back to an older commit.
+            to_get: git.count(base.map(String::as_str), server)?.max(1),
+        },
+        (None, None) => Version::NeverSent,
+        (Some(_), None) => Version::Gone,
     };
     Ok(Sync::On {
-        changed: state.changed,
+        changed: changed_here(setup, system, apps)?,
         fetched,
         version,
     })
+}
+
+impl Status {
+    /// For scripts and agents, on one line. The keys are always the same; without syncing, all that
+    /// is about it is null. skills/one/SKILL.md says what they mean.
+    pub fn to_json(&self) -> String {
+        let word = |word| json::string(word);
+        let null = || "null".to_string();
+        let own = self.own_theme.as_deref();
+        let shared = self.shared_theme.as_deref();
+        let (changed, server, version) = match &self.sync {
+            Sync::Off => (null(), null(), null()),
+            Sync::On {
+                changed,
+                fetched,
+                version,
+            } => (
+                json::array(changed.iter().map(String::as_str)),
+                word(match fetched {
+                    Fetched::Yes => "reached",
+                    Fetched::WantsLogin => "wants-login",
+                    Fetched::NotFound => "not-found",
+                    Fetched::NotReached => "not-reached",
+                }),
+                word(match version {
+                    Version::Compared { .. } => "compared",
+                    Version::NeverSent => "never-sent",
+                    Version::Gone => "gone-from-server",
+                }),
+            ),
+        };
+        let (to_get, to_send) = match &self.sync {
+            Sync::On {
+                changed,
+                version: Version::Compared { to_get },
+                ..
+            } => (to_get.to_string(), changed.len().to_string()),
+            _ => (null(), null()),
+        };
+        let missing = self.missing_tools.iter().map(String::as_str);
+        let status = json::object(&[
+            ("theme", json::string_or_null(own.or(shared))),
+            ("own_theme", json::string_or_null(own)),
+            ("shared_theme", json::string_or_null(shared)),
+            ("missing_tools", json::array(missing)),
+            ("old_defaults", self.old_defaults.to_string()),
+            ("syncs", (self.sync != Sync::Off).to_string()),
+            ("changed", changed),
+            ("server", server),
+            ("version", version),
+            ("to_get", to_get),
+            ("to_send", to_send),
+        ]);
+        status + "\n"
+    }
 }
 
 impl fmt::Display for Status {
@@ -94,6 +153,14 @@ impl fmt::Display for Status {
                 Sync::On { .. } => "one pull",
             };
             writeln!(f, "tools    missing: {missing}  ({hint})")?;
+        }
+        if self.old_defaults {
+            let command = if self.sync == Sync::Off {
+                "one init"
+            } else {
+                "one pull"
+            };
+            writeln!(f, "defaults from another version of `one`: {command}")?;
         }
         self.sync.fmt(f)
     }
@@ -123,30 +190,21 @@ impl fmt::Display for Sync {
                     }
                 }
                 match version {
-                    Version::Compared { to_send, to_get } => {
+                    Version::Compared { to_get } => {
                         if *to_get > 0 {
                             writeln!(f, "version  {to_get} to get: one pull")?;
                         }
-                        if *to_send > 0 {
-                            writeln!(f, "version  {to_send} to send: one push")?;
-                        }
-                        if *fetched == Fetched::Yes && *to_get == 0 && *to_send == 0 {
+                        if *fetched == Fetched::Yes && *to_get == 0 {
                             writeln!(f, "version  up to date")?;
                         }
                         Ok(())
                     }
                     Version::NeverSent => writeln!(f, "version  never sent: one push"),
-                    Version::Detached => {
-                        writeln!(f, "version  can't compare: the setup isn't on a branch")
-                    }
                     Version::Gone => {
                         writeln!(
                             f,
-                            "version  can't compare: the branch is gone from the server"
+                            "version  can't compare: your setup is gone from the server"
                         )
-                    }
-                    Version::Untied => {
-                        writeln!(f, "version  can't compare: the branch has no upstream")
                     }
                 }
             }

@@ -1,0 +1,199 @@
+# Builds, tests and prepares a release: docs/release.md. By hand on a branch, that is all.
+# On a version tag it also publishes, once the user has set the variable PUBLISH and said yes to
+# the environment `release`.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+# Each job names what it needs.
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      list: ${{ steps.read.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: echo "list=$(jq -c . packaging/targets.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: targets
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.list) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
+      - run: ./check.sh test
+      - run: cargo build --release --locked --target "$TARGET"
+      - run: |
+          mkdir -p "built/$TARGET"
+          cp "target/$TARGET/release/one" "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "built/$TARGET"
+          "built/$TARGET/one" --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-${{ matrix.target }}
+          path: built
+          if-no-files-found: error
+
+  prepare:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::The tag isn't on main"; exit 1; }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-*
+          path: built
+          merge-multiple: true
+      # With a tag, it stops if that isn't the version, or if a license or the owner is missing.
+      - run: node packaging/pack.mjs built release ${TAG:+"$TAG"}
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - run: node packaging/try.mjs release
+      - run: node packaging/try-install.mjs release
+      - run: brew style release/brew/*.rb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+
+  # The three that publish wait together, so one yes to the environment is for all of them. None of
+  # them checks out or runs code of this repo. Each may run again: what is out already is left alone.
+  github:
+    needs: prepare
+    if: github.ref_type == 'tag' && vars.PUBLISH == 'yes' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - run: |
+          # One that was cut off while it sent the files is a draft, which nobody sees.
+          if [[ $(gh release view "$TAG" --json isDraft --jq .isDraft) == true ]]; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release view "$TAG" ||
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes github/*
+
+  npm:
+    needs: prepare
+    if: github.ref_type == 'tag' && vars.PUBLISH == 'yes' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    # No token is stored: npm knows this workflow by what GitHub says about it.
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      # From the last name to the first: the programs come before the package that asks for them.
+      - run: |
+          printf '%s\n' npm/*.tgz | sort -r | while read -r file; do
+            package=$(tar -xzOf "$file" package/package.json | jq -r '.name + "@" + .version')
+            if [[ -n $(npm view "$package" version 2>/dev/null) ]]; then
+              echo "$package is out already"
+            else
+              npm publish "./$file" --access public < /dev/null
+            fi
+          done
+
+  homebrew:
+    needs: prepare
+    if: github.ref_type == 'tag' && vars.PUBLISH == 'yes' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions: {}
+    env:
+      TAG: ${{ github.ref_name }}
+      FILES: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+      TAP: git@github.com:${{ github.repository_owner }}/homebrew-tap.git
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      # The formula names these files, so they have to be there, and be the same.
+      - run: |
+          mkdir files && cd files
+          while read -r _ file; do
+            curl -fsSL --retry 30 --retry-delay 10 --retry-all-errors -o "$file" "$FILES/$file"
+          done < ../github/SHA256SUMS
+          sha256sum -c ../github/SHA256SUMS
+      # A key that opens the tap's repo and nothing else.
+      - run: |
+          install -m 700 -d ~/.ssh
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > ~/.ssh/known_hosts
+          (umask 077 && printf '%s\n' "$TAP_KEY" > ~/.ssh/id_ed25519)
+          git clone --depth 1 "$TAP" tap
+          mkdir -p tap/Formula
+          # An old run that is started again doesn't take people back.
+          there=$(grep -hoE '/download/v[0-9.]+/' tap/Formula/one-terminal.rb 2>/dev/null | head -1 | tr -d '/a-z' || true)
+          if [[ $(printf '%s\n' "$there" "${TAG#v}" | sort -V | tail -1) != "${TAG#v}" ]]; then
+            echo "::error::The tap has $there already, which is newer"
+            exit 1
+          fi
+          cp brew/*.rb tap/Formula/
+          cd tap
+          git add Formula
+          if git diff --cached --quiet; then
+            echo "the tap has it already"
+            exit
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "one-terminal $TAG"
+          git push origin HEAD
+        env:
+          TAP_KEY: ${{ secrets.TAP_KEY }}

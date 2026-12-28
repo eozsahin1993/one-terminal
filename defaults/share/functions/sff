@@ -1,0 +1,9 @@
+# sff <host:folder>: picks a file, newest first, and copies it to another machine
+emulate -L zsh
+(( ! $+commands[sff] )) || { command sff "$@"; return }  # theirs, from after ours
+if (( $# == 0 )); then
+  print -u2 'Usage: sff <destination> (e.g. sff host:/tmp/)'
+  return 1
+fi
+local file
+file=$(print -rl -- **/*(.omN) | ff) && [[ -n $file ]] && scp "$file" "$1"
