@@ -1,0 +1,16 @@
+[package]
+name = "one-terminal"
+version = "0.1.0"
+edition = "2024"
+description = "One terminal on every machine: your tools, theme and settings, kept the same"
+# Installed with npm or brew, not from crates.io.
+publish = false
+
+[[bin]]
+name = "one"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -12,8 +12,24 @@ The project is **one-terminal**, the command is `one`.
 
 ## Two parts
 
-- **The program**: this repo. Installed and updated with the system's package manager. Written in Rust.
-- **Your setup**: a private git repo of each person's own, with only their settings. No forks, so nothing to merge when the program gets better.
+- **The program**: this repo. Written in Rust. Installed and updated with npm or brew; the npm package carries ready-built programs, so nobody needs Rust. A package never has personal settings in it.
+- **Your setup**: a private git repo of each person's own, with only their settings, usually on GitHub. Not a fork: a fork of a public repo is always public on GitHub, and there would be something to merge each time the program gets better.
+
+The program can become open source. So nothing of anyone's own setup may be in this repo or its history.
+
+## Sync
+
+Some people won't want to give their settings away at all, or to let a tool into their GitHub. So `one` does as chezmoi does, and syncs with the person's own git. Why, and what else was tried: [github-app.md](github-app.md).
+
+- Nothing leaves the machine until `one init`. Without it, everything but syncing works.
+- `one` runs plain git, with the login that git already has on that machine. It never asks for access to GitHub, keeps no token, and doesn't need `gh`. If git can't sign in, `one` says so, and how to fix it.
+- No GitHub App. No key per machine either: overkill. Who wants GitHub to hold a machine to the one repo can add a deploy key by hand, for a work laptop for example.
+- The setup repo is private, and on GitHub it has the same name for everyone: `one-terminal-live`. The person makes it once, from a link that fills in GitHub's form: `https://github.com/new?name=one-terminal-live&visibility=private`.
+- `one init <GitHub name>` takes it, on each machine, and finds it by that name. The short name means HTTPS, and an option picks SSH.
+- `one init <git address>` takes a repo anywhere else: any address that git understands, another machine over SSH too.
+- `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
+- `one push` sends only the setup folder. It shows what it would send, asks, stops at a key or token, and refuses a public repo.
+- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines and new tools before they run.
 
 ## Commands
 
@@ -21,18 +37,17 @@ As git's, where git has a word for it.
 
 | | |
 |---|---|
-| `one init [<git address>]` | makes a private repo for your setup, or takes the one you have. Through `gh`; any git address works too |
+| `one init <GitHub name or git address>` | takes the private repo that you made for your setup, and syncs with it from then on |
 | `one status` | how this machine differs from the others |
 | `one pull` | gets the newest setup and installs what's missing |
 | `one diff` | what you changed here |
-| `one push` | shows what would be sent, asks, and sends it. Stops at a key or token. Its commits don't carry the machine's own git address |
+| `one push` | shows what would be sent, asks, and sends it: see Sync. Its commits don't carry the machine's own git address |
 | `one back` | undoes the last change to your setup, on this machine only. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
 
 - Everything happens when the user asks for it: no background sync.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
 - Each machine keeps its own `~/.zshrc`; `one` adds one line to it, which loads the shared part.
-- A machine without a GitHub login can sync through another machine over SSH.
 
 ## Themes
 
@@ -60,11 +75,17 @@ The core knows nothing about the operating system, so another one can be added w
 - Terminal lets only its own windows change a profile that it already has, or an open window: not a process inside herdr.
 - macOS needs a few seconds to see a font that was just installed.
 - Background jobs can't read `~/Documents`.
-- `gh` with a limited token can't create or rename a repo: say what to do by hand.
 - A push to another machine's checked out folder needs `receive.denyCurrentBranch=updateInstead` there, and fails while that one has changes of its own.
+
+## Later
+
+- Once sync works, `one` should be able to replace a dotfiles repo as well. That needs settings that go to some machines only.
 
 ## Open
 
-- What each person's private repo is called: `my-terminal` is the proposal, so that it isn't mistaken for this one.
-- How Neovim takes the rarer themes. The user has LazyVim; its settings aren't in the model yet.
+- How `one init` and `one push` notice that a repo is public, without `gh`. For GitHub, asking for the repo without a login would do: if it can be seen, it's public. For a repo elsewhere there is no such way yet.
+- How someone without a setup installs what's missing, as everything but syncing works without `one init`. For now `one status` points to `one init`.
+- Whether `one pull` shows what is new before it runs: the proposal under Sync.
+- Which license the program gets.
+- How Neovim takes the rarer themes.
 - How the bash model is replaced without a gap.
