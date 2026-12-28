@@ -12,7 +12,7 @@ Both of Omarchy's repos that something is taken from are MIT. Their notices come
 
 | In this repo | On the machine | Whose |
 |---|---|---|
-| `defaults/share/` | `~/.local/share/one/` | ours: each version of `one` replaces all of it |
+| `defaults/share/` | `~/.local/share/one/defaults/` | ours: each version of `one` replaces all of it. Only this folder: the setup's own repo is beside it |
 | `defaults/home/` | the home folder | theirs: a start, written only where there is none, and never again |
 
 `src/core/defaults.rs` has the list of both, for `one init`. It also says which other files mean that someone has their own already: any `~/.config/nvim`, or a `~/.tmux.conf`.
@@ -25,10 +25,10 @@ Theirs load ours first, so what is in theirs wins:
 | `~/.config/nvim/init.lua` | `nvim/` | in `lua/plugins/` and `lua/config/` beside it |
 | `~/.config/git/config` | `git.conf` | below the include, or in `~/.gitconfig` |
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
-| `~/.config/starship.toml`, if they make one | in its place, `starship.toml` | there: copy ours to start from it |
+| `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml` | there: copy ours to start from it. The first one syncs |
 | `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | nothing: these tools can't load a second file | anywhere in it. An update of `one` can't change these |
 
-In the shell, what `~/.zshrc` has set before our line stays too: an alias, function or program of the same name, a prompt, completion, `EDITOR`, `BAT_THEME`. One exception: vi keys. zsh turns them on by itself when `EDITOR` is nvim, and ours turns them off again. Who wants them puts `bindkey -v` in `~/.config/one/shell.zsh`.
+In the shell, what `~/.zshrc` has set before our line stays too: an alias, function or program of the same name, the arrow keys, vi keys, a prompt, completion, `EDITOR`, `BAT_THEME`.
 
 ## What is taken
 

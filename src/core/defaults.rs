@@ -18,7 +18,7 @@ pub struct Start {
 macro_rules! ours {
     ($path:literal) => {
         File {
-            path: concat!(".local/share/one/", $path),
+            path: concat!(".local/share/one/defaults/", $path),
             text: include_str!(concat!("../../defaults/share/", $path)),
         }
     };
@@ -37,7 +37,7 @@ macro_rules! start {
 }
 
 /// Ours: each version of `one` puts its own in their place, and takes away what else is in
-/// `~/.local/share/one`.
+/// that folder.
 pub const OURS: &[File] = &[
     ours!("LICENSES.md"),
     ours!("functions/_one_split"),

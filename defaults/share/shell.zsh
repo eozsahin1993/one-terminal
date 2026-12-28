@@ -18,15 +18,25 @@ path=(~/.local/bin $path)
 fpath+=($_one/functions)
 
 # --- Keys and history. Without a terminal, as in an agent's shell, there is nothing to set.
-if [[ -o zle ]]; then
-  # zsh takes vi's keys if EDITOR has "vi" in it, as nvim does.
-  [[ $VISUAL$EDITOR != *vi* ]] || bindkey -e
-  # Up and down search for what is typed already
-  autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
-  zle -N up-line-or-beginning-search
-  zle -N down-line-or-beginning-search
-  bindkey '^[[A' up-line-or-beginning-search '^[OA' up-line-or-beginning-search
-  bindkey '^[[B' down-line-or-beginning-search '^[OB' down-line-or-beginning-search
+if [[ -t 0 && -o zle ]]; then
+  # zsh takes vi's keys by itself if EDITOR has "vi" in it, as the nvim from below has in a shell
+  # inside a shell. Not if ~/.zshrc asks for them.
+  if [[ $EDITOR == nvim && -z $VISUAL && "$(<${ZDOTDIR:-~}/.zshrc)" != *(bindkey -v|vi-mode)* ]] 2>/dev/null; then
+    bindkey -e
+  fi
+  # Up and down search for what is typed already, if they are still zsh's or macOS's
+  _one_keys="$(bindkey '^[[A'; bindkey '^[OA'; bindkey '^[[B'; bindkey '^[OB')"
+  for _one_name in {up,down}-line-or-{history,search} undefined-key; do
+    _one_keys=${_one_keys//\" $_one_name/}
+  done
+  if [[ $_one_keys != *'" '* ]]; then
+    autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+    zle -N up-line-or-beginning-search
+    zle -N down-line-or-beginning-search
+    bindkey '^[[A' up-line-or-beginning-search '^[OA' up-line-or-beginning-search
+    bindkey '^[[B' down-line-or-beginning-search '^[OB' down-line-or-beginning-search
+  fi
+  unset _one_keys
 fi
 : ${HISTFILE:=~/.zsh_history}
 (( HISTSIZE >= 32768 )) || HISTSIZE=32768
@@ -46,7 +56,14 @@ fi
 # Only once, also in a shell inside a shell
 [[ $FZF_DEFAULT_OPTS == *--color=* ]] ||
   export FZF_DEFAULT_OPTS="--color=16 --height=40% --layout=reverse${FZF_DEFAULT_OPTS:+ $FZF_DEFAULT_OPTS}"
-[[ -n $STARSHIP_CONFIG || -e ~/.config/starship.toml ]] || export STARSHIP_CONFIG=$_one/starship.toml
+# The first prompt that is there: theirs, which syncs, starship's usual place, ours
+if [[ -z $STARSHIP_CONFIG || $STARSHIP_CONFIG == $_one/starship.toml ]]; then
+  for _one_name in ~/.config/one/starship.toml ~/.config/starship.toml $_one/starship.toml; do
+    [[ -r $_one_name ]] || continue
+    export STARSHIP_CONFIG=$_one_name
+    break
+  done
+fi
 
 # _one_load <tool> <arguments>: runs the shell lines that a tool prints. They are kept until the
 # tool changes, as starting each tool for them takes longer than all the rest here.
@@ -66,7 +83,7 @@ function _one_load {
   source $kept
 }
 
-if [[ -o zle && $TERM != dumb ]]; then
+if [[ -t 0 && -o zle && $TERM != dumb ]]; then
   if (( ! $+functions[compdef] )); then
     [[ ! -d $HOMEBREW_PREFIX/share/zsh/site-functions ]] || fpath+=($HOMEBREW_PREFIX/share/zsh/site-functions)
     autoload -Uz compinit
@@ -93,7 +110,13 @@ if [[ -o zle && $TERM != dumb ]]; then
     '%m%# ' | '%n@%m %1~ %# ') (( $+functions[p10k] )) || _one_load starship init zsh --print-full-init ;;
   esac
 fi
-(( $+functions[z] + $+aliases[z] )) || _one_load zoxide init zsh  # z <part of a folder's name>
+if (( $+functions[z] + $+aliases[z] == 0 )); then
+  _one_zi=$aliases[zi]
+  _one_load zoxide init zsh  # z <part of a folder's name>
+  # It takes zi too, which zinit has
+  [[ -z $_one_zi ]] || alias zi=$_one_zi
+  unset _one_zi
+fi
 
 # --- Short commands. ls, cd and all other names that macOS has stay as they are, for scripts and agents.
 function _one_free { (( $+aliases[$1] + $+functions[$1] + $+commands[$1] + $+builtins[$1] == 0 )) }

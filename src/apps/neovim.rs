@@ -60,8 +60,9 @@ impl App for Neovim {
             return Ok(Took::new("not installed"));
         }
         let loads_ours = fs::read_to_string(&self.init).is_ok_and(|init| {
-            init.lines()
-                .any(|line| line.contains("one/nvim/init.lua") && !line.trim().starts_with("--"))
+            init.lines().any(|line| {
+                line.contains("one/defaults/nvim/init.lua") && !line.trim().starts_with("--")
+            })
         });
         Ok(if loads_ours {
             Took::new("switched, open windows too")

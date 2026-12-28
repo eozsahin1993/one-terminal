@@ -2,4 +2,4 @@
 
 # What comes with `one`. Everything below it wins over it.
 [include]
-	path = ~/.local/share/one/git.conf
+	path = ~/.local/share/one/defaults/git.conf

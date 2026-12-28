@@ -3,6 +3,7 @@
 mod common;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use common::{Machine, write};
@@ -34,7 +35,11 @@ fn every_file_in_the_folder_is_in_the_program() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("defaults");
     let mut ours: Vec<_> = OURS
         .iter()
-        .map(|file| file.path.strip_prefix(".local/share/one/").unwrap())
+        .map(|file| {
+            file.path
+                .strip_prefix(".local/share/one/defaults/")
+                .unwrap()
+        })
         .collect();
     ours.sort_unstable();
     assert_eq!(files(&folder.join("share")), ours);
@@ -46,6 +51,10 @@ fn every_file_in_the_folder_is_in_the_program() {
 #[test]
 fn a_shell_starts_without_errors_and_has_the_commands() {
     let machine = Machine::new().with_defaults();
+    // As the real one, whose lines are an error without a terminal.
+    let fzf = machine.path("bin/fzf");
+    write(&fzf, "#!/bin/sh\necho 'options=(zle on)'\n");
+    fs::set_permissions(&fzf, fs::Permissions::from_mode(0o755)).unwrap();
     for terminal in [true, false] {
         let names = "whence -w l ll la lt n g lg cx ff ga gd hdl hsl | sort";
         assert_eq!(
@@ -105,8 +114,36 @@ fn what_is_there_already_stays() {
 }
 
 #[test]
+fn keys_that_someone_chose_stay() {
+    let keys = "bindkey -lL main; bindkey '^[[A'";
+    let machine = Machine::new().with_defaults();
+    let ours = "bindkey -A emacs main\n\"^[[A\" up-line-or-beginning-search\n";
+    assert_eq!(machine.zsh(keys, true), ours);
+    // zsh would take vi's keys here by itself.
+    let inside = format!("EDITOR=nvim zsh -i -c {keys:?}");
+    assert_eq!(machine.zsh(&inside, true), ours);
+
+    let machine = Machine::new();
+    write(
+        &machine.home(".zshrc"),
+        "bindkey -v\nbindkey '^[[A' beep\nexport EDITOR=nvim\n",
+    );
+    let machine = machine.with_defaults();
+    let theirs = "bindkey -A viins main\n\"^[[A\" beep\n";
+    assert_eq!(machine.zsh(keys, true), theirs);
+    assert_eq!(machine.zsh(&inside, true), theirs);
+}
+
+#[test]
 fn what_someone_adds_wins() {
     let machine = Machine::new().with_defaults();
+    let prompt = || machine.zsh("print $STARSHIP_CONFIG", false);
+    assert!(prompt().ends_with("/.local/share/one/defaults/starship.toml\n"));
+    write(&machine.home(".config/starship.toml"), "");
+    assert!(prompt().ends_with("/.config/starship.toml\n"));
+    write(&machine.home(".config/one/starship.toml"), "");
+    assert!(prompt().ends_with("/.config/one/starship.toml\n"));
+
     let own = machine.home(".config/one/shell.zsh");
     let text = fs::read_to_string(&own).unwrap() + "alias ll='mine'\n";
     write(&own, &text);

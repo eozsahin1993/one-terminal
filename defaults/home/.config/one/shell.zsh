@@ -2,5 +2,5 @@
 # What is only for one machine goes in its ~/.zshrc. Never put a key or a password here.
 
 # What comes with `one`. Everything below this line wins over it.
-source ~/.local/share/one/shell.zsh
+source ~/.local/share/one/defaults/shell.zsh
 

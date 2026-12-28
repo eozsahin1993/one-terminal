@@ -19,7 +19,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.config/one/` | the setup, a git repo after `one init`. `theme` has the theme's name, `tools` one tool on a line |
 | `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own |
 | `~/.local/state/one/nvim.lua` | the theme for Neovim |
-| `~/.local/share/one/` | the settings that come with `one`, replaced by each version |
+| `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
 A machine's own theme isn't in the setup folder, so what git calls changed there is what `one push` would send.

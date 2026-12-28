@@ -1,6 +1,6 @@
 # The prompt that comes with `one`: folder, branch, and what isn't committed or pushed.
 # `one` replaces this file when it updates. For a prompt of your own, copy it to
-# ~/.config/starship.toml, which wins.
+# ~/.config/one/starship.toml, which wins, and goes to all your machines.
 add_newline = true
 format = "$directory$git_branch$git_status$cmd_duration$line_break$character"
 
