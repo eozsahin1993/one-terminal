@@ -11,7 +11,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
-| `packaging/` | what npm and Homebrew get, made from built programs: [release.md](release.md) |
+| `packaging/` | what npm, Homebrew and `install.sh` get, and that script, made from built programs: [release.md](release.md) |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
 
 ## On a machine
@@ -23,6 +23,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` will make it, with the remote `origin` |
 | `~/.local/state/one/nvim.lua` | the theme for Neovim |
 | `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it. Only this folder: `setup.git` is beside it |
+| `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
 A machine's own theme isn't in the setup folder, so `one push` doesn't send it unasked.
@@ -73,9 +74,9 @@ This has files of its own, and shares only its lines in `src/main.rs`, `src/core
 
 | Part | What |
 |---|---|
-| `lint` | `cargo fmt` and `cargo clippy`, no warnings |
+| `lint` | `cargo fmt`, `cargo clippy` and `shellcheck`, no warnings |
 | `test` | all tests, with the real chezmoi, Neovim, starship, fzf and zoxide, in the versions in `packaging/tools.sh` |
-| `package` | the npm packages: built, installed in a throwaway folder, and run |
+| `package` | the npm packages: built, installed in a throwaway folder, and run. `install.sh` against a stand-in for GitHub, also cut off at any line |
 | `secrets` | keys, home folders and addresses in every commit, and its message, that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
 | `linux` | on Linux only: what works there |
 

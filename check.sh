@@ -11,6 +11,9 @@ cd "$(dirname "$0")"
 lint() {
   cargo fmt --check
   cargo clippy --locked --all-targets -- -D warnings
+  local tools
+  tools=$(packaging/tools.sh shellcheck)
+  "$tools/shellcheck" check.sh packaging/*.sh themes/*.sh
 }
 
 test() {
@@ -31,6 +34,7 @@ package() {
   cp "$(rustc --print sysroot)"/share/doc/rust*/COPYRIGHT-library.html "$built/$target"
   node packaging/pack.mjs "$built" "$out"
   node packaging/try.mjs "$out"
+  node packaging/try-install.mjs "$out"
 }
 
 secrets() {

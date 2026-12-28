@@ -5,7 +5,7 @@
 // <built> has a folder for each target in targets.json (without a tag, some will do), with the
 // program `one` in it, and Rust's own notices, COPYRIGHT-library.html. <out> gets:
 //   npm/     one package per target with the program, and the one that people install
-//   github/  one archive per target, for the formula, and SHA256SUMS
+//   github/  one archive per target, for the formula and install.sh, SHA256SUMS, and install.sh
 //   brew/    the formula
 //
 // With a tag it also checks that this may be published. Runs on macOS: it uses its tar.
@@ -37,6 +37,7 @@ if (tag) {
   if (tag !== `v${version}`) stop(`the tag is ${tag}, but Cargo.toml says ${version}`);
   if (!/^\d+\.\d+\.\d+$/.test(version)) stop(`${version} is only to try: everyone would get it`);
   if (owner === "OWNER") stop("Cargo.toml still has OWNER in `repository`");
+  if (fs.readFileSync(join(root, "README.md"), "utf8").includes("OWNER")) stop("README.md still has OWNER in it");
   if (!license || !fs.existsSync(join(root, "LICENSE"))) {
     stop("no license yet: it needs `license` in Cargo.toml, and the file LICENSE");
   }
@@ -76,6 +77,13 @@ fs.writeFileSync(
   join(out, "github/SHA256SUMS"),
   archives.map(({ sha256, archive }) => `${sha256}  ${archive}\n`).join(""),
 );
+
+const install = fs
+  .readFileSync(join(root, "packaging/install.sh"), "utf8")
+  .replaceAll("REPOSITORY", repository)
+  .replaceAll("NPM_NAME", npmName)
+  .replaceAll("VERSION", version);
+fs.writeFileSync(join(out, "github/install.sh"), install);
 
 const main = join(work, "main");
 fs.mkdirSync(main);
