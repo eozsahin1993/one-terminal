@@ -22,6 +22,8 @@ pub enum Fetched {
     Yes,
     /// It did, but wants a password, a key's passphrase, or a yes to a server that is new here.
     WantsLogin,
+    /// It did, but has no such repo, or doesn't show it to this login.
+    NotFound,
     NotReached,
 }
 
@@ -52,12 +54,13 @@ impl<'a> Git<'a> {
     pub fn fetch_for_status(&self, system: &dyn System) -> io::Result<Fetched> {
         let mut said = nameless_file()?;
         // Without --prune, a branch that is gone from the server would still look up to date.
-        let mut fetch = self.command(&["fetch", "--quiet", "--prune"]);
+        // Tags stay in any case: git may be set to prune those too, also ones that are only here.
+        let mut fetch = self.command(&["fetch", "--quiet", "--prune", "--no-prune-tags"]);
         fetch
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(said.try_clone()?)
-            .env("LC_ALL", "C") // `wants_login` reads the messages
+            .env("LC_ALL", "C") // `why_not` reads the messages
             // Git and ssh both ask this program instead of the terminal, and it has no answer.
             // The ssh command stays the one that is set in git.
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -73,11 +76,7 @@ impl<'a> Git<'a> {
         let mut message = Vec::new();
         said.seek(SeekFrom::Start(0))?;
         said.read_to_end(&mut message)?;
-        Ok(if wants_login(&String::from_utf8_lossy(&message)) {
-            Fetched::WantsLogin
-        } else {
-            Fetched::NotReached
-        })
+        Ok(why_not(&String::from_utf8_lossy(&message)))
     }
 
     pub fn state(&self) -> io::Result<State> {
@@ -140,17 +139,27 @@ fn nameless_file() -> io::Result<File> {
     Ok(file)
 }
 
-/// Does this message of git or ssh mean that someone would have to log in?
-fn wants_login(message: &str) -> bool {
-    [
+/// What a message of git or ssh says about a fetch that failed.
+fn why_not(message: &str) -> Fetched {
+    let wants_login = [
         "could not read Username",
         "could not read Password",
         "Authentication failed",
         "Permission denied (",
         "Host key verification failed",
-    ]
-    .iter()
-    .any(|sign| message.contains(sign))
+    ];
+    if wants_login.iter().any(|sign| message.contains(sign)) {
+        return Fetched::WantsLogin;
+    }
+    let not_found = message.lines().any(|line| {
+        line.contains("does not appear to be a git repository")
+            || (line.to_lowercase().contains("repository ") && line.contains("not found"))
+    });
+    if not_found {
+        Fetched::NotFound
+    } else {
+        Fetched::NotReached
+    }
 }
 
 /// Reads `git status --porcelain=v2 --branch -z`: one entry each for the branch and for every file.
@@ -220,15 +229,29 @@ mod tests {
     }
 
     #[test]
-    fn knows_when_a_login_is_wanted() {
+    fn knows_why_a_fetch_failed() {
         for message in [
             "fatal: could not read Username for 'https://example.com': terminal prompts disabled",
             "fatal: Authentication failed for 'https://example.com/x/'",
             "git@example.com: Permission denied (publickey).",
             "Host key verification failed.",
         ] {
-            assert!(wants_login(message), "{message}");
+            assert_eq!(why_not(message), Fetched::WantsLogin, "{message}");
         }
-        assert!(!wants_login("fatal: Could not resolve host: example.com"));
+        for message in [
+            "remote: Repository not found.\nfatal: repository 'https://example.com/x/' not found",
+            "ERROR: Repository not found.\nfatal: Could not read from remote repository.",
+            "fatal: '/x' does not appear to be a git repository",
+        ] {
+            assert_eq!(why_not(message), Fetched::NotFound, "{message}");
+        }
+        for message in [
+            "fatal: unable to access 'https://example.com/x/': Could not resolve host: example.com",
+            "ssh: connect to host example.com port 22: Connection refused\n\
+             fatal: Could not read from remote repository.",
+            "",
+        ] {
+            assert_eq!(why_not(message), Fetched::NotReached, "{message}");
+        }
     }
 }

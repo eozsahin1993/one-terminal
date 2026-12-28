@@ -114,6 +114,10 @@ impl fmt::Display for Sync {
                     Fetched::WantsLogin => {
                         writeln!(f, "version  couldn't look: the server wants a login")?
                     }
+                    Fetched::NotFound => writeln!(
+                        f,
+                        "version  couldn't look: the setup isn't there, or this login has no access to it"
+                    )?,
                     Fetched::NotReached => {
                         writeln!(f, "version  couldn't reach your shared setup")?
                     }

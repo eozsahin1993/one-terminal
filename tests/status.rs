@@ -137,7 +137,7 @@ fn not_on_a_branch() {
     let version = "version  can't compare: the setup isn't on a branch\n";
     assert!(machine.status().ends_with(&format!("installed\n{version}")));
 
-    fs::remove_dir_all(machine.server()).unwrap();
+    machine.use_ssh("exit 255 #");
     let unreached = "version  couldn't reach your shared setup\n";
     assert!(
         machine
@@ -217,12 +217,36 @@ fn wait_for(happened: impl Fn() -> bool) {
 #[test]
 fn a_server_that_cant_be_reached() {
     let machine = Machine::synced();
-    fs::remove_dir_all(machine.server()).unwrap();
+    machine.use_ssh("echo 'ssh: Could not resolve hostname example.invalid' >&2; exit 255 #");
     assert_eq!(
         machine.status(),
         "theme    tokyo-night\ntools    all installed\n\
          version  couldn't reach your shared setup\n"
     );
+}
+
+#[test]
+fn a_setup_that_is_not_on_the_server() {
+    let machine = Machine::synced();
+    fs::remove_dir_all(machine.server()).unwrap();
+    assert_eq!(
+        machine.status(),
+        "theme    tokyo-night\ntools    all installed\n\
+         version  couldn't look: the setup isn't there, or this login has no access to it\n"
+    );
+}
+
+#[test]
+fn a_tag_that_is_only_here_stays() {
+    for setting in ["fetch.pruneTags", "remote.origin.pruneTags"] {
+        let machine = Machine::synced();
+        let folder = &machine.setup.folder;
+        machine.git(folder, &["config", setting, "true"]);
+        machine.git(folder, &["tag", "mine"]);
+        machine.status();
+        // Fails if the tag is gone.
+        machine.git(folder, &["rev-parse", "--verify", "refs/tags/mine"]);
+    }
 }
 
 #[test]
