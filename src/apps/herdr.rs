@@ -4,8 +4,9 @@
 //! it is, and what they had in that part is kept in a copy beside it.
 
 use std::env;
-use std::fs;
+use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -27,6 +28,9 @@ const BUILT_IN: &[&str] = &[
     "tokyo-night",
     "vesper",
 ];
+
+const UNCLEAR: &str =
+    "can't tell which part is the theme, so it's left as it is. Is it valid TOML?";
 
 /// The start of the line above our part.
 const OURS: &str = "# From `one theme`, which writes the [theme] tables: ";
@@ -56,6 +60,49 @@ impl Herdr {
     }
 }
 
+impl Herdr {
+    /// Would herdr take this as its config? It says so itself, without a look at the one in use.
+    fn check(&self, config: &str, system: &dyn System) -> io::Result<()> {
+        let folder = env::temp_dir().join(format!("one-herdr-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        // For this user only: a config may hold more than colors.
+        DirBuilder::new().mode(0o700).create(&folder)?;
+        let new = folder.join("config.toml");
+        let said = folder.join("said");
+        let takes = |config: &Path| -> io::Result<bool> {
+            let output = File::create(&said)?;
+            let mut check = Command::new("herdr");
+            check
+                .args(["config", "check"])
+                .env("HERDR_CONFIG_PATH", config)
+                .stdin(Stdio::null())
+                .stdout(output.try_clone()?)
+                .stderr(output);
+            // A herdr that can't be asked doesn't say no.
+            let ended = system.run_within(&mut check, PATIENCE);
+            Ok(!matches!(ended, Ok(Some(status)) if !status.success()))
+        };
+        let good = || -> io::Result<bool> {
+            fs::write(&new, config)?;
+            if takes(&new)? {
+                return Ok(true);
+            }
+            // It also says no to a mere setting that it doesn't know, which it then leaves out. If
+            // it said so before, that isn't the theme's doing.
+            let is_toml = !String::from_utf8_lossy(&fs::read(&said)?).contains("parse error");
+            Ok(is_toml && !takes(&self.config)?)
+        };
+        let good = good();
+        let _ = fs::remove_dir_all(&folder);
+        if good? {
+            return Ok(());
+        }
+        Err(io::Error::other(
+            "herdr couldn't read it with the theme in it, so it's left as it is. See: herdr config check",
+        ))
+    }
+}
+
 impl App for Herdr {
     fn name(&self) -> &'static str {
         "herdr"
@@ -80,8 +127,7 @@ impl App for Herdr {
             }
             Err(error) => return Err(failed(error)),
         };
-        let (rest, theirs) = split(&before)
-            .ok_or_else(|| failed(io::Error::other("not valid TOML, so it's left as it is")))?;
+        let (rest, theirs) = split(&before).ok_or_else(|| failed(io::Error::other(UNCLEAR)))?;
         let part = part(theme);
         let rest = rest.trim_end();
         let after = if rest.is_empty() {
@@ -93,6 +139,7 @@ impl App for Herdr {
             return Ok(Took::new("has it already"));
         }
 
+        self.check(&after, system).map_err(failed)?;
         let mut kept = None;
         if !is_ours(&theirs) {
             kept = Some(copy_aside(&self.config).map_err(failed)?);
@@ -186,12 +233,12 @@ fn is_ours(part_there: &str) -> bool {
     there.is_empty() || Theme::all().any(|theme| words(&part(&theme)) == there)
 }
 
-/// The config without its theme, and its theme. None if this isn't TOML.
+/// The config without its theme, and its theme. None if that can't be told, as in what is no TOML.
 fn split(config: &str) -> Option<(String, String)> {
     let (mut rest, mut theme) = (String::new(), String::new());
     // Comments and empty lines go with what comes after them.
     let mut waiting = String::new();
-    let mut table = "";
+    let mut table = None;
     // Some editors start a file with an invisible mark, which would hide a [theme] right after it.
     let config = config.strip_prefix('\u{feff}').unwrap_or(config);
     for piece in pieces(config)? {
@@ -204,12 +251,12 @@ fn split(config: &str) -> Option<(String, String)> {
             waiting += piece;
             continue;
         }
-        let was_theme = table == "theme";
+        let was_theme = table == Some("theme");
         let is_table = line.starts_with('[');
         if is_table {
-            table = first_key(line.trim_start_matches('['));
+            table = Some(first_key(line.trim_start_matches('['))?);
         }
-        if table == "theme" || (table.is_empty() && first_key(line) == "theme") {
+        if table.map_or_else(|| first_key(line), Some)? == "theme" {
             // Those above the first of the theme's tables may be about anything.
             *(if was_theme { &mut theme } else { &mut rest }) += &waiting;
             theme += piece;
@@ -222,10 +269,17 @@ fn split(config: &str) -> Option<(String, String)> {
     Some((rest + &waiting, theme))
 }
 
-/// `theme` of `theme.custom]` and of `"theme" = 1`.
-fn first_key(text: &str) -> &str {
+/// `theme` of `theme.custom]` and of `"theme" = 1`, but `theme.custom` of `"theme.custom" = 1`.
+/// None if it is spelled with escapes: that may be any name.
+fn first_key(text: &str) -> Option<&str> {
+    let text = text.trim_start();
+    if text.starts_with(['"', '\'']) {
+        let end = end_of_string(text, 0)?;
+        let key = &text[1..end - 1];
+        return (text.starts_with('\'') || !key.contains('\\')).then_some(key);
+    }
     let end = text.find(['.', '=', ']']).unwrap_or(text.len());
-    text[..end].trim().trim_matches(['"', '\''])
+    Some(text[..end].trim_end())
 }
 
 /// The lines of a TOML file, where a value over several lines counts as one.
@@ -404,8 +458,21 @@ theme = 1
     }
 
     #[test]
-    fn leaves_what_is_no_toml() {
-        for config in ["a = [", "a = ]", "a = \"b\n\"", "a = '''b"] {
+    fn a_dot_in_quotes_is_part_of_the_name() {
+        let config = "\"theme.x\" = 1\n'theme.y' = 2\n[\"theme.z\"]\na = 1\n";
+        assert_eq!(split(config).unwrap(), (config.into(), String::new()));
+    }
+
+    #[test]
+    fn leaves_what_is_no_toml_or_not_clear() {
+        for config in [
+            "[\"th\\u0065me\"]",
+            "\"th\\u0065me\".name = 1",
+            "a = [",
+            "a = ]",
+            "a = \"b\n\"",
+            "a = '''b",
+        ] {
             assert_eq!(split(config), None, "{config}");
         }
     }

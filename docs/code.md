@@ -18,7 +18,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 |---|---|
 | `~/.config/one/` | the setup, a git repo after `one init`. `theme` has the theme's name, `tools` one tool on a line |
 | `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own |
-| `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal |
+| `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
 A machine's own theme isn't in the setup folder, so what git calls changed there is what `one push` would send.
 
@@ -31,7 +31,7 @@ Each file has one owner. `one` writes files of its own and has the app load them
 | App | What `one` changes |
 |---|---|
 | Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
-| herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one` |
+| herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
 
 To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass the colors on: the collection's own license doesn't cover the single themes.

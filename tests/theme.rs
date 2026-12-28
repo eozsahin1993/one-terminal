@@ -83,10 +83,23 @@ tokyo-night, on this machine only
 herdr        switched, open windows too
 Terminal     switched, for new windows
              It has a new profile, One Tokyo Night, and opened a window with it.
+             New windows had a profile of your own. To go back to it:
+               defaults write com.apple.Terminal 'Default Window Settings' -string 'Basic'
+               defaults write com.apple.Terminal 'Startup Window Settings' -string 'Basic'
+             Also kept in {before}
              For a window that was open: Cmd-I in it, then Profile > One Tokyo Night
 Claude Code  your messages follow herdr, through co-herdr
              Open chats too, within a minute, while co-herdr's report is open.
 "
+        .replace(
+            "{before}",
+            machine
+                .setup
+                .state
+                .join("terminal/before")
+                .to_str()
+                .unwrap()
+        )
     );
     assert_eq!(
         fs::read_to_string(machine.home(CONFIG)).unwrap(),
@@ -245,6 +258,57 @@ fn a_config_that_is_a_link_stays_one() {
 }
 
 #[test]
+fn a_config_that_herdr_could_not_read_is_left_alone() {
+    // What our own reader finds nothing wrong with: herdr has the last word.
+    let machine = Machine::new();
+    for config in ["a = 1 # not toml\n", "[\"th\\u0065me\"]\nname = \"nord\"\n"] {
+        write(&machine.home(CONFIG), config);
+        let output = machine.one(&["theme", "nord"]);
+        assert_eq!(output.status.code(), Some(1));
+        let said = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            said.contains("herdr        failed: ") && said.contains("left as it is"),
+            "{said}"
+        );
+        assert_eq!(fs::read_to_string(machine.home(CONFIG)).unwrap(), config);
+        assert!(!machine.home(&format!("{CONFIG}.before-one")).exists());
+    }
+    // A setting that herdr doesn't know was no trouble before, and is none now.
+    write(&machine.home(CONFIG), "a = 1 # not known\n");
+    said(machine.one(&["theme", "nord"]));
+}
+
+#[test]
+fn keeps_the_names_of_the_profiles_before() {
+    let machine = Machine::new();
+    said(machine.one(&["theme", "nord"]));
+    let again = said(machine.one(&["theme", "vesper"]));
+    assert!(!again.contains("To go back"), "{again}");
+    let kept = machine.setup.state.join("terminal/before");
+    let basic = fs::read_to_string(&kept).unwrap();
+    assert_eq!(basic.lines().count(), 2, "{basic}");
+
+    // One that they chose since then, by name of "A & B's".
+    let settings = machine.path("terminal.plist");
+    let settings = settings.to_str().unwrap();
+    plutil(&[
+        "-replace",
+        "Default Window Settings",
+        "-string",
+        "A & B's",
+        settings,
+    ]);
+    said(machine.one(&["theme", "nord"]));
+    let both = fs::read_to_string(&kept).unwrap();
+    let last = both.strip_prefix(&basic).unwrap();
+    assert_eq!(
+        last,
+        "defaults write com.apple.Terminal 'Default Window Settings' -string 'A & B'\\''s'\n"
+    );
+    assert_eq!(terminal(&machine, "Default Window Settings"), "One Nord");
+}
+
+#[test]
 fn an_app_that_fails_does_not_stop_the_others() {
     let machine = Machine::new();
     write(&machine.home(CONFIG), "[ui\n");
@@ -252,7 +316,7 @@ fn an_app_that_fails_does_not_stop_the_others() {
     assert_eq!(output.status.code(), Some(1));
     let said = String::from_utf8(output.stdout).unwrap();
     assert!(
-        said.contains("herdr        failed: ") && said.contains("not valid TOML"),
+        said.contains("herdr        failed: ") && said.contains("left as it is"),
         "{said}"
     );
     assert_eq!(fs::read_to_string(machine.home(CONFIG)).unwrap(), "[ui\n");
