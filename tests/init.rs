@@ -534,25 +534,67 @@ fn stopped_anywhere_it_goes_on() {
         );
         code != 0
     };
-    let next = AtomicUsize::new(1);
+    // Git is called for each step of the setup: at each call of it, until there are no more.
+    let others = [
+        ("brew", 2),
+        ("chezmoi", 3),
+        ("herdr", 3),
+        ("defaults", 3),
+        ("osascript", 1),
+    ];
+    let others: Vec<(&str, usize)> = others
+        .into_iter()
+        .flat_map(|(program, times)| (1..=times).map(move |nth| (program, nth)))
+        .collect();
+    // Another test may run beside this one.
+    let threads = std::env::var("RUST_TEST_THREADS").ok();
+    let threads = threads.and_then(|number| number.parse::<usize>().ok());
+    let workers = threads.map_or(8, |number| (number - 1).max(1));
+    let (next, next_git) = (AtomicUsize::new(0), AtomicUsize::new(1));
     std::thread::scope(|scope| {
-        let (stop, next) = (&stop, &next);
-        for (program, times) in [
-            ("brew", 1..3),
-            ("chezmoi", 1..4),
-            ("herdr", 1..4),
-            ("defaults", 1..4),
-            ("osascript", 1..2),
-        ] {
-            for nth in times {
-                scope.spawn(move || stop(program, nth));
-            }
-        }
-        // Git is called for each step of the setup: at each call of it, until there are no more.
-        for _ in 0..6 {
-            scope.spawn(move || while stop("git", next.fetch_add(1, Ordering::Relaxed)) {});
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some((program, nth)) = others.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    stop(program, *nth);
+                }
+                while stop("git", next_git.fetch_add(1, Ordering::Relaxed)) {}
+            });
         }
     });
+}
+
+/// The git of an `one` that was killed goes on for a while.
+#[test]
+fn something_still_writes_where_the_last_one_was_killed() {
+    let Some(first) = first() else { return };
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    let new = second.home(".local/share/one/setup.new");
+    fs::create_dir_all(&new).unwrap();
+    write(&second.path("writes"), "");
+    let mut git = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "n=0; while [ -e \"$0\" ] && [ $n -lt 3000000 ]; do n=$((n+1)); : >$((n % 300)); done",
+        ])
+        .arg(second.path("writes"))
+        .current_dir(&new)
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    while !new.join("200").exists() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let done = second.typed(&["init", "me"], "y\ny\ny\n");
+    fs::remove_file(second.path("writes")).unwrap();
+    git.wait().unwrap();
+    assert_eq!(done.1, 0, "{}", done.0);
+    assert!(second.status().ends_with("version  up to date\n"));
+    // What was left of it goes the next time.
+    init(&second, &[], "n\n");
+    let names = fs::read_dir(second.home(".local/share/one")).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    assert!(names.into_iter().all(|name| !name.starts_with("setup.new")));
 }
 
 #[test]

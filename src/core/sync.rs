@@ -883,8 +883,15 @@ impl Syncing<'_> {
             install: &[],
         };
         self.check(&change)?;
-        // It may be from another machine, and never have been in use here.
-        let shows = !undoes_unsent && undone.iter().any(|path| path != THEME);
+        // What is put back may be from another machine and never have been shown here: also where
+        // only something unsent is undone, as when a file was deleted here and that was kept.
+        let shows = undone.iter().any(|path| {
+            if path == THEME {
+                !is_a_theme(&to)
+            } else {
+                !undoes_unsent || to.contains_key(path)
+            }
+        });
         if shows {
             for path in &undone {
                 if let Some(why) = to.get(path).and_then(|file| hides_something(path, file)) {
@@ -896,7 +903,12 @@ impl Syncing<'_> {
                 }
             }
             person.say(&format!(
-                "Back to the version before:\n\n{}\n",
+                "{}:\n\n{}\n",
+                if undoes_unsent {
+                    "Back to what is shared"
+                } else {
+                    "Back to the version before"
+                },
                 diff_incoming(&here.files, &to, &shared)
             ))?;
         }
