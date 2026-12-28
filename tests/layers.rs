@@ -42,7 +42,7 @@ fn status_on_a_pretend_system() {
             .map(|tool| format!("pretend-{tool}"))
             .collect(),
     };
-    let status = status(&machine.setup, &system).unwrap();
+    let status = status(&machine.setup, &system, &[]).unwrap();
     assert_eq!(status.shared_theme.as_deref(), Some("nord"));
     assert_eq!(status.missing_tools, ["htop"]);
     assert_eq!(status.sync, Sync::Off);
@@ -60,7 +60,7 @@ fn syncing_on_a_pretend_system() {
     }
     let system = Pretend { installed: vec![] };
     assert_eq!(
-        status(&machine.setup, &system).unwrap().sync,
+        status(&machine.setup, &system, &[]).unwrap().sync,
         Sync::On {
             changed: vec![],
             fetched: Fetched::Yes,

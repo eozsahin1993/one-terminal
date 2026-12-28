@@ -1,8 +1,6 @@
 //! Finds keys, tokens and passwords, so that they stay on this machine.
 //! It knows the usual forms. What looks like any other text it can't find.
 
-use std::collections::BTreeMap;
-
 const PRIVATE_KEY: &str = "a private key";
 
 /// How the keys of well-known services start, and how long the rest is at least.
@@ -56,15 +54,33 @@ const NAMES: &[&str] = &[
     "auth",
 ];
 
-/// The lines that must stay here, by their number from 0, and what they hold in words.
-pub fn find(text: &str) -> BTreeMap<usize, &'static str> {
-    let mut found = BTreeMap::new();
+/// Something that looks as if it must stay here.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    /// Its first line, from 0, and how many there are: a private key has several.
+    pub line: usize,
+    pub lines: usize,
+    /// In words.
+    pub what: &'static str,
+}
+
+pub fn find(text: &str) -> Vec<Found> {
+    let mut found: Vec<Found> = Vec::new();
     let mut in_key = false;
     for (number, line) in text.lines().enumerate() {
-        // All of it, down to its last line, and not only the one that says what it is.
-        in_key |= begins_key(line);
-        if let Some(what) = in_key.then_some(PRIVATE_KEY).or_else(|| in_line(line)) {
-            found.insert(number, what);
+        if in_key {
+            // All of it, down to its last line, and not only the one that says what it is.
+            found.last_mut().expect("it began").lines += 1;
+        } else if let Some(what) = begins_key(line)
+            .then_some(PRIVATE_KEY)
+            .or_else(|| in_line(line))
+        {
+            found.push(Found {
+                line: number,
+                lines: 1,
+                what,
+            });
+            in_key = what == PRIVATE_KEY;
         }
         in_key &= !line.contains("-----END");
     }
@@ -236,8 +252,12 @@ mod tests {
             "a\n-----BEGIN {0}-----\nbbb\n-----END {0}-----\nc\n",
             "PRIVATE KEY"
         );
-        let lines: Vec<usize> = find(&key).into_keys().collect();
-        assert_eq!(lines, [1, 2, 3]);
+        let found = Found {
+            line: 1,
+            lines: 3,
+            what: PRIVATE_KEY,
+        };
+        assert_eq!(find(&key), [found]);
     }
 
     #[test]

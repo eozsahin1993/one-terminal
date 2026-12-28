@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Herdr, Neovim};
-use one_terminal::core::{App, Person, Setup, Syncing, Yes, list, status, switch, themes_json};
+use one_terminal::core::{
+    App, Person, Setup, Status, Syncing, Yes, list, status, switch, themes_json,
+};
 use one_terminal::system::{Mac, Terminal};
 
 const HELP: &str = "\
@@ -45,8 +47,8 @@ fn main() -> ExitCode {
 
 fn run(args: &[&str]) -> io::Result<ExitCode> {
     match args {
-        ["status"] => print(&status(&setup()?, &Mac::here())?.to_string())?,
-        ["status", "--json"] => print(&status(&setup()?, &Mac::here())?.to_json())?,
+        ["status"] => print(&state()?.to_string())?,
+        ["status", "--json"] => print(&state()?.to_json())?,
         ["diff"] => sync(|syncing| syncing.diff(&mut Typing))?,
         ["push"] => sync(|syncing| syncing.push(&mut Typing, Yes::Ask))?,
         ["push", "--show"] => sync(|syncing| syncing.push(&mut Typing, Yes::Show))?,
@@ -81,6 +83,11 @@ fn switch_theme(name: &str) -> io::Result<ExitCode> {
     })
 }
 
+fn state() -> io::Result<Status> {
+    let setup = setup()?;
+    with_apps(&setup, |apps| status(&setup, &Mac::here(), apps))
+}
+
 fn sync(run: impl FnOnce(&Syncing) -> io::Result<()>) -> io::Result<()> {
     let (setup, system) = (setup()?, Mac::here());
     with_apps(&setup, |apps| {
@@ -108,9 +115,13 @@ impl Person for Typing {
         print(text)
     }
 
+    fn is_there(&self) -> bool {
+        io::stdin().is_terminal()
+    }
+
     fn ask(&mut self, question: &str) -> io::Result<bool> {
         // A yes from a script would be to something that nobody has read.
-        if !io::stdin().is_terminal() {
+        if !self.is_there() {
             return Err(io::Error::other(format!(
                 "nobody is here to answer, so nothing was changed: {question}\n\
                  Run it in a terminal. Agents: --show, for one push and one pull"

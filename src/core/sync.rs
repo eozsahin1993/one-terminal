@@ -19,11 +19,11 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use super::diff::{changed, diff};
-use super::files::{FOLDER, File, Files, forbidden, visible};
+use super::files::{FOLDER, File, Files, NEOVIM, forbidden, made_by_neovim, visible};
 use super::git::{Git, Public, SERVER};
 use super::merge::{Merged, merge};
 use super::setup::entries;
-use super::theme::{SHARED, switch};
+use super::theme::{SHARED, Theme, switch};
 use super::{App, Setup, System, chezmoi, keys};
 
 pub const BASE: &str = "refs/one/base";
@@ -36,12 +36,18 @@ const THEME: &str = ".config/one/theme";
 /// In the state folder: which copies were kept, until the person was told.
 const UNTOLD: &str = "untold";
 
+/// In the state folder: codes of texts that look like a key, but aren't one, as the person said.
+const NOT_KEYS: &str = "not-keys";
+
 /// Larger files than this don't belong in a setup.
 const MOST_BYTES: u64 = 5_000_000;
 
 /// Whoever typed the command.
 pub trait Person {
     fn say(&mut self, text: &str) -> io::Result<()>;
+
+    /// Is it a person at a terminal, and not a script or an agent?
+    fn is_there(&self) -> bool;
 
     /// Yes or no. An error if there is no answer.
     fn ask(&mut self, question: &str) -> io::Result<bool>;
@@ -110,7 +116,7 @@ impl Syncing<'_> {
         let _lock = self.start(person)?;
         let path = self.path_in_home(Path::new(file))?;
         let shown = visible(&path);
-        if let Some(why) = self.not_shared(&path) {
+        if let Some(why) = forbidden(&path) {
             return Err(io::Error::other(format!("~/{shown} can't be added: {why}")));
         }
         self.check_place(&path)?;
@@ -124,16 +130,17 @@ impl Syncing<'_> {
         let refs = self.git().refs()?;
         let base = self.files_at(refs.get(BASE))?;
         let mut added = self.added()?;
-        if base.contains_key(&path) || added.contains(&path) || in_folder(&path) {
+        if base.contains_key(&path) || added.contains(&path) || self.by_itself()?.contains(&path) {
             return person.say(&format!("~/{shown} is part of your setup already\n"));
         }
         let live = self.live(&path, None)?;
         let live = live.ok_or_else(|| io::Error::other(format!("there is no ~/{shown}")))?;
-        let keys = find_keys(&path, None, &live);
-        if !keys.is_empty() {
+        let keys = self.find_keys(&path, None, &live)?;
+        if !self.are_no_keys(person, &keys)? {
             return Err(io::Error::other(format!(
-                "~/{shown} can't be added, as it would leave this machine with what is in it:\n{keys}\
-                 Move that to a file that you don't add"
+                "~/{shown} can't be added, as it would leave this machine with what is in it:\n{}\
+                 Move that to a file that you don't add. {ONLY_YOU}: one add, in a terminal",
+                list(&keys)
             )));
         }
         if chezmoi::has(&full, self.system) {
@@ -277,14 +284,18 @@ impl Syncing<'_> {
                 "nothing to send. To get what is new: one pull\n"
             });
         }
-        let keys: String = to_send
-            .iter()
-            .filter_map(|path| Some(find_keys(path, theirs.get(path), merged.files.get(path)?)))
-            .collect();
-        if !keys.is_empty() {
+        let mut keys = Vec::new();
+        for path in &to_send {
+            if let Some(file) = merged.files.get(path) {
+                keys.extend(self.find_keys(path, theirs.get(path), file)?);
+            }
+        }
+        if yes != Yes::Ask && !keys.is_empty() || !self.are_no_keys(person, &keys)? {
             return Err(io::Error::other(format!(
-                "nothing was sent, as this has to stay on this machine:\n{keys}\
-                 Move it to a file that isn't part of your setup, such as ~/.zshrc"
+                "nothing was sent, as this has to stay on this machine:\n{}\
+                 Move it to a file that isn't part of your setup, such as ~/.zshrc. {ONLY_YOU}: \
+                 one push, in a terminal",
+                list(&keys)
             )));
         }
         person.say(&format!(
@@ -343,6 +354,12 @@ impl Syncing<'_> {
         let was = git.files(now)?;
         let here = self.here(&[&was, &git.files(base)?])?;
         let mut keep = changed(&was, &here.files);
+        // What Neovim and herdr have here and was never shared is no change to undo: it stays.
+        let mut only_here = self.by_itself()?;
+        only_here.retain(|path| {
+            !path.starts_with(FOLDER) && !was.contains_key(path) && here.files.contains_key(path)
+        });
+        keep.retain(|path| !only_here.contains(path));
         let undoes_unsent = !keep.is_empty();
         let shared = was.clone();
         let (goal, mut to) = if undoes_unsent {
@@ -374,11 +391,17 @@ impl Syncing<'_> {
             }
         }
         to.extend(only_added.iter().cloned());
-
+        for path in only_here {
+            if let Some(file) = here.files.get(&path)
+                && to.entry(path.clone()).or_insert(file.clone()) != file
+            {
+                keep.push(path);
+            }
+        }
         let undone = changed(&here.files, &to);
         let gone: Vec<String> = undone
             .iter()
-            .filter(|path| !to.contains_key(*path) && !in_folder(path))
+            .filter(|path| !to.contains_key(*path) && !path.starts_with(FOLDER))
             .cloned()
             .collect();
         keep.retain(|path| undone.contains(path));
@@ -529,7 +552,8 @@ impl Syncing<'_> {
 
     /// The setup on the server, if it has nothing in it that `one` wouldn't put there.
     fn incoming(&self, server: &str) -> io::Result<Files> {
-        let files = self.git().files(server)?;
+        let mut files = self.git().files(server)?;
+        self.drop_blank(&mut files);
         self.accept(&files)?;
         Ok(files)
     }
@@ -538,9 +562,21 @@ impl Syncing<'_> {
         let mut seen: BTreeMap<String, &String> = BTreeMap::new();
         for path in files.keys() {
             let shown = visible(path);
-            if let Some(why) = self.not_shared(path) {
+            if let Some(why) = forbidden(path) {
                 return Err(io::Error::other(format!(
                     "the shared setup has ~/{shown}, which can't be shared: {why}.\nNothing was changed"
+                )));
+            }
+            let text = files
+                .get(path)
+                .map(|file| String::from_utf8_lossy(&file.content));
+            if let (Some(app), Some(text)) = (self.app(path), text)
+                && app.without_theme(&text).as_deref() != Some(&text)
+            {
+                return Err(io::Error::other(format!(
+                    "~/{shown} in the setup isn't as `one` puts it there: it has a theme in it, or {} \
+                     couldn't read it. Nothing was changed",
+                    app.name()
                 )));
             }
             // On a Mac, names that differ only in capitals are the same file.
@@ -566,12 +602,11 @@ impl Syncing<'_> {
         Ok(())
     }
 
-    /// Why this file can't be part of the setup, if so.
-    fn not_shared(&self, path: &str) -> Option<&'static str> {
+    /// The app that writes the theme into this file.
+    fn app(&self, path: &str) -> Option<&dyn App> {
         let full = self.setup.home.join(path);
-        let themed = self.apps.iter().any(|app| app.file() == Some(&full));
-        forbidden(path).or(themed
-            .then_some("`one` writes the theme into it, and each machine may have one of its own"))
+        let app = self.apps.iter().find(|app| app.file() == Some(&full));
+        app.copied()
     }
 
     fn merge(&self, base: &Files, ours: &Files, theirs: &Files) -> io::Result<Merged> {
@@ -579,7 +614,30 @@ impl Syncing<'_> {
         self.system.private_folder(&folder)?;
         let merged = merge(&self.git(), &folder, base, ours, theirs);
         fs::remove_dir_all(&folder)?;
-        merged
+        let mut merged = merged?;
+        // Lines of both put together may be nothing that the app can read.
+        for (path, file) in &mut merged.files {
+            let (Some(app), Some(our), Some(their)) =
+                (self.app(path), ours.get(path), theirs.get(path))
+            else {
+                continue;
+            };
+            let is_both = file.content != our.content && file.content != their.content;
+            let text = String::from_utf8_lossy(&file.content);
+            if is_both && !(app.without_theme(&text).is_some() && app.can_read(&text, self.system))
+            {
+                *file = their.clone();
+                merged.lost.push(path.clone());
+            }
+        }
+        self.drop_blank(&mut merged.files);
+        Ok(merged)
+    }
+
+    /// A file that is shared without its theme counts as not there if nothing else is in it.
+    fn drop_blank(&self, files: &mut Files) {
+        files
+            .retain(|path, file| self.app(path).is_none() || !file.content.trim_ascii().is_empty());
     }
 
     /// Asks about files that one side deleted and the other changed.
@@ -685,10 +743,7 @@ impl Syncing<'_> {
         };
         let mut paths = self.added()?;
         paths.extend(known.iter().flat_map(|files| files.keys().cloned()));
-        let folder = &self.setup.folder;
-        if folder.is_dir() {
-            self.look_in(folder, FOLDER, &mut paths, &mut here.left_out)?;
-        }
+        self.look(&mut paths, &mut here.left_out)?;
         for path in paths {
             let before = known.iter().find_map(|files| files.get(&path));
             if let Some(file) = self.live(&path, before)? {
@@ -698,7 +753,61 @@ impl Syncing<'_> {
         Ok(here)
     }
 
-    /// Finds what is in the setup's own folder: a new file there needs no `one add`.
+    /// The files that are part of the setup without `one add`.
+    fn by_itself(&self) -> io::Result<BTreeSet<String>> {
+        let mut paths = BTreeSet::new();
+        self.look(&mut paths, &mut Vec::new())?;
+        Ok(paths)
+    }
+    /// Finds what is in the folders of `one` and Neovim, and the files that have a theme in them.
+    fn look(&self, paths: &mut BTreeSet<String>, left_out: &mut Vec<String>) -> io::Result<()> {
+        if self.setup.folder.is_dir() {
+            self.look_in(&self.setup.folder, FOLDER, paths, left_out)?;
+        }
+        let neovim = self.setup.home.join(NEOVIM);
+        // If something else looks after it, it's left to that.
+        if self.is_linked(NEOVIM.trim_end_matches('/')) {
+            left_out.push("left out: ~/.config/nvim: it's a link, or in one\n".to_string());
+        } else if neovim.join(".git").exists() {
+            left_out.push("left out: ~/.config/nvim: it's a git repo of its own\n".to_string());
+        } else if neovim.is_dir() {
+            self.look_in(&neovim, NEOVIM, paths, left_out)?;
+        }
+        for app in self.apps {
+            let path = app
+                .file()
+                .and_then(|file| file.strip_prefix(&self.setup.home).ok());
+            let Some(path) = path.and_then(Path::to_str).map(String::from) else {
+                continue;
+            };
+            let full = self.setup.home.join(&path);
+            if paths.contains(&path) || full.symlink_metadata().is_err() {
+                continue;
+            }
+            let shown = visible(&path);
+            if self.is_linked(&path) {
+                left_out.push(format!("left out: ~/{shown}: it's a link, or in one\n"));
+            } else {
+                match self.live(&path, None) {
+                    Ok(Some(_)) => _ = paths.insert(path),
+                    Ok(None) => {}
+                    Err(_) => left_out.push(format!(
+                        "left out: ~/{shown}: `one` can't tell which part of it is the theme\n"
+                    )),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Is this a link, or in a folder that is one?
+    fn is_linked(&self, path: &str) -> bool {
+        let ends = path.match_indices('/').map(|(end, _)| end);
+        ends.chain([path.len()])
+            .any(|end| self.setup.home.join(&path[..end]).is_symlink())
+    }
+
+    /// Finds what is in one of these folders: a new file there needs no `one add`.
     fn look_in(
         &self,
         folder: &Path,
@@ -719,6 +828,9 @@ impl Syncing<'_> {
             if name.starts_with('.') || name.ends_with('~') {
                 continue;
             }
+            if path.starts_with(NEOVIM) && made_by_neovim(name) {
+                continue;
+            }
             let full = entry.path();
             let kind = entry.file_type().map_err(|error| at(&full, error))?;
             let path = format!("{path}{name}");
@@ -726,6 +838,8 @@ impl Syncing<'_> {
                 continue;
             } else if let Some(why) = forbidden(&path) {
                 leave_out(why);
+            } else if kind.is_dir() && full.join(".git").exists() {
+                leave_out("it's a git repo of its own");
             } else if kind.is_dir() {
                 let path = self.known_folder(&path, paths);
                 self.look_in(&full, &format!("{path}/"), paths, left_out)?;
@@ -793,8 +907,26 @@ impl Syncing<'_> {
             .system
             .access(&full)
             .map_err(|error| at(&full, error))?;
+        let mut content = fs::read(&full).map_err(|error| at(&full, error))?;
+        if let Some(app) = self.app(path) {
+            let shared = std::str::from_utf8(&content).ok();
+            let shared = shared.and_then(|text| app.without_theme(text));
+            let shared = shared.ok_or_else(|| {
+                io::Error::other(format!(
+                    "`one` can't tell which part of ~/{} is the theme, so it leaves it alone, and \
+                     stops. {} may not be able to read it either",
+                    visible(path),
+                    app.name()
+                ))
+            })?;
+            // With nothing in it but a theme, there is nothing to share.
+            if shared.trim().is_empty() {
+                return Ok(None);
+            }
+            content = shared.into_bytes();
+        }
         Ok(Some(File {
-            content: fs::read(&full).map_err(|error| at(&full, error))?,
+            content,
             private: access
                 .private
                 .unwrap_or(known.is_none_or(|file| file.private)),
@@ -885,7 +1017,22 @@ impl Syncing<'_> {
             .iter()
             .filter_map(|path| Some((path.clone(), to.get(path)?.clone())))
             .collect();
-        chezmoi::prepare(self.setup, self.system, &put)?;
+        let mut full = put.clone();
+        for (path, file) in &mut full {
+            file.content = self.with_own_theme(path, &file.content)?;
+        }
+        for path in paths.iter().filter(|path| !to.contains_key(*path)) {
+            if self.app(path).is_none() {
+                continue;
+            }
+            // The settings go, and this machine's theme stays.
+            let content = self.with_own_theme(path, b"")?;
+            if !content.trim_ascii().is_empty() {
+                let file = from.get(path).cloned().unwrap_or_default();
+                full.insert(path.clone(), File { content, ..file });
+            }
+        }
+        chezmoi::prepare(self.setup, self.system, &full)?;
 
         // From here to the end of `put` has to be short: what someone writes into one of these
         // files after it is looked at is gone.
@@ -902,7 +1049,7 @@ impl Syncing<'_> {
             let Some(live) = live else {
                 // The same place by another spelling, which it would keep.
                 let full = self.setup.home.join(path);
-                if after.is_some() && full.exists() {
+                if after.is_some() && self.app(path).is_none() && full.exists() {
                     self.keep(path, &mut kept)?;
                     fs::remove_file(&full).map_err(|error| at(&full, error))?;
                 }
@@ -916,12 +1063,12 @@ impl Syncing<'_> {
             if is_new || keep.contains(path.as_str()) {
                 self.keep(path, &mut kept)?;
             }
-            if after.is_none() && !self.is_also(path, &to)? {
+            if !full.contains_key(path) && !self.is_also(path, &to)? {
                 let full = self.setup.home.join(path);
                 fs::remove_file(&full).map_err(|error| at(&full, error))?;
             }
         }
-        if !put.is_empty() {
+        if !full.is_empty() {
             chezmoi::put(self.setup)?;
         }
         for (path, file) in &put {
@@ -937,9 +1084,53 @@ impl Syncing<'_> {
         } else {
             String::new()
         };
+        for app in self.apps {
+            let its = |path: &&String| app.file() == Some(&self.setup.home.join(path));
+            if let Some(path) = full.keys().find(its) {
+                if !from.contains_key(path) {
+                    self.give_theme(*app);
+                }
+                app.reload(self.system);
+            }
+        }
         let back = back.first().map(String::as_str);
         self.set_versions(base, back, &from, &to)?;
         Ok(report)
+    }
+
+    /// The whole file, if it's one that has this machine's theme in it.
+    fn with_own_theme(&self, path: &str, content: &[u8]) -> io::Result<Vec<u8>> {
+        let Some(app) = self.app(path) else {
+            return Ok(content.to_vec());
+        };
+        let full = self.setup.home.join(path);
+        let here = match fs::read_to_string(&full) {
+            Ok(here) => here,
+            Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(at(&full, error)),
+        };
+        let shared = String::from_utf8_lossy(content);
+        let both = app.with_theme_of(&shared, &here).ok_or_else(|| {
+            io::Error::other(format!(
+                "`one` can't put the theme of this machine into the new ~/{}. The file is as it was",
+                visible(path)
+            ))
+        })?;
+        Ok(both.into_bytes())
+    }
+
+    /// The theme of this machine, for one app. If that fails, `one theme` can be run again.
+    fn give_theme(&self, app: &dyn App) {
+        let text = app.file().and_then(|file| fs::read_to_string(file).ok());
+        let has_none = |text: &String| app.without_theme(text).as_ref() == Some(text);
+        if !text.as_ref().is_some_and(has_none) {
+            return;
+        }
+        let own = self.setup.own_theme().ok().flatten();
+        let name = own.or_else(|| self.setup.shared_theme().ok().flatten());
+        if let Some(theme) = name.and_then(|name| Theme::named(&name).ok()) {
+            _ = app.take(&theme, self.system);
+        }
     }
 
     /// Is this file also one of these, by another way to write a folder's name?
@@ -986,7 +1177,8 @@ impl Syncing<'_> {
         added.retain(|path| to.contains_key(path) || !from.contains_key(path));
         // Those that are here, but not in the shared version: kept though another machine deleted
         // them, or brought back.
-        added.extend(to.keys().filter(|path| !in_folder(path)).cloned());
+        let by_itself = self.by_itself()?;
+        added.extend(to.keys().filter(|path| !by_itself.contains(*path)).cloned());
         added.retain(|path| !shared.contains_key(path));
         if added != before {
             self.set_added(&added)?;
@@ -997,6 +1189,59 @@ impl Syncing<'_> {
             (UNFINISHED, None),
             (SENDING, None),
         ])
+    }
+
+    /// What looks like a key, if it isn't on the server already, and the person didn't say that it
+    /// is none.
+    fn find_keys(&self, path: &str, before: Option<&File>, file: &File) -> io::Result<Vec<Key>> {
+        let old = before.map(|file| String::from_utf8_lossy(&file.content));
+        let old: BTreeSet<&str> = old.iter().flat_map(|text| text.lines()).collect();
+        let text = String::from_utf8_lossy(&file.content);
+        let lines: Vec<&str> = text.lines().collect();
+        let list = self.setup.state.join(NOT_KEYS);
+        let no_keys = match fs::read_to_string(&list) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(at(&list, error)),
+        };
+        let mut keys = Vec::new();
+        for found in keys::find(&text) {
+            let its = &lines[found.line..found.line + found.lines];
+            if its.iter().all(|line| old.contains(line)) {
+                continue;
+            }
+            let code = self.git().code(its.join("\n").as_bytes())?;
+            if no_keys.lines().any(|no_key| no_key == code) {
+                continue;
+            }
+            let (path, line) = (visible(path), found.line + 1);
+            let place = format!("~/{path}, line {line}: {}", found.what);
+            keys.push(Key { place, code });
+        }
+        Ok(keys)
+    }
+
+    /// Asks about each of them, if there is someone to ask, and remembers what they say is no key.
+    fn are_no_keys(&self, person: &mut dyn Person, keys: &[Key]) -> io::Result<bool> {
+        if !keys.is_empty() && !person.is_there() {
+            return Ok(false);
+        }
+        for key in keys {
+            let question = format!(
+                "This looks like something to keep secret:\n  {}\n\
+                 It isn't shown here, so look at it in the file. Is it no key, token or password, \
+                 and fine to send?",
+                key.place
+            );
+            if !person.ask(&question)? {
+                return Ok(false);
+            }
+            let list = self.setup.state.join(NOT_KEYS);
+            let file = fs::File::options().create(true).append(true).open(&list);
+            let mut file = file.map_err(|error| at(&list, error))?;
+            writeln!(file, "{}", key.code).map_err(|error| at(&list, error))?;
+        }
+        Ok(true)
     }
 
     /// Copies a file to where nothing is ever deleted. `kept` is the folder for this time.
@@ -1095,11 +1340,15 @@ impl Syncing<'_> {
 }
 
 /// For `one status`: the files that `one push` would send. In the setup's own folder without that.
-pub fn changed_here(setup: &Setup, system: &dyn System) -> io::Result<Vec<String>> {
+pub fn changed_here(
+    setup: &Setup,
+    system: &dyn System,
+    apps: &[&dyn App],
+) -> io::Result<Vec<String>> {
     let syncing = Syncing {
         setup,
         system,
-        apps: &[],
+        apps,
     };
     let git = syncing.git();
     let refs = git.refs()?;
@@ -1128,14 +1377,6 @@ pub fn changed_here(setup: &Setup, system: &dyn System) -> io::Result<Vec<String
     Ok(paths.iter().map(|path| short(path)).collect())
 }
 
-fn in_folder(path: &str) -> bool {
-    path.strip_prefix(FOLDER).is_some_and(|rest| {
-        !rest
-            .split('/')
-            .any(|part| part.starts_with('.') || part.ends_with('~'))
-    })
-}
-
 fn short(path: &str) -> String {
     let path = visible(path);
     match path.strip_prefix(FOLDER) {
@@ -1159,16 +1400,18 @@ fn lost(paths: &[String]) -> String {
     )
 }
 
-/// The lines with a key in them, if they aren't on the server already. Never the key itself.
-fn find_keys(path: &str, before: Option<&File>, file: &File) -> String {
-    let old = before.map(|file| String::from_utf8_lossy(&file.content));
-    let old: BTreeSet<&str> = old.iter().flat_map(|text| text.lines()).collect();
-    let text = String::from_utf8_lossy(&file.content);
-    let lines: Vec<&str> = text.lines().collect();
-    keys::find(&text)
-        .into_iter()
-        .filter(|(number, _)| !old.contains(lines[*number]))
-        .map(|(number, what)| format!("  ~/{}, line {}: {what}\n", visible(path), number + 1))
+/// Something that looks like a key, and where. Never the text itself.
+struct Key {
+    place: String,
+    /// Of exactly this text.
+    code: String,
+}
+
+const ONLY_YOU: &str = "If it is no key, only the person can say so, no agent";
+
+fn list(keys: &[Key]) -> String {
+    keys.iter()
+        .map(|key| format!("  {}\n", key.place))
         .collect()
 }
 

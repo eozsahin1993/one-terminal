@@ -47,11 +47,12 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 `src/core/sync.rs` has the commands, and says at its top which refs the repo has and in which order things change. The files that count are the ones in the home folder. The repo has only the shared versions, as a chezmoi source folder would have them: `dot_config/one/tools`.
 
 - **What was changed here** is what differs from `refs/one/base`, the shared version that this machine has. `one` compares the files itself. chezmoi's own record of that is never asked: without it, or after a `git pull`, chezmoi takes old files for new ones.
-- **Together** (`merge.rs`): each file with `git merge-file`, from what both started with. On the same line the shared one wins, and a copy of the other is kept. Deleted on one side and changed on the other: the person decides.
+- **Together** (`merge.rs`): each file with `git merge-file`, from what both started with. On the same line the shared one wins, and a copy of the other is kept. JSON isn't merged by line, and herdr is asked if it can read the result. Deleted on one side and changed on the other: the person decides.
 - **In place** (`chezmoi.rs`): chezmoi gets only the files that change, in a folder made for that, and `apply` writes them. Before that, `one` copies away what would be lost, and notes what it is doing in `refs/one/unfinished`. The next command finishes it if it was stopped.
+- **Which files** (`look` in `sync.rs`): `~/.config/one/`, `~/.config/nvim/`, and each app's own `core::App::file`, which is herdr's config. Of that one, everything here only sees the text without the theme (`without_theme`), and it's put together with the theme that is there when it's written (`with_theme_of`). With nothing but a theme in it, it counts as not there. After `one add`, a file is in `~/.local/state/one/added` until it is shared.
 - **What may come in** (`files.rs`): only plain files, by the names that `one` itself gives them. chezmoi's templates and scripts run programs, even for `chezmoi status`, so a setup that has some is refused before chezmoi sees it. Taking over someone's chezmoi repo means letting some of these in: that check is the place, and then their edits have to be found another way.
 - **Yes**: `one push` and `one pull` ask in a terminal only. For agents, `--show` gives a code, a hash of the version on the server, the files here and the files after it. `--yes <code>` works it all out again, and goes on only if the code is the same.
-- **Keys** (`keys.rs`): in lines that aren't on the server yet. It knows the usual forms, and there is no way around it if it's wrong about one.
+- **Keys** (`keys.rs`): in lines that aren't on the server yet. It knows the usual forms, If it's wrong, the person says so at the terminal: `~/.local/state/one/not-keys` has a hash of each such text.
 - **Public** (`git.rs`): asks the server for the repo over HTTPS without any login, also for an SSH address.
 
 Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST_CHEZMOI=<program>`. Without it they are skipped, and say so, as are those in `tests/tools.rs` without Neovim, starship, fzf and zoxide. `ONE_TEST_NEEDS_TOOLS=1` makes that an error, as in `check.sh`, which gets all of them.
@@ -60,7 +61,7 @@ Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST
 
 This has files of its own, and shares only its lines in `src/main.rs`, `src/core/mod.rs` and the `System` trait:
 
-- **init and installing**: `src/core/init.rs`. To tie a machine to a server is `git init --bare` for `setup.git` and `git remote add origin`; then `one pull` does the rest, or `one push` if the server is empty. Chezmoi is one of the tools to install, and packages in `src/system/`
+- **init and installing**: `src/core/init.rs`. To tie a machine to a server is `git init --bare` for `setup.git` and `git remote add origin`; then `one pull` does the rest, or `one push` if the server is empty. Pull before writing the starts of `defaults.rs`: a start that is there already counts as the person's own version, of which a copy is kept. Who comes from the bash model has links in `~/.config/nvim` and `~/.config/herdr`, which `one pull` stops at. Chezmoi is one of the tools to install, and packages in `src/system/`
 
 ## `--json`
 
