@@ -80,5 +80,5 @@ The core knows nothing about the operating system, so another one can be added w
 - Whether two earlier ideas stay, now that sync goes through GitHub: `one init <git address>` for a repo elsewhere, and a machine without a GitHub login syncing through another machine over SSH. `one` can't tell whether a repo elsewhere is public.
 - Whether `one pull` shows what is new before it runs: the proposal under Sync.
 - Which license the program gets.
-- How Neovim takes the rarer themes. The user has LazyVim; its settings aren't in the model yet.
+- How Neovim takes the rarer themes.
 - How the bash model is replaced without a gap.
