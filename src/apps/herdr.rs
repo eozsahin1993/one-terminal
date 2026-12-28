@@ -192,6 +192,8 @@ fn split(config: &str) -> Option<(String, String)> {
     // Comments and empty lines go with what comes after them.
     let mut waiting = String::new();
     let mut table = "";
+    // Some editors start a file with an invisible mark, which would hide a [theme] right after it.
+    let config = config.strip_prefix('\u{feff}').unwrap_or(config);
     for piece in pieces(config)? {
         let line = piece.trim();
         if line.starts_with(OURS) {
@@ -389,6 +391,15 @@ a = "\""""
 [ui.sidebar]
 theme = 1
 "##
+        );
+    }
+
+    #[test]
+    fn finds_the_theme_after_a_byte_order_mark() {
+        let (rest, theme) = split("\u{feff}[theme]\nname = \"nord\"\n").unwrap();
+        assert_eq!(
+            (rest.as_str(), theme.as_str()),
+            ("", "[theme]\nname = \"nord\"\n")
         );
     }
 
