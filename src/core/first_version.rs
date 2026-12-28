@@ -19,7 +19,7 @@ use std::process::{Command, Stdio};
 use super::defaults::{self, OURS, STARTS, Start};
 use super::files::{FOLDER, visible};
 use super::init::{COLORS, NEW_FILES};
-use super::setup::is_base;
+use super::setup::{entries, is_base};
 use super::sync::{Person, Syncing, THEME, TOOLS, at, write_whole};
 use super::theme::Theme;
 use super::zshrc::SECTION;
@@ -323,6 +323,12 @@ impl First {
         !self.goes_on()
     }
 
+    /// The person's own tools.
+    pub fn tools(&self) -> Vec<String> {
+        let file = self.files.iter().find(|(path, _)| *path == TOOLS);
+        file.map_or_else(Vec::new, |(_, text)| entries(text))
+    }
+
     pub fn theme(&self) -> Option<(String, bool)> {
         self.theme.clone()
     }
@@ -619,7 +625,17 @@ impl Syncing<'_> {
             // Or the next `one init` would write some.
             self.undo(COLORS, "They are as the first version had them")?;
         }
+        // They were, as links.
+        self.forget_left_alone()?;
         person.say("the first version's links are gone, and its settings are in their place\n")
+    }
+
+    pub(super) fn half_switched(&self, error: &io::Error) -> io::Error {
+        io::Error::other(format!(
+            "{error}\nSo the switch from the first version stopped halfway. To go on: one init\n\
+             To go back: {}",
+            way_back(self.setup)
+        ))
     }
 
     /// After ~/.zshrc: that was the last of it.

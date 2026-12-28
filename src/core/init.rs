@@ -451,7 +451,9 @@ impl Syncing<'_> {
             Repo::Setup(found, _) => (found.tools(), found.files()),
             _ => {
                 let tools = fs::read_to_string(setup.folder.join("tools"));
-                (entries(&tools.unwrap_or_default()), &nothing)
+                let mut tools = entries(&tools.unwrap_or_default());
+                tools.extend(first.iter().flat_map(First::tools));
+                (tools, &nothing)
             }
         };
         let mut missing = self.missing(own)?;
@@ -707,7 +709,8 @@ impl Syncing<'_> {
             person.say("the settings that come with `one` are in place\n")?;
         }
         if let Some(first) = &plan.first {
-            self.take_over(person, first, &plan.starts, zshrc)?;
+            self.take_over(person, first, &plan.starts, zshrc)
+                .map_err(|error| self.half_switched(&error))?;
         }
         let has_co_herdr = self.system.has(CO_HERDR);
         let co_herdrs = STARTS.iter().filter(|start| {
