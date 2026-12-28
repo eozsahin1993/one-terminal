@@ -5,7 +5,8 @@ Parts of the settings that come with `one` are taken from these works, and chang
 | Here | From | License |
 |---|---|---|
 | `git.conf`, `tmux.conf`, `functions/`, the options and some aliases in `shell.zsh`, and `~/.config/fastfetch/config.jsonc` | [omacom/omarchy](https://github.com/omacom/omarchy) v4.6.3, 470ba00c2fc246eaa5903863d9a81c48225687e1 | MIT, the first below |
-| the history and completion options in `shell.zsh` | [omacom/omarchy-zsh](https://github.com/omacom/omarchy-zsh) 734b1d4ed493749431a98793a8aa689eef0a5b11 | MIT, the second below |
+| the completion in `shell.zsh`, and the options in `~/.config/one/shell.zsh` | [omacom/omarchy-zsh](https://github.com/omacom/omarchy-zsh) 734b1d4ed493749431a98793a8aa689eef0a5b11 | MIT, the second below |
+| how `nvim/` draws a theme, and leaves out the news | [omacom/omarchy-pkgs](https://github.com/omacom/omarchy-pkgs) a2d6bab092d58a4cb35a85bab501c8c392a263f1, `pkgbuilds/omarchy-nvim` | MIT, the first below |
 
 Neovim's plugins, LazyVim among them, aren't in here: Neovim gets them from their authors at its first start.
 

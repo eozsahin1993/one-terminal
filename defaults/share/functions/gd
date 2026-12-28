@@ -6,8 +6,14 @@ if [[ $main == ${PWD:t} || ! -f .git ]]; then
   return 1
 fi
 branch=$(git branch --show-current)
-git status --short
-read -q "?Remove this folder and the branch $branch, with all that isn't merged? (y/N) " || { print; return 1 }
+local files commits
+# With ignored ones: a .env is in no commit either.
+files=$(git status --short --ignored) || return
+commits=$(git log --oneline HEAD --not ${branch:+--exclude=$branch} --branches --remotes) || return
+[[ -z $files ]] || print -r -- "Files that aren't committed:"$'\n'"$files"
+[[ -z $commits ]] || print -r -- "Commits that are on no other branch:"$'\n'"$commits"
+[[ -n $files$commits ]] || print 'Nothing would be lost.'
+read -q "?Remove this folder${branch:+ and the branch $branch}? (y/N) " || { print; return 1 }
 print
 cd "../$main" || return
 git worktree remove --force "$folder" || return

@@ -6,5 +6,9 @@ fi
 local host=$1 port
 shift
 for port in "$@"; do
-  ssh -f -N -L "$port:localhost:$port" "$host" && print "localhost:$port is now $host:$port"
+  if [[ $port != <1-65535> ]]; then
+    print -u2 "fip: $port isn't a port"
+    return 1
+  fi
+  ssh -f -N -L "${port}:localhost:${port}" "$host" && print "localhost:${port} is now ${host}:${port}"
 done

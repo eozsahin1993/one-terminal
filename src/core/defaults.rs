@@ -62,7 +62,8 @@ pub const OURS: &[File] = &[
 ];
 
 /// Theirs: written once, where there is none, and never again. Those of a tool that can load a
-/// second file load ours, and what the person adds wins.
+/// second file load ours, and what the person adds wins. Look at what is there for all of them before
+/// writing any: one of these may be another's `unless`.
 pub const STARTS: &[Start] = &[
     start!(".claude/co-herdr/settings.md", unless ".claude/co-herdr/settings.md"),
     start!(".config/btop/btop.conf", unless ".config/btop/btop.conf"),
@@ -70,6 +71,8 @@ pub const STARTS: &[Start] = &[
     start!(".config/git/config", unless ".config/git/config"),
     start!(".config/herdr/config.toml", unless ".config/herdr/config.toml"),
     start!(".config/nvim/init.lua", unless ".config/nvim"),
+    // Without it, `git config --global user.email` would write into the file above.
+    start!(".gitconfig", unless ".gitconfig", ".config/git/config"),
     start!(".config/one/shell.zsh", unless ".config/one/shell.zsh"),
     start!(".config/one/theme", unless ".config/one/theme"),
     start!(".config/tmux/tmux.conf", unless ".config/tmux/tmux.conf", ".tmux.conf"),

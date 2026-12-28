@@ -188,10 +188,11 @@ impl Machine {
         for file in OURS {
             write(&self.home(file.path), file.text);
         }
-        for start in STARTS {
-            if !start.unless.iter().any(|path| self.home(path).exists()) {
-                write(&self.home(start.file.path), start.file.text);
-            }
+        let missing = STARTS
+            .iter()
+            .filter(|start| !start.unless.iter().any(|path| self.home(path).exists()));
+        for start in missing.collect::<Vec<_>>() {
+            write(&self.home(start.file.path), start.file.text);
         }
         let zshrc = self.home(".zshrc");
         let own = fs::read_to_string(&zshrc).unwrap_or_default();

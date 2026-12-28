@@ -5,5 +5,9 @@ if (( $# == 0 )); then
 fi
 local port
 for port in "$@"; do
-  if pkill -f "ssh.*-L $port:localhost:$port"; then print "ended $port"; else print "$port isn't forwarded"; fi
+  if [[ $port != <1-65535> ]]; then
+    print -u2 "dip: $port isn't a port"
+    return 1
+  fi
+  if pkill -f "^ssh -f -N -L ${port}:localhost:${port} "; then print "ended $port"; else print "$port isn't forwarded"; fi
 done

@@ -1,5 +1,6 @@
-# Your git settings, on all your machines. Those only for one machine go in its ~/.gitconfig, which wins.
+# Your git settings for all your machines. Not your name, email or keys: those go in ~/.gitconfig,
+# where `git config --global` writes too as long as that file is there.
 
-# What comes with `one`. Everything below it wins over it.
+# What comes with `one`. Everything below it wins over it, and ~/.gitconfig over all.
 [include]
 	path = ~/.local/share/one/defaults/git.conf

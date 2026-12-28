@@ -1,2 +1,2 @@
 # lip: the ports that `fip` forwards
-pgrep -fl 'ssh.*-L [0-9]+:localhost:[0-9]+' || print 'none are forwarded'
+pgrep -fl '^ssh -f -N -L [0-9]+:localhost:[0-9]+ ' || print 'none are forwarded'
