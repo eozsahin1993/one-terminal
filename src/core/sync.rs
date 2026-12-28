@@ -344,6 +344,7 @@ impl Syncing<'_> {
         let here = self.here(&[&was, &git.files(base)?])?;
         let mut keep = changed(&was, &here.files);
         let undoes_unsent = !keep.is_empty();
+        let shared = was.clone();
         let (goal, mut to) = if undoes_unsent {
             (now.clone(), was)
         } else {
@@ -363,7 +364,11 @@ impl Syncing<'_> {
         // `one add` changed nothing in these files, so undoing it doesn't either.
         let added = self.added()?;
         let mut only_added = Vec::new();
-        for path in added.iter().filter(|path| !to.contains_key(*path)) {
+        for path in &added {
+            // One that was shared once is part of what is undone.
+            if to.contains_key(path) || shared.contains_key(path) {
+                continue;
+            }
             if let Some(file) = here.files.get(path) {
                 only_added.push((path.clone(), file.clone()));
             }
@@ -722,6 +727,7 @@ impl Syncing<'_> {
             } else if let Some(why) = forbidden(&path) {
                 leave_out(why);
             } else if kind.is_dir() {
+                let path = self.known_folder(&path, paths);
                 self.look_in(&full, &format!("{path}/"), paths, left_out)?;
             } else if !kind.is_file() {
                 leave_out("it's a link, or no plain file");
@@ -732,6 +738,25 @@ impl Syncing<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The name that the setup has for a folder. On a Mac it may be there by another spelling, and
+    /// both find the same one: its files are not other files because of that.
+    fn known_folder(&self, path: &str, known: &BTreeSet<String>) -> String {
+        let depth = path.split('/').count();
+        let real = |path: &str| self.setup.home.join(path).canonicalize().ok();
+        let folders: BTreeSet<String> = known
+            .iter()
+            .map(|file| file.split('/').collect::<Vec<_>>())
+            .filter(|parts| parts.len() > depth)
+            .map(|parts| parts[..depth].join("/"))
+            .collect();
+        if folders.contains(path) {
+            return path.to_string();
+        }
+        let this = real(path);
+        let same = folders.into_iter().find(|folder| real(folder) == this);
+        same.unwrap_or(path.to_string())
     }
 
     /// One file as it is now, if it's there. `known` is a version of it from the setup.

@@ -967,3 +967,65 @@ fn another_way_to_write_the_same_name() {
         assert!(kept(&second).iter().any(|(_, text)| text == "mine\n"));
     }
 }
+
+#[test]
+fn a_git_that_is_set_to_another_encoding() {
+    let Some((first, second)) = two() else { return };
+    for setting in ["i18n.commitEncoding", "i18n.logOutputEncoding"] {
+        second.git(&second.setup.repo, &["config", setting, "ISO-8859-1"]);
+    }
+    let file = ".config/one/caf\u{e9}";
+    write(&first.home(file), "theirs\n");
+    push(&first);
+    write(&second.home(file), "mine\n");
+    pull(&second);
+    assert_eq!(read(&second, file), "theirs\n");
+    assert!(kept(&second).iter().any(|(_, text)| text == "mine\n"));
+}
+
+/// On a Mac it's the same folder.
+#[test]
+fn a_folder_in_other_capitals() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(".config/one/Zsh/x"), "x\n");
+    push(&first);
+    pull(&second);
+    fs::rename(first.home(".config/one/Zsh"), first.home(".config/one/zsh")).unwrap();
+    write(&first.home(".config/one/zsh/new"), "new\n");
+    push(&first);
+    pull(&second);
+    assert_eq!(read(&second, ".config/one/Zsh/new"), "new\n");
+
+    // Made on both, before either had it from the other.
+    write(&first.home(".config/one/nvim/a"), "a\n");
+    push(&first);
+    write(&second.home(".config/one/Nvim/b"), "b\n");
+    pull(&second);
+    push(&second);
+    pull(&first);
+    for machine in [&first, &second] {
+        assert_eq!(read(machine, ".config/one/nvim/a"), "a\n");
+        assert_eq!(read(machine, ".config/one/nvim/b"), "b\n");
+        assert!(typed(machine, &["push"], "").contains("nothing to send"));
+    }
+}
+
+#[test]
+fn back_past_a_file_that_came_and_went() {
+    let Some((first, _second)) = two() else {
+        return;
+    };
+    let file = first.home(".inputrc");
+    write(&file, "x\n");
+    typed(&first, &["add", file.to_str().unwrap()], "");
+    push(&first);
+    fs::remove_file(&file).unwrap();
+    push(&first);
+    typed(&first, &["back"], "");
+    assert!(file.exists());
+    typed(&first, &["back"], "y\n");
+    assert!(!file.exists());
+    assert!(has_kept(&first, ".inputrc", "x\n"));
+    pull(&first);
+    assert!(!file.exists());
+}

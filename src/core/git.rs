@@ -126,9 +126,12 @@ impl<'a> Git<'a> {
         Ok(line.split_whitespace().skip(1).map(String::from).collect())
     }
 
+    /// Read as it is stored: `git log` would change its letters if git is set to another encoding.
     pub fn message(&self, commit: &str) -> io::Result<String> {
-        let message = self.output(&["log", "--max-count=1", "--format=%B", commit], b"")?;
-        Ok(String::from_utf8_lossy(&message).into_owned())
+        let commit = self.output(&["cat-file", "commit", commit], b"")?;
+        let commit = String::from_utf8(commit).map_err(io::Error::other)?;
+        let message = commit.split_once("\n\n").map(|(_, message)| message);
+        Ok(message.unwrap_or_default().to_string())
     }
 
     /// Is this commit part of what the other one has?
