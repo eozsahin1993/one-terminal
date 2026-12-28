@@ -1,0 +1,14 @@
+# gd: removes the folder that `ga` made, which you are in, and its branch
+local folder=$PWD branch
+local main=${${PWD:t}%%--*}
+if [[ $main == ${PWD:t} || ! -f .git ]]; then
+  print -u2 "gd: this isn't a folder that ga made"
+  return 1
+fi
+branch=$(git branch --show-current)
+git status --short
+read -q "?Remove this folder and the branch $branch, with all that isn't merged? (y/N) " || { print; return 1 }
+print
+cd "../$main" || return
+git worktree remove --force "$folder" || return
+[[ -z $branch ]] || git branch -D "$branch"

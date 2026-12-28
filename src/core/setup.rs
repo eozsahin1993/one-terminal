@@ -5,11 +5,23 @@ use std::path::{Path, PathBuf};
 /// The tools that come with `one`, by their plain names. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
     "git",
+    "gh",
     "herdr",
+    "co-herdr",
     "starship",
     "eza",
     "zoxide",
     "fzf",
+    "bat",
+    "fd",
+    "ripgrep",
+    "jq",
+    "neovim",
+    "tree-sitter-cli",
+    "lazygit",
+    "btop",
+    "fastfetch",
+    "tmux",
     "jetbrains-mono-nerd-font",
 ];
 

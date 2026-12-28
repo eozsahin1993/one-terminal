@@ -5,6 +5,7 @@ use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
 use super::unix;
+use crate::apps::on_path;
 use crate::core::System;
 
 /// What Homebrew calls the tools that it doesn't know by their plain name.
@@ -35,6 +36,10 @@ impl Mac {
 impl System for Mac {
     /// Looks at Homebrew's folders: asking `brew` itself takes a second or more.
     fn has(&self, tool: &str) -> bool {
+        // Not in Homebrew: it installs itself, from its own repo.
+        if tool == "co-herdr" {
+            return on_path("coh");
+        }
         let name = NAMES
             .iter()
             .find(|(plain, _)| *plain == tool)

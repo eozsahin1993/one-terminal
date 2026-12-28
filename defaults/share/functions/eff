@@ -1,0 +1,3 @@
+# eff: picks a file, and opens it in your editor
+local file
+file=$(ff) && [[ -n $file ]] && ${=EDITOR:-vi} "$file" "$@"

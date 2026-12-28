@@ -1,0 +1,9 @@
+# dip <port>...: ends what `fip` started
+if (( $# == 0 )); then
+  print -u2 'Usage: dip <port>...'
+  return 1
+fi
+local port
+for port in "$@"; do
+  if pkill -f "ssh.*-L $port:localhost:$port"; then print "ended $port"; else print "$port isn't forwarded"; fi
+done

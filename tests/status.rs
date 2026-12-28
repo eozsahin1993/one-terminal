@@ -71,13 +71,13 @@ fn changed_here() {
 #[test]
 fn a_missing_tool() {
     let machine = Machine::synced();
-    write(&machine.setup.folder.join("tools"), "bat\nsome/tap/fd\n");
+    write(&machine.setup.folder.join("tools"), "bat\nsome/tap/wget\n");
     machine.commit_and_push(&machine.setup.folder);
     assert_eq!(
         machine.status(),
-        "theme    tokyo-night\ntools    missing: some/tap/fd  (one pull)\nversion  up to date\n"
+        "theme    tokyo-night\ntools    missing: some/tap/wget  (one pull)\nversion  up to date\n"
     );
-    machine.install("fd");
+    machine.install("wget");
     assert!(machine.status().contains("tools    all installed\n"));
 }
 

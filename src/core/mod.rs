@@ -1,5 +1,6 @@
 //! The setup and what is done with it. Knows nothing of the operating system: that is behind `System`.
 
+pub mod defaults;
 mod git;
 mod setup;
 mod status;

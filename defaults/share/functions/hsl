@@ -1,0 +1,31 @@
+# hsl <number> <command>: runs a command in that many panes of this herdr tab, side by side
+if [[ $1 != [1-9]* || $1 == *[^0-9]* || -z $2 ]]; then
+  print -u2 'Usage: hsl <number> <command>'
+  return 1
+fi
+if [[ -z $HERDR_PANE_ID ]]; then
+  print -u2 'hsl works inside herdr'
+  return 1
+fi
+local -i count=$1 columns=1 column row rows
+local pane
+local -a tops panes
+shift
+while (( columns * columns < count )); do (( columns++ )); done
+herdr tab rename "$HERDR_TAB_ID" "${PWD:t}" >/dev/null
+
+# Each split leaves one share to the pane at its left or top, and all others to the new one.
+tops=("$HERDR_PANE_ID")
+for (( column = 1; column < columns; column++ )); do
+  tops+=("$(_one_split "$tops[-1]" right $(( 1.0 / (columns - column + 1) )) "$PWD")")
+done
+for (( column = 1; column <= columns; column++ )); do
+  pane=$tops[column]
+  panes+=("$pane")
+  rows=$(( count / columns + (column <= count % columns) ))
+  for (( row = 1; row < rows; row++ )); do
+    pane=$(_one_split "$pane" down $(( 1.0 / (rows - row + 1) )) "$PWD")
+    panes+=("$pane")
+  done
+done
+for pane in $panes; do herdr pane run "$pane" "$*" >/dev/null; done

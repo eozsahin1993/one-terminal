@@ -1,0 +1,19 @@
+# hdl <agent> [<second agent>]: makes this herdr tab a place to work: Neovim, agents at the right, a shell below
+if (( $# < 1 || $# > 2 )); then
+  print -u2 'Usage: hdl <agent> [<second agent>] (e.g. hdl cx)'
+  return 1
+fi
+if [[ -z $HERDR_PANE_ID ]]; then
+  print -u2 'hdl works inside herdr'
+  return 1
+fi
+local agent second
+herdr tab rename "$HERDR_TAB_ID" "${PWD:t}" >/dev/null
+_one_split "$HERDR_PANE_ID" down 0.85 "$PWD" >/dev/null
+agent=$(_one_split "$HERDR_PANE_ID" right 0.7 "$PWD") || return
+if [[ -n $2 ]]; then
+  second=$(_one_split "$agent" down 0.5 "$PWD") || return
+  herdr pane run "$second" "$2" >/dev/null
+fi
+herdr pane run "$agent" "$1" >/dev/null
+herdr pane run "$HERDR_PANE_ID" "${EDITOR:-nvim} ." >/dev/null

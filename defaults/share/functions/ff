@@ -1,0 +1,2 @@
+# ff: picks a file, and shows what is in it
+fzf --preview 'bat --style=numbers --color=always {}' "$@"

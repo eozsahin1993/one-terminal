@@ -1,0 +1,5 @@
+# Your git settings, on all your machines. Those only for one machine go in its ~/.gitconfig, which wins.
+
+# What comes with `one`. Everything below it wins over it.
+[include]
+	path = ~/.local/share/one/git.conf

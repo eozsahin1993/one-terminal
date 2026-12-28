@@ -3,8 +3,8 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use one_terminal::apps::{Claude, Herdr};
-use one_terminal::core::{Setup, list, status, switch};
+use one_terminal::apps::{Claude, Herdr, Neovim};
+use one_terminal::core::{App, Setup, list, status, switch};
 use one_terminal::system::{Mac, Terminal};
 
 const HELP: &str = "\
@@ -52,7 +52,9 @@ fn switch_theme(name: &str) -> io::Result<ExitCode> {
     let (home, setup) = (home()?, setup()?);
     let terminal = Terminal::here(&setup);
     let (herdr, claude) = (Herdr::in_home(&home), Claude::in_home(&home));
-    let switched = switch(&setup, &Mac::here(), &[&herdr, &terminal, &claude], name)?;
+    let neovim = Neovim::in_home(&home, &setup);
+    let apps: [&dyn App; 4] = [&herdr, &terminal, &neovim, &claude];
+    let switched = switch(&setup, &Mac::here(), &apps, name)?;
     print(&switched.to_string())?;
     Ok(if switched.all_well() {
         ExitCode::SUCCESS
