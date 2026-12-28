@@ -1593,6 +1593,7 @@ fn lock_files_that_a_killed_git_left() {
     push(&first);
     let old = SystemTime::now() - Duration::from_secs(60);
     for command in ["pull", "push", "back", "add"] {
+        let mut locks = Vec::new();
         write(&second.home(SHELL), &format!("{command}\n"));
         for lock in [
             "refs/one/back.lock",
@@ -1600,10 +1601,13 @@ fn lock_files_that_a_killed_git_left() {
             "refs/one/unfinished.lock",
             "refs/one/base.lock",
             "refs/remotes/origin/main.lock",
+            "refs/remotes/origin/a/b.lock",
+            "refs/tags/v1.lock",
             "packed-refs.lock",
         ] {
             let lock = second.setup.repo.join(lock);
             write(&lock, "");
+            locks.push(lock.clone());
             // Ours are waited for, however new they are.
             if !lock.ends_with("back.lock") {
                 fs::File::open(&lock).unwrap().set_modified(old).unwrap();
@@ -1618,6 +1622,9 @@ fn lock_files_that_a_killed_git_left() {
             );
         } else {
             typed(&second, &[command], "y\n");
+        }
+        for lock in locks {
+            assert!(!lock.exists(), "{}", lock.display());
         }
     }
 }
@@ -1852,4 +1859,173 @@ fn a_folder_with_more_in_it_stays() {
     fs::rename(second.home(".config/one/fns"), second.home("fns")).unwrap();
     pull(&second);
     assert_eq!(read(&second, ".config/one/fns"), "x\n");
+}
+
+/// `x` and the folder `x` change places, and it's stopped after each step of `place`. Each step is
+/// what it left behind: a file to move or delete, or one to write.
+#[test]
+fn stopped_while_a_file_and_a_folder_change_places() {
+    enum Step {
+        Move(&'static str, &'static str),
+        Delete(&'static str),
+        Write(&'static str, &'static str),
+    }
+    use Step::*;
+    let to_folder = [
+        Move("x", ".x.one-was"),
+        Delete(".x.one-was"),
+        Write("x/.a.one-new", "ne"),
+        Write("x/.a.one-new", "new\n"),
+        Write("x/a", "new\n"),
+        Delete("x/.a.one-new"),
+        Move("zz/f", "zz/.f.one-was"),
+        Write("zz/f", "2\n"),
+        Delete("zz/.f.one-was"),
+    ];
+    let to_file = [
+        Move("x/a", "x/.a.one-was"),
+        Delete("x/.a.one-was"),
+        Delete("x"),
+        Write(".x.one-new", "new\n"),
+        Write("x", "new\n"),
+        Delete(".x.one-new"),
+        Move("zz/f", "zz/.f.one-was"),
+        Write("zz/f", "2\n"),
+        Delete("zz/.f.one-was"),
+    ];
+    for (old, new, steps) in [("x", "x/a", to_folder), ("x/a", "x", to_file)] {
+        for stop in 0..=steps.len() {
+            let Some((first, second)) = two() else { return };
+            let of = |machine: &Machine, file: &str| machine.home(".config/one").join(file);
+            write(&of(&first, old), "old\n");
+            write(&of(&first, "zz/f"), "1\n");
+            push(&first);
+            pull(&second);
+            let _ = fs::remove_file(of(&first, old));
+            let _ = fs::remove_dir(of(&first, "x"));
+            push(&first);
+            write(&of(&first, new), "new\n");
+            write(&of(&first, "zz/f"), "2\n");
+            push(&first);
+            around_chezmoi(&second, "kill -9 $PPID; exit 1", "");
+            second.typed(&["pull"], "y\n");
+            chezmoi_again(&second);
+            for step in &steps[..stop] {
+                match step {
+                    Move(from, to) => fs::rename(of(&second, from), of(&second, to)).unwrap(),
+                    Write(file, text) => write(&of(&second, file), text),
+                    Delete(file) if of(&second, file).is_dir() => {
+                        fs::remove_dir(of(&second, file)).unwrap()
+                    }
+                    Delete(file) => fs::remove_file(of(&second, file)).unwrap(),
+                }
+            }
+            // Whatever comes next finishes it.
+            let command = ["pull", "push", "back"][stop % 3];
+            typed(&second, &[command], "y\n");
+            if command == "back" {
+                pull(&second);
+            }
+            let name = format!("{new}, {stop} steps, {command}");
+            assert_eq!(
+                fs::read_to_string(of(&second, new)).unwrap(),
+                "new\n",
+                "{name}"
+            );
+            assert_eq!(
+                fs::read_to_string(of(&second, "zz/f")).unwrap(),
+                "2\n",
+                "{name}"
+            );
+            assert!(
+                typed(&second, &["diff"], "").contains("nothing was changed"),
+                "{name}"
+            );
+            assert!(
+                typed(&second, &["push"], "").contains("nothing to send"),
+                "{name}"
+            );
+            let aside = |folder: &str| {
+                let names = fs::read_dir(of(&second, folder)).unwrap();
+                let names = names.map(|entry| entry.unwrap().file_name());
+                names
+                    .filter(|name| name.to_string_lossy().contains(".one-"))
+                    .count()
+            };
+            assert_eq!(aside("") + aside("zz"), 0, "{name}");
+        }
+    }
+}
+
+/// The same, stopped by a folder that can't be written to.
+#[test]
+fn a_folder_that_is_read_only_for_a_while() {
+    for (old, new) in [("x", "x/a"), ("x/a", "x")] {
+        let Some((first, second)) = two() else { return };
+        let of = |machine: &Machine, file: &str| machine.home(".config/one").join(file);
+        write(&of(&first, old), "old\n");
+        write(&of(&first, "zz/f"), "1\n");
+        push(&first);
+        pull(&second);
+        fs::remove_file(of(&first, old)).unwrap();
+        let _ = fs::remove_dir(of(&first, "x"));
+        push(&first);
+        write(&of(&first, new), "new\n");
+        write(&of(&first, "zz/f"), "2\n");
+        push(&first);
+        let may = |mode| {
+            fs::set_permissions(of(&second, "zz"), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        may(0o555);
+        assert_eq!(second.typed(&["pull"], "y\n").1, 1);
+        may(0o755);
+        pull(&second);
+        assert_eq!(fs::read_to_string(of(&second, new)).unwrap(), "new\n");
+        assert_eq!(fs::read_to_string(of(&second, "zz/f")).unwrap(), "2\n");
+        assert!(typed(&second, &["push"], "").contains("nothing to send"));
+    }
+}
+
+/// A link in a folder of the setup, which is a file on the other machines by now.
+#[test]
+fn a_folder_with_a_link_in_it_becomes_a_file() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(".config/one/x/y"), "y\n");
+    push(&first);
+    pull(&second);
+    fs::rename(second.home(".config/one/x/y"), second.home("y")).unwrap();
+    symlink(second.home("y"), second.home(".config/one/x/y")).unwrap();
+    fs::remove_dir_all(first.home(".config/one/x")).unwrap();
+    push(&first);
+    write(&first.home(".config/one/x"), "x\n");
+    write(&first.home(TOOLS), "fd\n");
+    push(&first);
+    let shown = pull(&second);
+    assert!(shown.contains("left out: ~/.config/one/x: "), "{shown}");
+    assert_eq!(read(&second, TOOLS), "fd\n");
+    assert!(second.home(".config/one/x/y").is_symlink());
+    assert_eq!(read(&second, "y"), "y\n");
+    assert!(typed(&second, &["push"], "").contains("nothing to send"));
+}
+
+/// chezmoi and `one` write it by a longer name first, which every machine has to allow.
+#[test]
+fn a_name_that_is_too_long() {
+    let Some((first, second)) = two() else { return };
+    let long = "n".repeat(201);
+    let fits = format!(".config/one/{}", "n".repeat(200));
+    write(&first.home(&fits), "x\n");
+    write(&first.home(&format!(".config/one/{long}")), "x\n");
+    write(&first.home(&format!(".config/one/{long}d/x")), "x\n");
+    let shown = push(&first);
+    assert_eq!(shown.matches("its name is too long").count(), 2, "{shown}");
+    pull(&second);
+    assert_eq!(read(&second, &fits), "x\n");
+    write(&first.home(&long), "x\n");
+    let output = first.one(&["add", first.home(&long).to_str().unwrap()]);
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        !output.status.success() && said.contains("too long"),
+        "{said}"
+    );
 }

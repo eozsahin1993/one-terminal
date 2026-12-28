@@ -20,6 +20,10 @@ pub const FOLDER: &str = ".config/one/";
 /// Neovim's settings, which belong to the setup too: but not what `made_by_neovim` says.
 pub const NEOVIM: &str = ".config/nvim/";
 
+/// In bytes. A disk takes 255, but chezmoi and `place` first write a file by a longer name: up to
+/// 41 more for `encode`.
+const LONGEST_NAME: usize = 200;
+
 /// Is this file or folder one that Neovim or a plugin makes on each machine? `path` starts at
 /// Neovim's folder. Hidden files count as such, but for the settings of tools that go with it.
 pub fn made_by_neovim(path: &str) -> bool {
@@ -155,6 +159,9 @@ fn unplain(name: &str) -> String {
 
 /// Why a file may not be part of a setup, if so. For what is sent and for what comes in.
 pub fn forbidden(path: &str) -> Option<&'static str> {
+    if path.split('/').any(|name| name.len() > LONGEST_NAME) {
+        return Some("its name is too long, or that of its folder");
+    }
     // On a Mac, .ZSHRC is the same file.
     let path = path.to_lowercase();
     if path == ".zshrc" {

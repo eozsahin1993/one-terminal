@@ -946,8 +946,11 @@ impl Syncing<'_> {
                 let path = format!("{folder}/{name}");
                 if is_dir(&entry.path()) {
                     folders.push(path);
-                } else if !place::is_ours(&name) && !known.iter().any(|f| f.contains_key(&path)) {
-                    return Ok(false);
+                } else if !place::is_ours(&name) {
+                    let kind = entry.file_type().map_err(|error| at(&full, error))?;
+                    if !kind.is_file() || !known.iter().any(|files| files.contains_key(&path)) {
+                        return Ok(false);
+                    }
                 }
             }
         }
@@ -1170,11 +1173,11 @@ impl Syncing<'_> {
             let shown = visible(&path[..end]);
             match folder.symlink_metadata() {
                 Ok(about) if about.is_dir() => {}
-                // It goes, before the others come.
+                // A file and a folder change places. Either it still has to go, or it came already,
+                // and this was stopped after that.
                 Ok(about)
                     if about.is_file()
-                        && from.contains_key(&path[..end])
-                        && !to.contains_key(&path[..end]) =>
+                        && from.contains_key(&path[..end]) != to.contains_key(&path[..end]) =>
                 {
                     return Ok(());
                 }
@@ -1189,7 +1192,7 @@ impl Syncing<'_> {
                 Err(error) => return Err(at(&folder, error)),
             }
         }
-        if self.is_our_folder(path, &[from])? {
+        if self.is_our_folder(path, &[from, to])? {
             return Ok(());
         }
         // Fails if it's a link or a folder itself.
@@ -1306,6 +1309,10 @@ impl Syncing<'_> {
                 Ok(())
             };
             let full = self.setup.home.join(path);
+            if after.is_none() && self.is_our_folder(path, &[&from, &to])? {
+                // It went already, and the folder came in its place.
+                continue;
+            }
             if after.is_some() && self.is_our_folder(path, &[&from])? {
                 place::remove_empty(&full).map_err(|error| at(&full, error))?;
             }

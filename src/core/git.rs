@@ -104,32 +104,37 @@ impl<'a> Git<'a> {
         let fetch = PATIENCE + Duration::from_secs(5);
         // A git that we started may be about to end, though `one` was killed.
         let ours = Duration::from_secs(1);
-        for (folder, age) in [
-            ("refs/one", ours),
-            ("refs/remotes/origin", fetch),
-            ("", fetch),
-        ] {
-            let Ok(entries) = fs::read_dir(self.repo.join(folder)) else {
+        let mut folders = vec![self.repo.to_path_buf(), self.repo.join("refs")];
+        while let Some(folder) = folders.pop() {
+            let Ok(entries) = fs::read_dir(&folder) else {
                 continue;
             };
+            let is_ours = folder.ends_with("refs/one");
+            let age = if is_ours { ours } else { fetch };
             for entry in entries {
                 let entry = entry?;
-                if entry.path().extension().is_none_or(|end| end != "lock") {
+                let path = entry.path();
+                if entry.file_type()?.is_dir() {
+                    // A tag or a branch may have a `/` in its name. The rest of git's folders isn't
+                    // looked at.
+                    if folder != self.repo {
+                        folders.push(path);
+                    }
                     continue;
                 }
-                let since = |file: &Path| {
-                    let made = file.metadata().and_then(|about| about.modified()).ok()?;
-                    Some(made.elapsed().unwrap_or(Duration::MAX))
-                };
-                let Some(old) = since(&entry.path()) else {
+                if path.extension().is_none_or(|end| end != "lock") {
+                    continue;
+                }
+                let Ok(made) = entry.metadata().and_then(|about| about.modified()) else {
                     continue;
                 };
-                if folder == "refs/one" && old < age {
+                let old = made.elapsed().unwrap_or(Duration::MAX);
+                if is_ours && old < age {
                     thread::sleep(age - old);
                 } else if old < age {
                     continue;
                 }
-                match fs::remove_file(entry.path()) {
+                match fs::remove_file(path) {
                     Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                     _ => {}
                 }
@@ -137,7 +142,6 @@ impl<'a> Git<'a> {
         }
         Ok(())
     }
-
     /// Where every ref points to.
     pub fn refs(&self) -> io::Result<BTreeMap<String, String>> {
         let refs = self.output(&["for-each-ref", "--format=%(refname) %(objectname)"], b"")?;
