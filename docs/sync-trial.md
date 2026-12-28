@@ -67,6 +67,7 @@ Every call names `--config`, `--source`, `--destination`, `--persistent-state` a
 | `push` | pull, look for keys, show, ask, `git push` |
 | `back` | pick the older commit, save, keep a ref, `git restore` that commit, put in place |
 
+- **Deleted on one machine, changed on the other:** `-X ours` doesn't settle that, and git stops, in both ways. `one` undoes the rebase, which leaves everything as it was, and has to ask which one to keep.
 - **Keys:** chezmoi's own check only warns in `re-add`, and takes the file anyway. As saving makes local commits, `one push` has to search all unsent commits, not just the last difference.
 - **Scripts** in a chezmoi repo run on `apply`. So `one pull` should show new ones before they run.
 
@@ -83,5 +84,5 @@ Every call names `--config`, `--source`, `--destination`, `--persistent-state` a
 
 - **Tried:** everything in the tables above, in throwaway homes with a bare repo as the server.
 - **Pretend only:** the bare repo stood in for yadm, a link into a git folder for stow.
-- **Not tried:** real yadm, stow and home-manager; how Claude Code, herdr or btop write their files; Linux; encrypted files; a stop halfway through an `apply`; a file deleted on one machine and changed on the other.
+- **Not tried:** real yadm, stow and home-manager; how Claude Code, herdr or btop write their files; Linux; encrypted files; a stop halfway through an `apply`.
 - **Only read:** the bash model's code, chezmoi's help texts, and Homebrew's page for its license and dependencies.
