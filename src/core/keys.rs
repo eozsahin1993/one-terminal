@@ -54,6 +54,9 @@ const NAMES: &[&str] = &[
     "auth",
 ];
 
+/// The same, but only as the last word of a name, as in `DB_PASS` or `dbPass`: not `bypass`.
+const LAST_WORDS: &[&str] = &["pass", "pwd", "pw"];
+
 /// Something that looks as if it must stay here.
 #[derive(Debug, PartialEq)]
 pub struct Found {
@@ -109,7 +112,7 @@ fn in_line(line: &str) -> Option<&'static str> {
     if login_in_address(line) {
         return Some("an address with a password in it");
     }
-    named(line).then_some("a password or token")
+    (named(line) || in_command(line)).then_some("a password or token")
 }
 
 /// `https://name:password@host`
@@ -121,6 +124,58 @@ fn login_in_address(line: &str) -> bool {
             .and_then(|(login, _)| login.split_once(':'))
             .is_some_and(|(_, password)| is_literal(password))
     })
+}
+
+/// `curl -u name:password`, `sshpass -p password` and `mysql -ppassword`
+fn in_command(line: &str) -> bool {
+    let is_secret = |text: &str| {
+        let secret = value(text);
+        secret.len() >= 4 && is_literal(secret)
+    };
+    let mut command = "";
+    let mut rest = line;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || "\"'`$(;|&=".contains(c));
+        let end = rest.find(|c: char| c.is_whitespace() || "\"'`=;|&".contains(c));
+        let end = end.unwrap_or(rest.len());
+        if end == 0 {
+            return false;
+        }
+        let word = &rest[..end];
+        let program = word.rsplit('/').next().unwrap_or(word);
+        if ["curl", "sshpass", "mysql", "mysqldump", "mariadb"].contains(&program) {
+            command = program;
+        }
+        let is_short = word.starts_with('-') && !word.starts_with("--");
+        let after = &rest[end..];
+        let secret = match command {
+            "curl" => {
+                let login = if ["--user", "--proxy-user"].contains(&word)
+                    || is_short && word.ends_with(['u', 'U'])
+                {
+                    Some(value(after))
+                } else if is_short && !word.contains("://") {
+                    // `-ume:password`. With quotes in it, the word ends too early.
+                    word.strip_prefix("-u").map(|_| value(&rest[2..]))
+                } else {
+                    None
+                };
+                login
+                    .and_then(|login| login.split_once(':'))
+                    .is_some_and(|(_, password)| is_secret(password))
+            }
+            "sshpass" if word == "-p" => is_secret(after),
+            "sshpass" | "mysql" | "mysqldump" | "mariadb" => {
+                word.starts_with("-p") && is_secret(&rest[2..end.max(2)])
+                    || word == "-p" && after.starts_with(['"', '\'']) && is_secret(after)
+            }
+            _ => false,
+        };
+        if secret {
+            return true;
+        }
+        rest = after;
+    }
 }
 
 /// `API_TOKEN=...`, `"password": "..."`, `password ...` as in .netrc, `Authorization: Bearer ...`
@@ -139,25 +194,62 @@ fn named(line: &str) -> bool {
             .find(|c| !is_name(c))
             .map_or(line.len(), |at| from + at);
         start = to;
+        let last = last_word(&line[from..to]);
         let name = line[from..to].to_lowercase().replace(['_', '-'], "");
-        if !NAMES.iter().any(|secret| name.ends_with(secret)) {
+        let is_password = LAST_WORDS.contains(&last.as_str());
+        let is_secret = is_password || NAMES.iter().any(|secret| name.ends_with(secret));
+        // Much is called a key, as those of a keyboard, so its value has to look like one.
+        let is_key = last == "key" && !name.ends_with("publickey") && !name.ends_with("signingkey");
+        if !is_secret && !is_key {
             continue;
         }
         let rest = line[to..].trim_start_matches(['"', '\'']);
         let after = rest.trim_start();
         let assigned = after.strip_prefix(['=', ':']);
         let value = value(assigned.unwrap_or(after));
+        if !is_secret {
+            if assigned.is_some() && is_random(value) {
+                return true;
+            }
+            continue;
+        }
         // Without a sign between them it's a password only in few files, and mostly just text.
         let long_enough = match assigned {
             Some(_) => value.len() >= 8,
             None => rest != after && value.len() >= 8 && has_digit(value),
         };
         // A long value of letters alone is a word, or the name of a program.
-        if long_enough && is_literal(value) && (has_digit(value) || name.ends_with("password")) {
+        let is_password = is_password || name.ends_with("password");
+        if long_enough && is_literal(value) && (has_digit(value) || is_password) {
             return true;
         }
     }
     false
+}
+
+/// The last word of `DB_PASS`, `db-pass` or `dbPass`, in small letters.
+fn last_word(name: &str) -> String {
+    let mut start = 0;
+    let mut was_small = false;
+    for (at, c) in name.char_indices() {
+        if "_-".contains(c) {
+            start = at + 1;
+        } else if c.is_ascii_uppercase() && was_small {
+            start = at;
+        }
+        was_small = c.is_ascii_lowercase() || c.is_ascii_digit();
+    }
+    name[start..].to_lowercase()
+}
+
+/// Long, of letters and digits mixed, as keys are.
+fn is_random(value: &str) -> bool {
+    let is_key = |c: char| c.is_ascii_alphanumeric() || "_-.+/=".contains(c);
+    value.len() >= 16
+        && value.chars().all(is_key)
+        && value.chars().filter(char::is_ascii_digit).count() >= 3
+        && value.contains(|c: char| c.is_ascii_alphabetic())
+        && is_literal(value)
 }
 
 fn has_digit(value: &str) -> bool {
@@ -243,6 +335,55 @@ mod tests {
             "alias x='curl -H \"X-Token: abcd1234efgh\"'".to_string(),
         ] {
             assert!(in_line(&line).is_some() || begins_key(&line), "{line}");
+        }
+    }
+
+    #[test]
+    fn finds_passwords_by_other_names_and_in_commands() {
+        // As above, put together here.
+        let put_in = |line: &str| {
+            let hex = "0a1b2c3d".repeat(4);
+            line.replace("LOGIN", &format!("me:{}", "hunter"))
+                .replace("HEX", &hex)
+        };
+        for line in [
+            "DB_PASS=hunter22222",
+            "PASS=hunter22222",
+            "export PASS='correcthorse'",
+            "dbPass: hunter22222",
+            "MYSQL_PWD=hunter22222",
+            "export OPENAI_KEY=HEX",
+            "vim.g.x_key = \"HEX\"",
+            "curl -u LOGIN https://example.com",
+            "alias x='curl -su \"LOGIN\" https://example.com'",
+            "x=$(curl --user=LOGIN https://example.com)",
+            "/usr/bin/curl -uLOGIN https://example.com",
+            "curl https://example.com --proxy-user 'LOGIN'",
+            "sshpass -p hunter ssh x",
+            "sshpass -phunter ssh x",
+            "sshpass -p 'hunter' ssh x",
+            "mysql -u me -phunter db",
+        ] {
+            assert!(in_line(&put_in(line)).is_some(), "{line}");
+        }
+        for line in [
+            "bypass = something1",
+            "PASS=$(op read op://x/y/z)",
+            "MYSQL_PWD=\"$SECRET\"",
+            "cd $PWD",
+            "OLDPWD=/opt/x/folder1",
+            "prefix_key = \"ctrl+b\"",
+            "leader_key = \"<leader>something12345\"",
+            "signingkey = HEX",
+            "curl -u \"$NAME:$PASS\" https://example.com",
+            "curl -u me https://example.com:8080",
+            "docker run -u 1000:1000 x",
+            "sshpass -p \"$PASS\" ssh x",
+            "sshpass -f file ssh x",
+            "mysql -u me -p db",
+            "mkdir -p some/folder",
+        ] {
+            assert_eq!(in_line(&put_in(line)), None, "{line}");
         }
     }
 

@@ -10,7 +10,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{Machine, ended, wait_for_question, write};
 
@@ -579,14 +579,18 @@ fn links_are_left_alone() {
     let (config, real) = (second.home(".config"), second.home("dotfiles"));
     fs::rename(&config, &real).unwrap();
     symlink(&real, &config).unwrap();
-    assert!(stopped(&second, &["pull"], "y\n").contains("~/.config is a link"));
+    assert!(typed(&second, &["pull"], "y\n").contains("left out: ~/.config: it's a link"));
     assert!(config.is_symlink());
+    assert_eq!(read(&second, TOOLS), "# my own\nbat # a better cat\n");
+    assert!(typed(&second, &["push"], "y\n").contains("nothing to send"));
     fs::remove_file(&config).unwrap();
     fs::rename(&real, &config).unwrap();
 
     fs::rename(second.home(TOOLS), second.home("mine")).unwrap();
     symlink(second.home("mine"), second.home(TOOLS)).unwrap();
-    assert!(stopped(&second, &["pull"], "y\n").contains("a link"));
+    assert!(
+        typed(&second, &["pull"], "y\n").contains("left out: ~/.config/one/tools: it's a link")
+    );
     assert!(second.home(TOOLS).is_symlink());
     assert_eq!(read(&second, "mine"), "# my own\nbat # a better cat\n");
 }
@@ -617,6 +621,46 @@ fn a_theme_of_its_own() {
 }
 
 /// An agent sends exactly what it showed the person, or nothing.
+/// The yes was for that server, and for what was known about who can read it there.
+#[test]
+fn a_yes_is_for_one_server() {
+    let closed = web("HTTP/1.0 401 No\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n");
+    let other = web("HTTP/1.0 401 No\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n");
+    let broken = web("HTTP/1.0 503 No\r\n\r\n");
+    let machine = Machine::synced();
+    write(&machine.home(TOOLS), "fd\n");
+    let goes_to = |address: &str| {
+        let set = ["remote", "set-url", "--push", "origin", address];
+        machine.git(&machine.setup.repo, &set);
+    };
+    let code = || {
+        let output = machine.one(&["push", "--show"]);
+        assert!(output.status.success(), "{output:?}");
+        let shown = String::from_utf8(output.stdout).unwrap();
+        shown.trim_end().rsplit(' ').next().unwrap().to_string()
+    };
+    goes_to(&closed);
+    let yes = code();
+    assert_eq!(code(), yes);
+    goes_to(&other);
+    assert_ne!(code(), yes, "another address");
+    let output = machine.one(&["push", "--yes", &yes]);
+    let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    assert!(
+        !output.status.success() && said.contains("--show"),
+        "{said}"
+    );
+
+    // The same address, which can't be checked any more.
+    let port = |address: &str| address.rsplit(':').next().unwrap().to_string();
+    let config = format!("url.http://127.0.0.1:{}.insteadOf", port(&broken));
+    let old = format!("http://me:secret@127.0.0.1:{}", port(&other));
+    goes_to(&other);
+    let yes = code();
+    machine.git(&machine.setup.repo, &["config", &config, &old]);
+    assert_ne!(code(), yes, "can't be checked");
+}
+
 #[test]
 fn a_yes_from_an_agent() {
     let machine = Machine::synced();
@@ -878,22 +922,30 @@ fn a_copy_is_always_told() {
     write(&first.home(TOOLS), "theirs\n");
     push(&first);
     write(&second.home(TOOLS), "mine\n");
-    around_chezmoi(&second, "exit 1", "");
+    // Something goes wrong after the first file.
+    let folder = second.home(".config/one/z");
+    write(&first.home(".config/one/z/new"), "x\n");
+    push(&first);
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
     let (shown, code) = second.typed(&["pull"], "y\n");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(
         code == 1 && shown.contains("as it was here is kept"),
         "{shown}"
     );
-    chezmoi_again(&second);
     typed(&second, &["pull"], "");
+    assert_eq!(read(&second, ".config/one/z/new"), "x\n");
 
+    // Killed after the files are there.
     write(&first.home(TOOLS), "theirs again\n");
+    write(&first.home(HERDR), "a = 1\n");
     push(&first);
     write(&second.home(TOOLS), "mine again\n");
-    around_chezmoi(&second, "", "kill -9 $PPID");
+    second.program("herdr", "[ \"$1\" = server ] && kill -9 $PPID; exit 0");
     let (shown, _) = second.typed(&["pull"], "y\n");
     assert!(!shown.contains("as it was here is kept"), "{shown}");
-    chezmoi_again(&second);
+    second.program("herdr", "exit 0");
     let shown = typed(&second, &["pull"], "");
     assert!(shown.contains("as it was here is kept"), "{shown}");
     assert!(has_kept(&second, TOOLS, "mine again\n"));
@@ -1532,4 +1584,449 @@ fn left_alone_is_remembered_by_a_mere_look() {
         pull(&second);
         assert!(folder.join("init.lua").exists());
     }
+}
+
+/// A git that was killed while it changed a ref leaves its lock file.
+#[test]
+fn lock_files_that_a_killed_git_left() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(TOOLS), "new\n");
+    push(&first);
+    let old = SystemTime::now() - Duration::from_secs(60);
+    for command in ["pull", "push", "back", "add"] {
+        let mut locks = Vec::new();
+        write(&second.home(SHELL), &format!("{command}\n"));
+        for lock in [
+            "refs/one/back.lock",
+            "refs/one/sending.lock",
+            "refs/one/unfinished.lock",
+            "refs/one/base.lock",
+            "refs/remotes/origin/main.lock",
+            "refs/remotes/origin/a/b.lock",
+            "refs/tags/v1.lock",
+            "packed-refs.lock",
+        ] {
+            let lock = second.setup.repo.join(lock);
+            write(&lock, "");
+            locks.push(lock.clone());
+            // Ours are waited for, however new they are.
+            if !lock.ends_with("back.lock") {
+                fs::File::open(&lock).unwrap().set_modified(old).unwrap();
+            }
+        }
+        if command == "add" {
+            write(&second.home("extra"), "x\n");
+            typed(
+                &second,
+                &["add", second.home("extra").to_str().unwrap()],
+                "y\n",
+            );
+        } else {
+            typed(&second, &[command], "y\n");
+        }
+        for lock in locks {
+            assert!(!lock.exists(), "{}", lock.display());
+        }
+    }
+}
+
+/// A folder of the setup that became a link: nothing in it is sent, or taken for deleted.
+#[test]
+fn a_folder_in_neovims_that_became_a_link() {
+    let Some((first, second)) = two() else { return };
+    let lua = |machine: &Machine, file: &str| machine.home(&format!(".config/nvim/lua/{file}"));
+    write(&second.home(".config/nvim/init.lua"), "x\n");
+    write(&lua(&second, "a.lua"), "a\n");
+    write(&lua(&second, "b.lua"), "b\n");
+    push(&second);
+    pull(&first);
+    fs::rename(second.home(".config/nvim/lua"), second.home("old")).unwrap();
+    write(&second.home("dots/a.lua"), "of another tool\n");
+    write(&second.home("dots/new.lua"), "new\n");
+    symlink(second.home("dots"), second.home(".config/nvim/lua")).unwrap();
+    let shown = typed(&second, &["push"], "y\n");
+    assert!(
+        shown.contains("left out: ~/.config/nvim/lua: it's a link"),
+        "{shown}"
+    );
+    assert!(shown.contains("nothing to send"), "{shown}");
+    assert!(!shown.contains(".lua"), "{shown}");
+
+    // The rest still goes both ways.
+    write(&second.home(".config/nvim/init.lua"), "y\n");
+    push(&second);
+    write(&lua(&first, "c.lua"), "c\n");
+    pull(&first);
+    assert_eq!(fs::read_to_string(lua(&first, "a.lua")).unwrap(), "a\n");
+    assert_eq!(fs::read_to_string(lua(&first, "b.lua")).unwrap(), "b\n");
+    push(&first);
+    pull(&second);
+    assert!(!second.home("dots/c.lua").exists());
+    assert_eq!(read(&second, "dots/a.lua"), "of another tool\n");
+}
+
+/// One file that is something else now doesn't stop the others.
+#[test]
+fn one_part_that_is_something_else() {
+    let init = ".config/nvim/init.lua";
+    let extra = ".config/one/extra";
+    let Some((first, second)) = two() else { return };
+    write(&first.home(init), "x\n");
+    write(&first.home(extra), "x\n");
+    push(&first);
+    pull(&second);
+    fs::rename(second.home(init), second.home("mine.lua")).unwrap();
+    symlink(second.home("mine.lua"), second.home(init)).unwrap();
+    fs::remove_file(second.home(extra)).unwrap();
+    write(&second.home(".config/one/extra/in-it"), "mine\n");
+    write(&second.home(TOOLS), "fd\n");
+
+    let status = second.status();
+    assert!(
+        status.contains("tools") && !status.contains("init.lua"),
+        "{status}"
+    );
+    let shown = push(&second);
+    assert!(
+        shown.contains("left out: ~/.config/nvim/init.lua: it's a link"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("extra: it's a file in your setup, and a folder here"),
+        "{shown}"
+    );
+    write(&first.home(init), "newer\n");
+    write(&first.home(SHELL), "y\n");
+    pull(&first);
+    assert!(first.home(extra).is_file());
+    assert_eq!(read(&first, TOOLS), "fd\n");
+    push(&first);
+    pull(&second);
+    assert_eq!(read(&second, SHELL), "y\n");
+    assert_eq!(read(&second, "mine.lua"), "x\n");
+    assert_eq!(read(&second, ".config/one/extra/in-it"), "mine\n");
+}
+
+/// The person saves a file in the middle of it all.
+#[test]
+fn saved_while_chezmoi_runs() {
+    for later in [false, true] {
+        let Some((first, second)) = two() else { return };
+        write(&first.home(TOOLS), "theirs\n");
+        push(&first);
+        let save = format!("echo late > '{}'", second.home(TOOLS).display());
+        let (before, after) = if later {
+            ("", save.as_str())
+        } else {
+            (save.as_str(), "")
+        };
+        around_chezmoi(&second, before, after);
+        let shown = pull(&second);
+        assert!(shown.contains("as it was here is kept"), "{shown}");
+        assert_eq!(read(&second, TOOLS), "theirs\n");
+        assert!(has_kept(&second, TOOLS, "late\n"));
+        let names = fs::read_dir(&second.setup.folder).unwrap();
+        assert_eq!(names.count(), 2, "nothing is left beside them");
+    }
+}
+
+#[test]
+fn keys_by_other_names_and_in_utf_16() {
+    let machine = Machine::synced();
+    let token = format!("ghp_{}", "a1B2c3D4".repeat(5));
+    // Put together here, so that no search for keys finds it in this repo.
+    let login = ["me", "hunter22222"].join(":");
+    let little = format!("\u{feff}export X={token}\n");
+    let utf_16: Vec<u8> = little.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for content in [
+        b"DB_PASS=hunter22222\n".to_vec(),
+        format!("alias x='curl -u {login} https://example.com'\n").into_bytes(),
+        b"sshpass -p hunter22222 ssh x\n".to_vec(),
+        utf_16,
+    ] {
+        fs::write(machine.home(SHELL), content).unwrap();
+        let output = machine.one(&["push", "--show"]);
+        let shown = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(shown.contains("has to stay on this machine"), "{shown}");
+        assert!(
+            !shown.contains("hunter22222") && !shown.contains(&token),
+            "{shown}"
+        );
+        assert!(!shown.contains("--yes"), "{shown}");
+    }
+}
+
+#[test]
+fn killed_while_herdrs_config_was_moved_aside() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(HERDR), "shared = 1\n");
+    push(&first);
+    pull(&second);
+    typed(&second, &["theme", "gruvbox"], "");
+    let theme = read(&second, HERDR).replace("shared = 1", "");
+    write(&first.home(HERDR), "shared = 2\n");
+    push(&first);
+    around_chezmoi(&second, "kill -9 $PPID; exit 1", "");
+    second.typed(&["pull"], "y\n");
+    chezmoi_again(&second);
+    let aside = second.home(".config/herdr/.config.toml.one-was");
+    fs::rename(second.home(HERDR), &aside).unwrap();
+    pull(&second);
+    assert_eq!(read(&second, HERDR).replace("shared = 2", ""), theme);
+    assert!(theme.contains("[theme]") && !aside.exists());
+}
+
+/// It was left alone when the question came, so the answer didn't bring it in.
+#[test]
+fn a_link_that_goes_while_it_asks() {
+    let init = ".config/nvim/init.lua";
+    let Some((first, second)) = two() else { return };
+    write(&first.home(init), "one\n");
+    push(&first);
+    pull(&second);
+    fs::rename(second.home(".config/nvim"), second.home("dots")).unwrap();
+    symlink(second.home("dots"), second.home(".config/nvim")).unwrap();
+    write(&first.home(init), "two\n");
+    write(&first.home(TOOLS), "fd\n");
+    push(&first);
+    let mut one = second.in_terminal(&["pull"]);
+    assert!(wait_for_question(&mut one, &mut Vec::new()));
+    fs::remove_file(second.home(".config/nvim")).unwrap();
+    fs::rename(second.home("dots"), second.home(".config/nvim")).unwrap();
+    one.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
+    assert_eq!(ended(one).1, 0);
+    assert!(typed(&second, &["push"], "y\n").contains("nothing to send"));
+    pull(&second);
+    assert_eq!(read(&second, init), "two\n");
+}
+
+/// The setup has a folder where it had a file, and the other way round.
+#[test]
+fn a_file_and_a_folder_change_places() {
+    let (file, inside) = (".config/one/fns", ".config/one/fns/a/b");
+    for (to_folder, changed_here) in [(true, false), (true, true), (false, false), (false, true)] {
+        let Some((first, second)) = two() else { return };
+        let (old, new) = if to_folder {
+            (file, inside)
+        } else {
+            (inside, file)
+        };
+        write(&first.home(old), "old\n");
+        push(&first);
+        pull(&second);
+        if to_folder {
+            fs::remove_file(first.home(file)).unwrap();
+        } else {
+            fs::remove_dir_all(first.home(file)).unwrap();
+        }
+        push(&first);
+        write(&first.home(new), "new\n");
+        push(&first);
+        if changed_here {
+            write(&second.home(old), "mine\n");
+        }
+        // Stopped once before anything is in place.
+        around_chezmoi(&second, "kill -9 $PPID; exit 1", "");
+        second.typed(&["pull"], "y\ny\n");
+        chezmoi_again(&second);
+        second.typed(&["pull"], "y\ny\n");
+        assert_eq!(read(&second, new), "new\n");
+        assert_eq!(has_kept(&second, old, "mine\n"), changed_here);
+        assert!(typed(&second, &["push"], "").contains("nothing to send"));
+        if !changed_here {
+            // Back to before it, and to before that.
+            typed(&second, &["back"], "y\n");
+            typed(&second, &["back"], "y\n");
+            assert_eq!(read(&second, old), "old\n");
+            pull(&second);
+            assert_eq!(read(&second, new), "new\n");
+        }
+    }
+}
+
+#[test]
+fn a_folder_with_more_in_it_stays() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(".config/one/fns/a"), "a\n");
+    push(&first);
+    pull(&second);
+    write(&second.home(".config/one/fns/.hidden"), "mine\n");
+    fs::remove_dir_all(first.home(".config/one/fns")).unwrap();
+    push(&first);
+    write(&first.home(".config/one/fns"), "x\n");
+    push(&first);
+    assert!(pull(&second).contains("move the folder away"));
+    assert_eq!(read(&second, ".config/one/fns/.hidden"), "mine\n");
+    fs::rename(second.home(".config/one/fns"), second.home("fns")).unwrap();
+    pull(&second);
+    assert_eq!(read(&second, ".config/one/fns"), "x\n");
+}
+
+/// `x` and the folder `x` change places, and it's stopped after each step of `place`. Each step is
+/// what it left behind: a file to move or delete, or one to write.
+#[test]
+fn stopped_while_a_file_and_a_folder_change_places() {
+    enum Step {
+        Move(&'static str, &'static str),
+        Delete(&'static str),
+        Write(&'static str, &'static str),
+    }
+    use Step::*;
+    let to_folder = [
+        Move("x", ".x.one-was"),
+        Delete(".x.one-was"),
+        Write("x/.a.one-new", "ne"),
+        Write("x/.a.one-new", "new\n"),
+        Write("x/a", "new\n"),
+        Delete("x/.a.one-new"),
+        Move("zz/f", "zz/.f.one-was"),
+        Write("zz/f", "2\n"),
+        Delete("zz/.f.one-was"),
+    ];
+    let to_file = [
+        Move("x/a", "x/.a.one-was"),
+        Delete("x/.a.one-was"),
+        Delete("x"),
+        Write(".x.one-new", "new\n"),
+        Write("x", "new\n"),
+        Delete(".x.one-new"),
+        Move("zz/f", "zz/.f.one-was"),
+        Write("zz/f", "2\n"),
+        Delete("zz/.f.one-was"),
+    ];
+    for (old, new, steps) in [("x", "x/a", to_folder), ("x/a", "x", to_file)] {
+        for stop in 0..=steps.len() {
+            let Some((first, second)) = two() else { return };
+            let of = |machine: &Machine, file: &str| machine.home(".config/one").join(file);
+            write(&of(&first, old), "old\n");
+            write(&of(&first, "zz/f"), "1\n");
+            push(&first);
+            pull(&second);
+            let _ = fs::remove_file(of(&first, old));
+            let _ = fs::remove_dir(of(&first, "x"));
+            push(&first);
+            write(&of(&first, new), "new\n");
+            write(&of(&first, "zz/f"), "2\n");
+            push(&first);
+            around_chezmoi(&second, "kill -9 $PPID; exit 1", "");
+            second.typed(&["pull"], "y\n");
+            chezmoi_again(&second);
+            for step in &steps[..stop] {
+                match step {
+                    Move(from, to) => fs::rename(of(&second, from), of(&second, to)).unwrap(),
+                    Write(file, text) => write(&of(&second, file), text),
+                    Delete(file) if of(&second, file).is_dir() => {
+                        fs::remove_dir(of(&second, file)).unwrap()
+                    }
+                    Delete(file) => fs::remove_file(of(&second, file)).unwrap(),
+                }
+            }
+            // Whatever comes next finishes it.
+            let command = ["pull", "push", "back"][stop % 3];
+            typed(&second, &[command], "y\n");
+            if command == "back" {
+                pull(&second);
+            }
+            let name = format!("{new}, {stop} steps, {command}");
+            assert_eq!(
+                fs::read_to_string(of(&second, new)).unwrap(),
+                "new\n",
+                "{name}"
+            );
+            assert_eq!(
+                fs::read_to_string(of(&second, "zz/f")).unwrap(),
+                "2\n",
+                "{name}"
+            );
+            assert!(
+                typed(&second, &["diff"], "").contains("nothing was changed"),
+                "{name}"
+            );
+            assert!(
+                typed(&second, &["push"], "").contains("nothing to send"),
+                "{name}"
+            );
+            let aside = |folder: &str| {
+                let names = fs::read_dir(of(&second, folder)).unwrap();
+                let names = names.map(|entry| entry.unwrap().file_name());
+                names
+                    .filter(|name| name.to_string_lossy().contains(".one-"))
+                    .count()
+            };
+            assert_eq!(aside("") + aside("zz"), 0, "{name}");
+        }
+    }
+}
+
+/// The same, stopped by a folder that can't be written to.
+#[test]
+fn a_folder_that_is_read_only_for_a_while() {
+    for (old, new) in [("x", "x/a"), ("x/a", "x")] {
+        let Some((first, second)) = two() else { return };
+        let of = |machine: &Machine, file: &str| machine.home(".config/one").join(file);
+        write(&of(&first, old), "old\n");
+        write(&of(&first, "zz/f"), "1\n");
+        push(&first);
+        pull(&second);
+        fs::remove_file(of(&first, old)).unwrap();
+        let _ = fs::remove_dir(of(&first, "x"));
+        push(&first);
+        write(&of(&first, new), "new\n");
+        write(&of(&first, "zz/f"), "2\n");
+        push(&first);
+        let may = |mode| {
+            fs::set_permissions(of(&second, "zz"), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        may(0o555);
+        assert_eq!(second.typed(&["pull"], "y\n").1, 1);
+        may(0o755);
+        pull(&second);
+        assert_eq!(fs::read_to_string(of(&second, new)).unwrap(), "new\n");
+        assert_eq!(fs::read_to_string(of(&second, "zz/f")).unwrap(), "2\n");
+        assert!(typed(&second, &["push"], "").contains("nothing to send"));
+    }
+}
+
+/// A link in a folder of the setup, which is a file on the other machines by now.
+#[test]
+fn a_folder_with_a_link_in_it_becomes_a_file() {
+    let Some((first, second)) = two() else { return };
+    write(&first.home(".config/one/x/y"), "y\n");
+    push(&first);
+    pull(&second);
+    fs::rename(second.home(".config/one/x/y"), second.home("y")).unwrap();
+    symlink(second.home("y"), second.home(".config/one/x/y")).unwrap();
+    fs::remove_dir_all(first.home(".config/one/x")).unwrap();
+    push(&first);
+    write(&first.home(".config/one/x"), "x\n");
+    write(&first.home(TOOLS), "fd\n");
+    push(&first);
+    let shown = pull(&second);
+    assert!(shown.contains("left out: ~/.config/one/x: "), "{shown}");
+    assert_eq!(read(&second, TOOLS), "fd\n");
+    assert!(second.home(".config/one/x/y").is_symlink());
+    assert_eq!(read(&second, "y"), "y\n");
+    assert!(typed(&second, &["push"], "").contains("nothing to send"));
+}
+
+/// chezmoi and `one` write it by a longer name first, which every machine has to allow.
+#[test]
+fn a_name_that_is_too_long() {
+    let Some((first, second)) = two() else { return };
+    let long = "n".repeat(201);
+    let fits = format!(".config/one/{}", "n".repeat(200));
+    write(&first.home(&fits), "x\n");
+    write(&first.home(&format!(".config/one/{long}")), "x\n");
+    write(&first.home(&format!(".config/one/{long}d/x")), "x\n");
+    let shown = push(&first);
+    assert_eq!(shown.matches("its name is too long").count(), 2, "{shown}");
+    pull(&second);
+    assert_eq!(read(&second, &fits), "x\n");
+    write(&first.home(&long), "x\n");
+    let output = first.one(&["add", first.home(&long).to_str().unwrap()]);
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        !output.status.success() && said.contains("too long"),
+        "{said}"
+    );
 }

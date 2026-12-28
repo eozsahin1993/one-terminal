@@ -19,12 +19,12 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use super::diff::{changed, diff};
-use super::files::{FOLDER, File, Files, NEOVIM, forbidden, made_by_neovim, visible};
+use super::files::{FOLDER, File, Files, NEOVIM, forbidden, made_by_neovim, readable, visible};
 use super::git::{Git, Public, SERVER};
 use super::merge::{Merged, merge};
 use super::setup::{entries, is_base, tools_with};
 use super::theme::{SHARED, Theme, switch};
-use super::{App, Setup, System, chezmoi, defaults, keys, plain};
+use super::{App, Setup, System, chezmoi, defaults, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
@@ -78,15 +78,27 @@ pub struct Syncing<'a> {
 /// In the state folder: the parts of the setup that something else looks after on this machine.
 const LEFT_ALONE: &str = "left-alone";
 
-/// Folders, with a `/` at the end, and files. This machine neither sends nor gets what is in them.
-type Parts = BTreeSet<String>;
+/// Files, and folders with all in them, each with the reason. This machine neither sends nor gets
+/// them.
+type Parts = BTreeMap<String, &'static str>;
 
-fn is_in(path: &str, parts: &Parts) -> bool {
-    parts
-        .iter()
-        .any(|part| path == part || (part.ends_with('/') && path.starts_with(part.as_str())))
+const LINK: &str = "it's a link, so something else may look after it";
+const GIT_REPO: &str = "it's a git repo of its own";
+
+/// Files that have the name of a folder, each with a file that is in it.
+fn in_the_way(files: &Files) -> impl Iterator<Item = (&String, &String)> {
+    files.keys().flat_map(move |inside| {
+        let ends = inside.match_indices('/').map(|(end, _)| end);
+        ends.filter_map(move |end| Some((files.get_key_value(&inside[..end])?.0, inside)))
+    })
 }
 
+fn is_in(path: &str, parts: &Parts) -> bool {
+    parts.contains_key(path)
+        || path
+            .match_indices('/')
+            .any(|(end, _)| parts.contains_key(&path[..end]))
+}
 /// The setup as it is in the home folder.
 struct Here {
     files: Files,
@@ -188,7 +200,7 @@ impl Syncing<'_> {
             ));
         }
         let base = self.files_at(refs.get(BASE))?;
-        let mut here = self.here(&[&base], &self.left_alone()?)?;
+        let mut here = self.here(&[&base], &self.left_alone(&[&base])?)?;
         self.leave_ours(&mut here.files, &mut base.clone(), &Files::new());
         person.say(&here.left_out.concat())?;
         let diff = diff(&base, &here.files);
@@ -207,12 +219,15 @@ impl Syncing<'_> {
         if let Some(why) = forbidden(&path) {
             return Err(io::Error::other(format!("~/{shown} can't be added: {why}")));
         }
-        if is_in(&path, &self.left_alone()?) {
+        let refs = self.git().refs()?;
+        let base = self.files_at(refs.get(BASE))?;
+        let alone = self.left_alone(&[&base])?;
+        if is_in(&path, &alone) {
             return Err(io::Error::other(format!(
                 "~/{shown} can't be added: something else looks after it on this machine. See: one diff"
             )));
         }
-        self.check_place(&path)?;
+        self.check_place(&path, &Files::new(), &Files::new())?;
         let full = self.setup.home.join(&path);
         let size = fs::metadata(&full).map_err(|error| at(&full, error))?.len();
         if size > MOST_BYTES {
@@ -220,10 +235,11 @@ impl Syncing<'_> {
                 "~/{shown} can't be added: it's too large, {size} bytes"
             )));
         }
-        let refs = self.git().refs()?;
-        let base = self.files_at(refs.get(BASE))?;
         let mut added = self.added()?;
-        if base.contains_key(&path) || added.contains(&path) || self.by_itself()?.contains(&path) {
+        if base.contains_key(&path)
+            || added.contains(&path)
+            || self.by_itself(&alone)?.contains(&path)
+        {
             return person.say(&format!("~/{shown} is part of your setup already\n"));
         }
         let live = self.live(&path, None)?;
@@ -279,8 +295,7 @@ impl Syncing<'_> {
                 || self.agrees(
                     person,
                     yes,
-                    "one pull",
-                    question,
+                    ["one pull", question, ""],
                     Some(server),
                     &found.change(),
                 )?
@@ -294,7 +309,7 @@ impl Syncing<'_> {
                 change.install = &missing.tools;
             }
             (news.is_empty() && !install)
-                || self.agrees(person, yes, "one pull", "", Some(server), &change)?
+                || self.agrees(person, yes, ["one pull", "", ""], Some(server), &change)?
         };
         if !agreed {
             return Ok(());
@@ -361,15 +376,16 @@ impl Syncing<'_> {
         };
         // What isn't left alone any more is new here: that it's missing doesn't mean that it was
         // deleted.
-        let alone: Parts = self.looked_after()?.into_keys().collect();
-        let mut again = self.left_alone()?;
-        again.retain(|part| !alone.contains(part));
+        let known = [&start, &base, &theirs];
+        let alone = self.looked_after(&known)?;
+        let mut again = self.left_alone(&known)?;
+        again.retain(|part, _| !alone.contains_key(part));
         start.retain(|path, _| !is_in(path, &again));
         let mut here = self.here(&[&start, &base, &theirs], &alone)?;
         self.leave_ours(&mut here.files, &mut start, &theirs);
         person.say(&here.left_out.concat())?;
         let mut merged = self.merge(&start, &here.files, &theirs)?;
-        self.decide(person, yes, &mut merged)?;
+        self.decide(person, yes, &mut merged, &theirs)?;
         leave(&mut here.files, &merged.files, &alone);
         self.keep_if_rewritten(person, refs, &here.files, &mut merged)?;
         Ok(Incoming {
@@ -493,8 +509,7 @@ impl Syncing<'_> {
 
     /// The file as it is now, if nothing else looks after it.
     fn plain_file(&self, path: &str) -> io::Result<Option<File>> {
-        let alone: Parts = self.looked_after()?.into_keys().collect();
-        if self.is_linked(path) || is_in(path, &alone) {
+        if self.link_in(path).is_some() || is_in(path, &self.looked_after(&[])?) {
             return Ok(None);
         }
         self.live(path, None)
@@ -510,7 +525,8 @@ impl Syncing<'_> {
         };
         // Another one that came may do the same.
         let instead = defaults::instead(path).map(|path| self.setup.home.join(path));
-        if self.live(path, None)?.is_some()
+        if self.setup.home.join(path).is_dir()
+            || self.live(path, None)?.is_some()
             || path == THEME
             || instead.is_some_and(|path| path.symlink_metadata().is_ok())
         {
@@ -532,7 +548,7 @@ impl Syncing<'_> {
             return Ok(String::new());
         }
         for path in found.news() {
-            self.check_place(&path)?;
+            self.check_place(&path, &found.here, &found.merged.files)?;
         }
         Ok(format!(
             "{}\n{}",
@@ -547,25 +563,25 @@ impl Syncing<'_> {
         self.change(person, &found.change())?;
         // What was left alone didn't come, also if it's a plain folder by now.
         let mut alone = found.alone.clone();
-        alone.extend(self.looked_after()?.into_keys());
-        self.set_list(LEFT_ALONE, &alone)
+        let change = found.change();
+        alone.extend(self.looked_after(&[change.from, change.to])?);
+        self.set_list(LEFT_ALONE, &alone.into_keys().collect())
     }
 
     /// Parts of the setup that are links to somewhere else, and so are left alone. By their places,
     /// without a `/` at the end.
     pub(super) fn links(&self) -> io::Result<Vec<String>> {
-        let mut links: Vec<String> = self.looked_after()?.into_keys().collect();
-        links.retain(|part| part == NEOVIM || self.app(part).is_some());
-        links.retain_mut(|part| {
-            part.truncate(part.trim_end_matches('/').len());
-            let full = self.setup.home.join(&*part);
+        let mut links: Vec<String> = self.looked_after(&[])?.into_keys().collect();
+        links.retain(|part| part == NEOVIM.trim_end_matches('/') || self.app(part).is_some());
+        links.retain(|part| {
+            let full = self.setup.home.join(part);
             let folder = full
                 .parent()
                 .and_then(|folder| folder.strip_prefix(&self.setup.home).ok());
             // Not if a folder above it is the link: there is more in that one.
             let above = folder
                 .and_then(Path::to_str)
-                .is_none_or(|folder| self.is_linked(folder));
+                .is_none_or(|folder| self.link_in(folder).is_some());
             !above && full.is_symlink() && full.exists()
         });
         Ok(links)
@@ -577,7 +593,7 @@ impl Syncing<'_> {
         if self.setup.is_shared() && self.git().refs()?.contains_key(BASE) {
             return Ok(());
         }
-        self.set_list(LEFT_ALONE, &self.looked_after()?.into_keys().collect())
+        self.set_list(LEFT_ALONE, &self.looked_after(&[])?.into_keys().collect())
     }
 
     /// Which tools aren't here? `own` are those that the person has added.
@@ -633,8 +649,9 @@ impl Syncing<'_> {
             _ => {}
         }
         let mut public = Public::No;
-        for address in git.addresses()? {
-            match git.is_public(&address, self.system)? {
+        let addresses = git.addresses()?;
+        for address in &addresses {
+            match git.is_public(address, self.system)? {
                 Public::Yes => {
                     return Err(io::Error::other(
                         "your setup repo is public: everyone can read it. Nothing was sent.\n\
@@ -651,13 +668,13 @@ impl Syncing<'_> {
             None => Files::new(),
         };
         let base = self.files_at(refs.get(BASE))?;
-        let alone = self.left_alone()?;
+        let alone = self.left_alone(&[&base, &theirs])?;
         let mut here = self.here(&[&base, &theirs], &alone)?;
         let mut start = base.clone();
         self.leave_ours(&mut here.files, &mut start, &theirs);
         person.say(&here.left_out.concat())?;
         let mut merged = self.merge(&start, &here.files, &theirs)?;
-        self.decide(person, yes, &mut merged)?;
+        self.decide(person, yes, &mut merged, &theirs)?;
         leave(&mut here.files, &merged.files, &alone);
         self.keep_if_rewritten(person, &refs, &here.files, &mut merged)?;
 
@@ -716,7 +733,8 @@ impl Syncing<'_> {
             install: &[],
         };
         self.check(&check)?;
-        if !self.agrees(person, yes, "one push", "Send it?", server, &check)? {
+        let to = format!("{public:?} {addresses:?}");
+        if !self.agrees(person, yes, ["one push", "Send it?", &to], server, &check)? {
             return Ok(());
         }
         let parents: Vec<&str> = server.iter().map(|commit| commit.as_str()).collect();
@@ -754,12 +772,13 @@ impl Syncing<'_> {
         };
         let now = refs.get(BACK).unwrap_or(base);
         let was = git.files(now)?;
-        let alone = self.left_alone()?;
-        let mut here = self.here(&[&was, &git.files(base)?], &alone)?;
+        let shared_now = git.files(base)?;
+        let mut alone = self.left_alone(&[&was, &shared_now])?;
+        let mut here = self.here(&[&was, &shared_now], &alone)?;
         self.leave_ours(&mut here.files, &mut was.clone(), &Files::new());
         let mut keep = changed(&was, &here.files);
         // What Neovim and herdr have here and was never shared is no change to undo: it stays.
-        let mut only_here = self.by_itself()?;
+        let mut only_here = self.by_itself(&alone)?;
         only_here.retain(|path| {
             !path.starts_with(FOLDER) && !was.contains_key(path) && here.files.contains_key(path)
         });
@@ -785,6 +804,7 @@ impl Syncing<'_> {
             }
         };
         self.accept(&to)?;
+        alone.extend(self.left_alone(&[&to])?);
         leave(&mut here.files, &to, &alone);
         // `one add` changed nothing in these files, so undoing it doesn't either.
         let added = self.added()?;
@@ -907,8 +927,8 @@ impl Syncing<'_> {
 
     /// Finishes what was stopped halfway.
     pub(super) fn mend(&self, person: &mut dyn Person) -> io::Result<()> {
+        self.git().clear_stale_locks()?;
         self.tell(person)?;
-        self.left_alone()?;
         if self.git().refs()?.contains_key(UNFINISHED) {
             person.say("the last command was stopped halfway, so that is finished first\n")?;
             chezmoi::check()?;
@@ -1065,7 +1085,13 @@ impl Syncing<'_> {
     }
 
     /// Asks about files that one side deleted and the other changed.
-    fn decide(&self, person: &mut dyn Person, yes: Yes, merged: &mut Merged) -> io::Result<()> {
+    fn decide(
+        &self,
+        person: &mut dyn Person,
+        yes: Yes,
+        merged: &mut Merged,
+        theirs: &Files,
+    ) -> io::Result<()> {
         for unsure in std::mem::take(&mut merged.unsure) {
             let path = &unsure.path;
             let (deleted, changed) = if unsure.deleted_here {
@@ -1089,17 +1115,28 @@ impl Syncing<'_> {
                 }
             }
         }
+        // A file and a folder of that name: the shared one wins here too.
+        let ours: Vec<String> = in_the_way(&merged.files)
+            .flat_map(|(file, inside)| [file, inside])
+            .filter(|path| !theirs.contains_key(*path))
+            .cloned()
+            .collect();
+        for path in ours {
+            if merged.files.remove(&path).is_some() && !merged.lost.contains(&path) {
+                merged.lost.push(path);
+            }
+        }
         self.accept(&merged.files)
     }
 
     /// Does the person say yes to what was just shown? The code is for all of it: the version on the
     /// server, what this machine has and what it gets, which is also what is sent, and the tools.
+    /// And for `place`: where it goes, and what is known about who can read it there.
     fn agrees(
         &self,
         person: &mut dyn Person,
         yes: Yes,
-        command: &str,
-        question: &str,
+        [command, question, place]: [&str; 3],
         server: Option<&String>,
         change: &Change,
     ) -> io::Result<bool> {
@@ -1110,7 +1147,7 @@ impl Syncing<'_> {
             }
             return Ok(agreed);
         }
-        let mut all = format!("{command}\n{}\n", server.map_or("", |id| id)).into_bytes();
+        let mut all = format!("{command}\n{place}\n{}\n", server.map_or("", |id| id)).into_bytes();
         all.extend(format!("{:?}\n", change.install).bytes());
         for files in [change.from, change.to] {
             all.extend(format!("{} files\n", files.len()).bytes());
@@ -1177,6 +1214,9 @@ impl Syncing<'_> {
                 }
                 continue;
             }
+            if self.is_our_folder(&path, known)? {
+                continue;
+            }
             let before = known.iter().find_map(|files| files.get(&path));
             if let Some(file) = self.live(&path, before)? {
                 here.files.insert(path, file);
@@ -1186,58 +1226,144 @@ impl Syncing<'_> {
     }
 
     /// The files that are part of the setup without `one add`.
-    fn by_itself(&self) -> io::Result<BTreeSet<String>> {
+    fn by_itself(&self, alone: &Parts) -> io::Result<BTreeSet<String>> {
         let mut paths = BTreeSet::new();
-        self.look(&mut paths, &mut Vec::new(), &self.left_alone()?)?;
+        self.look(&mut paths, &mut Vec::new(), alone)?;
         Ok(paths)
     }
 
-    /// What something else looks after now, and what that is.
-    fn looked_after(&self) -> io::Result<BTreeMap<String, &'static str>> {
-        const LINK: &str = "it's a link, or in one";
-        let mut parts = BTreeMap::new();
-        if self.is_linked(NEOVIM.trim_end_matches('/')) {
-            parts.insert(NEOVIM.to_string(), LINK);
-        } else if self.setup.home.join(NEOVIM).join(".git").exists() {
-            parts.insert(NEOVIM.to_string(), "it's a git repo of its own");
-        }
-        for file in defaults::owned().filter(|file| defaults::can_sync(file.path)) {
-            if !is_in(file.path, &parts.keys().cloned().collect()) && self.is_linked(file.path) {
-                parts.insert(file.path.to_string(), LINK);
+    /// What something else looks after now. `known` are versions of the setup: any of their files
+    /// may have become a link or a folder, or be in a folder that is one.
+    fn looked_after(&self, known: &[&Files]) -> io::Result<Parts> {
+        let mut parts = Parts::new();
+        for folder in [FOLDER, NEOVIM].map(|folder| folder.trim_end_matches('/')) {
+            if let Some(link) = self.link_in(folder) {
+                parts.insert(link, LINK);
             }
+        }
+        if self.setup.home.join(NEOVIM).join(".git").exists() {
+            parts.insert(NEOVIM.trim_end_matches('/').to_string(), GIT_REPO);
         }
         for app in self.apps {
             let Some(place) = app.place() else { continue };
             let full = self.setup.home.join(place);
-            let why = if app.file() != Some(&full) {
-                "the settings that are in use are somewhere else"
-            } else if self.is_linked(place) {
-                LINK
+            if app.file() != Some(&full) {
+                let why = "the settings that are in use are somewhere else";
+                parts.insert(place.to_string(), why);
+            } else if let Some(link) = self.link_in(place) {
+                parts.insert(link, LINK);
             } else if full
                 .canonicalize()
                 .is_ok_and(|real| real.file_name() != full.file_name())
             {
-                "its name is spelled in another way"
+                parts.insert(place.to_string(), "its name is spelled in another way");
+            }
+        }
+        let mut paths = self.added()?;
+        paths.extend(known.iter().flat_map(|files| files.keys().cloned()));
+        for path in paths {
+            if !is_in(&path, &parts)
+                && let Some((part, why)) = self.taken_over(&path, known)?
+            {
+                parts.insert(part, why);
+            }
+        }
+        Ok(parts)
+    }
+
+    /// Is this file of the setup something else now, or in something else? Which part, and why.
+    fn taken_over(
+        &self,
+        path: &str,
+        known: &[&Files],
+    ) -> io::Result<Option<(String, &'static str)>> {
+        let ends = path.match_indices('/').map(|(end, _)| end);
+        for end in ends.chain([path.len()]) {
+            let part = &path[..end];
+            let full = self.setup.home.join(part);
+            let kind = match full.symlink_metadata() {
+                Ok(about) => about.file_type(),
+                Err(error)
+                    if [ErrorKind::NotFound, ErrorKind::NotADirectory].contains(&error.kind()) =>
+                {
+                    return Ok(None);
+                }
+                Err(error) => return Err(at(&full, error)),
+            };
+            let is_ours = part.starts_with(FOLDER) || part.starts_with(NEOVIM);
+            let why = if kind.is_symlink() {
+                LINK
+            } else if part == path && kind.is_dir() {
+                if self.is_our_folder(path, known)? {
+                    continue;
+                }
+                "it's a file in your setup, and a folder here. To get the file, move the folder away"
+            } else if part == path && !kind.is_file() {
+                "it's no plain file"
+            } else if kind.is_dir() && is_ours && full.join(".git").exists() {
+                GIT_REPO
             } else {
                 continue;
             };
-            parts.insert(place.to_string(), why);
+            return Ok(Some((part.to_string(), why)));
         }
-        Ok(parts)
+        Ok(None)
+    }
+
+    /// Is there a folder in the place of this file, with nothing in it but files of the setup? Then
+    /// the setup had that folder before, or gets it. An empty one is what is left of it.
+    fn is_our_folder(&self, path: &str, known: &[&Files]) -> io::Result<bool> {
+        let is_dir = |full: &Path| full.symlink_metadata().is_ok_and(|about| about.is_dir());
+        if !is_dir(&self.setup.home.join(path)) {
+            return Ok(false);
+        }
+        let mut folders = vec![path.to_string()];
+        while let Some(folder) = folders.pop() {
+            let full = self.setup.home.join(&folder);
+            for entry in fs::read_dir(&full).map_err(|error| at(&full, error))? {
+                let entry = entry.map_err(|error| at(&full, error))?;
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                let path = format!("{folder}/{name}");
+                if is_dir(&entry.path()) {
+                    folders.push(path);
+                } else if !place::is_ours(&name) {
+                    let kind = entry.file_type().map_err(|error| at(&full, error))?;
+                    if !kind.is_file() || !known.iter().any(|files| files.contains_key(&path)) {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// The first part of a path that is a link.
+    fn link_in(&self, path: &str) -> Option<String> {
+        let ends = path.match_indices('/').map(|(end, _)| end);
+        ends.chain([path.len()])
+            .map(|end| &path[..end])
+            .find(|part| self.setup.home.join(part).is_symlink())
+            .map(String::from)
     }
 
     /// That, and what it was before, until the next `one pull`.
-    fn left_alone(&self) -> io::Result<Parts> {
-        let mut parts = self.list(LEFT_ALONE)?;
-        let before = parts.len();
-        parts.extend(self.looked_after()?.into_keys());
-        if parts.len() > before {
+    fn left_alone(&self, known: &[&Files]) -> io::Result<Parts> {
+        let mut parts = self.looked_after(known)?;
+        let mut names = self.list(LEFT_ALONE)?;
+        let before = names.len();
+        for name in &names {
+            parts
+                .entry(name.clone())
+                .or_insert("until the next one pull");
+        }
+        names.extend(parts.keys().cloned());
+        if names.len() > before {
             // Remembered from the first time that anyone looks, `one status` too.
-            self.set_list(LEFT_ALONE, &parts)?;
+            self.set_list(LEFT_ALONE, &names)?;
         }
         Ok(parts)
     }
-
     /// Finds what is in the folders of `one` and Neovim, and the files that have a theme in them.
     fn look(
         &self,
@@ -1245,25 +1371,15 @@ impl Syncing<'_> {
         left_out: &mut Vec<String>,
         alone: &Parts,
     ) -> io::Result<()> {
-        let now = self.looked_after()?;
-        // Not a word about a link that has nothing to do with the setup.
-        let is_part = |part: &&String| {
-            *part == NEOVIM
-                || self.app(part).is_some()
-                || paths.contains(*part)
-                || defaults::put_last(self.setup, part).is_some()
-        };
-        for part in alone.iter().filter(is_part) {
-            let why = now.get(part).unwrap_or(&"until the next one pull");
-            let part = part.trim_end_matches('/');
-            left_out.push(format!("left out: ~/{part}: {why}\n"));
+        for (part, why) in alone {
+            left_out.push(format!("left out: ~/{}: {why}\n", visible(part)));
         }
-        if self.setup.folder.is_dir() {
-            self.look_in(&self.setup.folder, FOLDER, paths, left_out)?;
+        if self.setup.folder.is_dir() && !is_in(FOLDER.trim_end_matches('/'), alone) {
+            self.look_in(&self.setup.folder, FOLDER, paths, left_out, alone)?;
         }
         let neovim = self.setup.home.join(NEOVIM);
-        if !alone.contains(NEOVIM) && neovim.is_dir() {
-            self.look_in(&neovim, NEOVIM, paths, left_out)?;
+        if neovim.is_dir() && !is_in(NEOVIM.trim_end_matches('/'), alone) {
+            self.look_in(&neovim, NEOVIM, paths, left_out, alone)?;
         }
         // What `one` started, for when the person changes it.
         for file in defaults::owned().filter(|file| defaults::can_sync(file.path)) {
@@ -1271,13 +1387,13 @@ impl Syncing<'_> {
                 && !is_in(file.path, alone)
                 && defaults::put_last(self.setup, file.path).is_some()
                 && self.setup.home.join(file.path).is_file()
-                && !self.is_linked(file.path)
+                && self.link_in(file.path).is_none()
             {
                 paths.insert(file.path.to_string());
             }
         }
         for place in self.apps.iter().filter_map(|app| app.place()) {
-            if alone.contains(place) || paths.contains(place) {
+            if is_in(place, alone) || paths.contains(place) {
                 continue;
             }
             match self.live(place, None) {
@@ -1290,12 +1406,6 @@ impl Syncing<'_> {
         }
         Ok(())
     }
-    /// Is this a link, or in a folder that is one?
-    fn is_linked(&self, path: &str) -> bool {
-        let ends = path.match_indices('/').map(|(end, _)| end);
-        ends.chain([path.len()])
-            .any(|end| self.setup.home.join(&path[..end]).is_symlink())
-    }
 
     /// Finds what is in one of these folders: a new file there needs no `one add`.
     fn look_in(
@@ -1304,6 +1414,7 @@ impl Syncing<'_> {
         path: &str,
         paths: &mut BTreeSet<String>,
         left_out: &mut Vec<String>,
+        alone: &Parts,
     ) -> io::Result<()> {
         for entry in fs::read_dir(folder).map_err(|error| at(folder, error))? {
             let entry = entry.map_err(|error| at(folder, error))?;
@@ -1319,21 +1430,21 @@ impl Syncing<'_> {
                 Some(folder) => made_by_neovim(&format!("{folder}{name}")),
                 None => name.starts_with('.'),
             };
-            if made || name.ends_with('~') {
+            if made || name.ends_with('~') || place::is_ours(name) {
                 continue;
             }
             let full = entry.path();
             let kind = entry.file_type().map_err(|error| at(&full, error))?;
             let path = format!("{path}{name}");
-            if paths.contains(&path) {
+            if paths.contains(&path) || is_in(&path, alone) {
                 continue;
             } else if let Some(why) = forbidden(&path) {
                 leave_out(why);
             } else if kind.is_dir() && full.join(".git").exists() {
-                leave_out("it's a git repo of its own");
+                leave_out(GIT_REPO);
             } else if kind.is_dir() {
                 let path = self.known_folder(&path, paths);
-                self.look_in(&full, &format!("{path}/"), paths, left_out)?;
+                self.look_in(&full, &format!("{path}/"), paths, left_out, alone)?;
             } else if !kind.is_file() {
                 leave_out("it's a link, or no plain file");
             } else if entry.metadata().map_err(|error| at(&full, error))?.len() > MOST_BYTES {
@@ -1431,8 +1542,15 @@ impl Syncing<'_> {
         if paths.is_empty() {
             return Ok(());
         }
+        if let Some((file, inside)) = in_the_way(change.to).next() {
+            return Err(io::Error::other(format!(
+                "~/{} would have to be a file, and a folder with {} in it. Nothing was changed",
+                visible(file),
+                visible(inside)
+            )));
+        }
         for path in &paths {
-            self.check_place(path)?;
+            self.check_place(path, change.from, change.to)?;
             let content = change.to.get(path).map_or(&b""[..], |file| &file.content);
             self.with_own_theme(path, content)?;
         }
@@ -1441,12 +1559,20 @@ impl Syncing<'_> {
 
     /// Fails if the file is in a folder that is a link: then it's really somewhere else, where
     /// something else may look after it.
-    pub(super) fn check_place(&self, path: &str) -> io::Result<()> {
+    pub(super) fn check_place(&self, path: &str, from: &Files, to: &Files) -> io::Result<()> {
         for (end, _) in path.match_indices('/') {
             let folder = self.setup.home.join(&path[..end]);
             let shown = visible(&path[..end]);
             match folder.symlink_metadata() {
                 Ok(about) if about.is_dir() => {}
+                // A file and a folder change places. Either it still has to go, or it came already,
+                // and this was stopped after that.
+                Ok(about)
+                    if about.is_file()
+                        && from.contains_key(&path[..end]) != to.contains_key(&path[..end]) =>
+                {
+                    return Ok(());
+                }
                 Ok(_) => {
                     return Err(io::Error::other(format!(
                         "~/{shown} is a link or a file, not a folder. `one` leaves it alone, and can't \
@@ -1457,6 +1583,9 @@ impl Syncing<'_> {
                 Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
                 Err(error) => return Err(at(&folder, error)),
             }
+        }
+        if self.is_our_folder(path, &[from, to])? {
+            return Ok(());
         }
         // Fails if it's a link or a folder itself.
         self.live(path, None).map(|_| ())
@@ -1504,14 +1633,37 @@ impl Syncing<'_> {
         let (from, to) = (git.files(had)?, git.files(unfinished)?);
         let mut paths = changed(&from, &to);
         // Something else may look after some of it since this was planned. The next pull brings it.
-        let alone: Parts = self.looked_after()?.into_keys().collect();
+        self.left_alone(&[&from, &to])?;
+        let alone = self.looked_after(&[&from, &to])?;
         paths.retain(|path| !is_in(path, &alone));
         for path in &paths {
-            self.check_place(path)?;
+            self.check_place(path, &from, &to)?;
+        }
+        let mut kept = None;
+        // If it was stopped while a file was moved aside: before anyone looks for what is in it.
+        for path in &paths {
+            let full = self.setup.home.join(path);
+            let mut taken = |was: &Path| {
+                let versions = [from.get(path), to.get(path)];
+                if self.app(path).is_some()
+                    || keep.contains(path.as_str())
+                    || !self.is_one_of(path, &fs::read(was)?, versions)
+                {
+                    self.keep(path, was, &mut kept)?;
+                }
+                Ok(())
+            };
+            place::recover(&full, &mut taken).map_err(|error| at(&full, error))?;
         }
         let put: Files = paths
             .iter()
             .filter_map(|path| Some((path.clone(), to.get(path)?.clone())))
+            .collect();
+        // What the files with a theme in them are now: that theme goes into the new ones.
+        let seen: BTreeMap<&String, Vec<u8>> = paths
+            .iter()
+            .filter(|path| self.app(path).is_some())
+            .filter_map(|path| Some((path, fs::read(self.setup.home.join(path)).ok()?)))
             .collect();
         let mut full = put.clone();
         for (path, file) in &mut full {
@@ -1528,58 +1680,57 @@ impl Syncing<'_> {
                 full.insert(path.clone(), File { content, ..file });
             }
         }
-        chezmoi::prepare(self.setup, self.system, &full)?;
-
-        // From here to the end of `put` has to be short: what someone writes into one of these
-        // files after it is looked at is gone.
-        let mut kept = None;
+        let written = chezmoi::write(self.setup, self.system, &full)?;
         // First those that go: one of them may be in the place of a new one, by another spelling.
         let (go, come): (Vec<&String>, Vec<&String>) =
             paths.iter().partition(|path| !to.contains_key(*path));
         for path in go.into_iter().chain(come) {
             let (before, after) = (from.get(path), to.get(path));
-            let live = self.live(path, after)?;
-            if live.as_ref() == after {
-                continue;
-            }
-            let Some(live) = live else {
-                // The same place by another spelling, which it would keep.
-                let full = self.setup.home.join(path);
-                let real = full.canonicalize().ok();
-                let is_other = real.is_some_and(|real| real.file_name() != full.file_name());
-                if after.is_some() && is_other {
-                    self.keep(path, &mut kept)?;
-                    fs::remove_file(&full).map_err(|error| at(&full, error))?;
+            let new = full.get(path);
+            let mut taken = |was: &Path| {
+                let content = fs::read(was)?;
+                if new.is_some_and(|new| new.content == content) {
+                    return Ok(());
                 }
-                continue;
+                let is_new = !self.is_one_of(path, &content, [before, after]);
+                let has_other_theme =
+                    self.app(path).is_some() && seen.get(path).is_none_or(|seen| *seen != content);
+                if is_new || has_other_theme || keep.contains(path.as_str()) {
+                    self.keep(path, was, &mut kept)?;
+                }
+                Ok(())
             };
-            // Changed since it was looked at: while the person was asked, or since it was stopped.
-            let is_new = [before, after]
-                .iter()
-                .flatten()
-                .all(|file| file.content != live.content);
-            if is_new || keep.contains(path.as_str()) {
-                self.keep(path, &mut kept)?;
+            let full = self.setup.home.join(path);
+            if after.is_none() && self.is_our_folder(path, &[&from, &to])? {
+                // It went already, and the folder came in its place.
+                continue;
             }
-            if !full.contains_key(path) && !self.is_also(path, &to)? {
-                let full = self.setup.home.join(path);
-                fs::remove_file(&full).map_err(|error| at(&full, error))?;
+            if after.is_some() && self.is_our_folder(path, &[&from])? {
+                place::remove_empty(&full).map_err(|error| at(&full, error))?;
             }
-        }
-        if !full.is_empty() {
-            chezmoi::put(self.setup)?;
-        }
-        for (path, file) in &put {
-            if self.live(path, Some(file))?.as_ref() != Some(file) {
-                return Err(io::Error::other(format!(
-                    "chezmoi didn't put ~/{} in place. To try again: one pull",
-                    visible(path)
-                )));
+            if self.live(path, after)?.as_ref() == after {
+                continue;
             }
+            let done = if let Some(new) = new {
+                let folder = full.parent().expect("it's in the home folder");
+                // Before the file, so that ~/.ssh isn't open to others.
+                if new.private {
+                    self.system.private_folder(folder)?;
+                } else {
+                    fs::create_dir_all(folder).map_err(|error| at(folder, error))?;
+                }
+                place::put(&written.join(path), &full, &mut taken)
+            } else if self.is_also(path, &to)? {
+                Ok(())
+            } else {
+                place::take_away(&full, &mut taken)
+            };
+            done.map_err(|error| at(&full, error))?;
         }
         for path in paths.iter().filter(|path| !to.contains_key(*path)) {
             self.start_again(path)?;
         }
+        chezmoi::clean(self.setup)?;
         let report = if paths.iter().any(|path| path == THEME) && to.contains_key(THEME) {
             self.take_theme(&mut kept)?
         } else {
@@ -1597,6 +1748,21 @@ impl Syncing<'_> {
         let back = back.first().map(String::as_str);
         self.set_versions(base, back, &from, &to)?;
         Ok(report)
+    }
+
+    /// Is this the text of one of these versions? The theme in it doesn't count.
+    fn is_one_of(&self, path: &str, content: &[u8], versions: [Option<&File>; 2]) -> bool {
+        let shared = match self.app(path) {
+            None => Some(content.to_vec()),
+            Some(app) => std::str::from_utf8(content)
+                .ok()
+                .and_then(|text| app.without_theme(text))
+                .map(String::into_bytes),
+        };
+        shared.is_some_and(|shared| {
+            let is_blank = self.app(path).is_some() && shared.trim_ascii().is_empty();
+            is_blank || versions.iter().flatten().any(|file| file.content == shared)
+        })
     }
 
     /// The whole file, if it's one that has this machine's theme in it.
@@ -1662,7 +1828,7 @@ impl Syncing<'_> {
                 .and_then(Path::to_str)
                 .filter(|_| app.has_own_theme(&text))
             {
-                self.keep(path, kept)?;
+                self.keep(path, file, kept)?;
             }
         }
         // The files are what matters: a theme can be switched again.
@@ -1689,8 +1855,8 @@ impl Syncing<'_> {
         added.retain(|path| to.contains_key(path) || !from.contains_key(path));
         // Those that are here, but not in the shared version: kept though another machine deleted
         // them, or brought back.
-        let by_itself = self.by_itself()?;
-        let alone = self.left_alone()?;
+        let alone = self.left_alone(&[from, to])?;
+        let by_itself = self.by_itself(&alone)?;
         let is_added = |path: &&String| !by_itself.contains(*path) && !is_in(path, &alone);
         added.extend(to.keys().filter(is_added).cloned());
         added.retain(|path| !shared.contains_key(path));
@@ -1708,9 +1874,9 @@ impl Syncing<'_> {
     /// What looks like a key, if it isn't on the server already, and the person didn't say that it
     /// is none.
     fn find_keys(&self, path: &str, before: Option<&File>, file: &File) -> io::Result<Vec<Key>> {
-        let old = before.map(|file| String::from_utf8_lossy(&file.content));
+        let old = before.map(|file| readable(&file.content));
         let old: BTreeSet<&str> = old.iter().flat_map(|text| text.lines()).collect();
-        let text = String::from_utf8_lossy(&file.content);
+        let text = readable(&file.content);
         let lines: Vec<&str> = text.lines().collect();
         let list = self.setup.state.join(NOT_KEYS);
         let no_keys = match fs::read_to_string(&list) {
@@ -1731,6 +1897,21 @@ impl Syncing<'_> {
             let (path, line) = (visible(path), found.line + 1);
             let place = format!("~/{path}, line {line}: {}", found.what);
             keys.push(Key { place, code });
+        }
+        if before.is_none() {
+            // A name is shown and sent as well.
+            for found in keys::find(path) {
+                let code = self.git().code(path.as_bytes())?;
+                if !no_keys.lines().any(|no_key| no_key == code) {
+                    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+                    let place = format!(
+                        "~/{}, the name of a file in it: {}",
+                        visible(folder),
+                        found.what
+                    );
+                    keys.push(Key { place, code });
+                }
+            }
         }
         Ok(keys)
     }
@@ -1758,9 +1939,14 @@ impl Syncing<'_> {
         Ok(true)
     }
 
-    /// Copies a file to where nothing is ever deleted. `kept` is the folder for this time.
-    pub(super) fn keep(&self, path: &str, kept: &mut Option<PathBuf>) -> io::Result<PathBuf> {
-        let from = self.setup.home.join(path);
+    /// Copies a file to where nothing is ever deleted. `from` is where it is now, and `kept` the
+    /// folder for this time.
+    pub(super) fn keep(
+        &self,
+        path: &str,
+        from: &Path,
+        kept: &mut Option<PathBuf>,
+    ) -> io::Result<PathBuf> {
         if kept
             .as_ref()
             .is_some_and(|folder| folder.join(path).exists())
@@ -1787,7 +1973,7 @@ impl Syncing<'_> {
             visible(path),
             visible(&to.to_string_lossy())
         )?;
-        fs::copy(&from, &to).map_err(|error| at(&to, error))?;
+        fs::copy(from, &to).map_err(|error| at(&to, error))?;
         Ok(to)
     }
 
@@ -1878,12 +2064,14 @@ pub fn changed_here(
         system,
         apps,
     };
-    let alone = syncing.left_alone()?;
+
     let git = syncing.git();
     let refs = git.refs()?;
+    let alone;
     let paths = match refs.get(UNFINISHED) {
         None => {
             let base = syncing.files_at(refs.get(BASE))?;
+            alone = syncing.left_alone(&[&base])?;
             let mut here = syncing.here(&[&base], &alone)?.files;
             syncing.leave_ours(&mut here, &mut base.clone(), &Files::new());
             changed(&base, &here)
@@ -1893,6 +2081,7 @@ pub fn changed_here(
             let gets = git.files(unfinished)?;
             let parents = git.parents(unfinished)?;
             let had = syncing.files_at(parents.first())?;
+            alone = syncing.left_alone(&[&gets, &had])?;
             let mut here = syncing.here(&[&gets, &had], &alone)?.files;
             for path in changed(&had, &gets) {
                 if here.get(&path) == had.get(&path) {

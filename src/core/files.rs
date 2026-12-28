@@ -20,6 +20,10 @@ pub const FOLDER: &str = ".config/one/";
 /// Neovim's settings, which belong to the setup too: but not what `made_by_neovim` says.
 pub const NEOVIM: &str = ".config/nvim/";
 
+/// In bytes. A disk takes 255, but chezmoi and `place` first write a file by a longer name: up to
+/// 41 more for `encode`.
+const LONGEST_NAME: usize = 200;
+
 /// Is this file or folder one that Neovim or a plugin makes on each machine? `path` starts at
 /// Neovim's folder. Hidden files count as such, but for the settings of tools that go with it.
 pub fn made_by_neovim(path: &str) -> bool {
@@ -155,6 +159,9 @@ fn unplain(name: &str) -> String {
 
 /// Why a file may not be part of a setup, if so. For what is sent and for what comes in.
 pub fn forbidden(path: &str) -> Option<&'static str> {
+    if path.split('/').any(|name| name.len() > LONGEST_NAME) {
+        return Some("its name is too long, or that of its folder");
+    }
     // On a Mac, .ZSHRC is the same file.
     let path = path.to_lowercase();
     if path == ".zshrc" {
@@ -210,6 +217,36 @@ fn is_for_secrets(path: &str) -> bool {
         || [".pem", ".key", ".p12", ".pfx", ".kdbx"]
             .iter()
             .any(|end| name.ends_with(end))
+}
+
+/// A file's text, whatever it is written in. What is no text becomes `\\xff` and the like, and
+/// UTF-16 its letters: so nothing hides in it.
+pub fn readable(content: &[u8]) -> String {
+    let pairs = |to_unit: fn([u8; 2]) -> u16| {
+        let units = content[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| to_unit(*pair));
+        char::decode_utf16(units)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect::<String>()
+    };
+    if content.starts_with(&[0xff, 0xfe]) {
+        return pairs(u16::from_le_bytes);
+    }
+    if content.starts_with(&[0xfe, 0xff]) {
+        return pairs(u16::from_be_bytes);
+    }
+    let mut text = String::new();
+    for chunk in content.utf8_chunks() {
+        // UTF-16 without a mark: every other byte of plain letters is a 0.
+        text.extend(chunk.valid().chars().filter(|c| *c != '\0'));
+        for byte in chunk.invalid() {
+            text += &format!("\\x{byte:02x}");
+        }
+    }
+    text
 }
 
 /// Text from elsewhere, with nothing in it that could change or hide what the terminal shows.
@@ -322,6 +359,22 @@ mod tests {
         assert!(forbidden(".config/one/shell.zsh").is_none());
         assert!(forbidden(".config/git/config").is_none());
         assert!(forbidden(".ssh/config").is_none());
+    }
+
+    #[test]
+    fn reads_odd_texts() {
+        let little: Vec<u8> = "\u{feff}a\u{e9}\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let big: Vec<u8> = "\u{feff}a\u{e9}\n"
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        assert_eq!(readable(&little), "a\u{e9}\n");
+        assert_eq!(readable(&big), "a\u{e9}\n");
+        assert_eq!(readable(b"a\0b\0\n\0"), "ab\n");
+        assert_eq!(readable(b"caf\xe9\n"), "caf\\xe9\n");
     }
 
     #[test]

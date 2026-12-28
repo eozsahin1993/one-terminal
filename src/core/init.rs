@@ -768,7 +768,7 @@ impl Syncing<'_> {
             let path = zshrc
                 .strip_prefix(&self.setup.home)
                 .map_err(io::Error::other)?;
-            let kept = self.keep(&path.to_string_lossy(), &mut None)?;
+            let kept = self.keep(&path.to_string_lossy(), zshrc, &mut None)?;
             how += &format!(". The file as it was before: {}", self.short(&kept));
         }
         self.undo(
@@ -851,7 +851,7 @@ impl Syncing<'_> {
         }
         let hooks = ".claude/settings.json";
         if self.setup.home.join(hooks).is_file() {
-            let kept = self.keep(hooks, &mut None)?;
+            let kept = self.keep(hooks, &self.setup.home.join(hooks), &mut None)?;
             self.undo(
                 "## co-herdr",
                 &format!("~/{hooks} as it was before: {}", self.short(&kept)),

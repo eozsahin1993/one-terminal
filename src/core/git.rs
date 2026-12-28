@@ -122,6 +122,51 @@ impl<'a> Git<'a> {
         ))
     }
 
+    /// Takes away the lock files of a git that was killed: with them, no ref could be changed any
+    /// more. Only for whoever holds the lock of `one`: nobody else writes our own refs.
+    pub fn clear_stale_locks(&self) -> io::Result<()> {
+        // `one status` fetches without that lock, for `PATIENCE` at most.
+        let fetch = PATIENCE + Duration::from_secs(5);
+        // A git that we started may be about to end, though `one` was killed.
+        let ours = Duration::from_secs(1);
+        let mut folders = vec![self.repo.to_path_buf(), self.repo.join("refs")];
+        while let Some(folder) = folders.pop() {
+            let Ok(entries) = fs::read_dir(&folder) else {
+                continue;
+            };
+            let is_ours = folder.ends_with("refs/one");
+            let age = if is_ours { ours } else { fetch };
+            for entry in entries {
+                let entry = entry?;
+                let path = entry.path();
+                if entry.file_type()?.is_dir() {
+                    // A tag or a branch may have a `/` in its name. The rest of git's folders isn't
+                    // looked at.
+                    if folder != self.repo {
+                        folders.push(path);
+                    }
+                    continue;
+                }
+                if path.extension().is_none_or(|end| end != "lock") {
+                    continue;
+                }
+                let Ok(made) = entry.metadata().and_then(|about| about.modified()) else {
+                    continue;
+                };
+                let old = made.elapsed().unwrap_or(Duration::MAX);
+                if is_ours && old < age {
+                    thread::sleep(age - old);
+                } else if old < age {
+                    continue;
+                }
+                match fs::remove_file(path) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
     /// Where every ref points to.
     pub fn refs(&self) -> io::Result<BTreeMap<String, String>> {
         let refs = self.output(&["for-each-ref", "--format=%(refname) %(objectname)"], b"")?;

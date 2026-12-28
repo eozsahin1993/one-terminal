@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::files::{File, Files, visible};
+use super::files::{File, Files, readable, visible};
 use super::keys;
 
 /// More than this many pairs of lines aren't compared one by one.
@@ -59,22 +59,22 @@ fn one_file(path: &str, from: Option<&File>, to: Option<&File>) -> String {
     if before.content == after.content {
         return shown;
     }
-    let text = |content| {
-        std::str::from_utf8(content)
-            .ok()
-            .filter(|text| !text.contains('\0'))
+    // UTF-16 has zeros in it too, but says so at its start.
+    let text = |content: &[u8]| {
+        let is_utf16 = content.starts_with(&[0xff, 0xfe]) || content.starts_with(&[0xfe, 0xff]);
+        (is_utf16 || !content.contains(&0)).then(|| readable(content))
     };
     match (text(&before.content), text(&after.content)) {
         (Some(before), Some(after)) => {
             let mut secret = BTreeMap::new();
-            for text in [before, after] {
+            for text in [&before, &after] {
                 let lines: Vec<&str> = text.lines().collect();
                 for found in keys::find(text) {
                     let its = &lines[found.line..found.line + found.lines];
                     secret.extend(its.iter().map(|line| (*line, found.what)));
                 }
             }
-            let lines = lines(before, after);
+            let lines = lines(&before, &after);
             if lines.is_empty() {
                 shown += "  only the end of its last line differs\n";
             }

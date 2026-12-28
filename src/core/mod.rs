@@ -9,6 +9,7 @@ mod init;
 mod json;
 mod keys;
 mod merge;
+mod place;
 mod plain;
 mod setup;
 mod status;

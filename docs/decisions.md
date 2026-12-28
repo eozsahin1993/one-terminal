@@ -1,6 +1,6 @@
 # What's decided
 
-From the user, 2026-12-28. What is marked as a proposal or under Open isn't confirmed yet.
+From the user, 2026-12-28. What is marked as a proposal or under Open isn't confirmed yet. **Decided by the coordinator** marks what the user hasn't said themselves.
 
 ## The idea
 
@@ -29,7 +29,7 @@ Some people won't want to give their settings away at all, or to let a tool into
 - `one init <git address>` takes a repo anywhere else: any address that git understands, another machine over SSH too.
 - `one init` alone sets the machine up and stays off the network but for installing. It then says how to share.
 - `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
-- The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: `docs/sync-trial.md` on the branch `test/chezmoi`.
+- The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: [sync-trial.md](sync-trial.md).
 - **Decided by the user: `one` comes with everything set up, unless you modify it. The setup repo only holds what is yours.** In their words: "one terminal should have everything btw, live only holds the current settings thats all. We wanna ship one-terminal with everything preconfigured for you unless you modify?" So:
   - In the repo is only what the person changed or added, and small choices such as the theme's name. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the theme's name in it, and still gets the full look on every machine.
   - A file that `one` starts from its defaults stays ours until the person changes it: an update of `one` brings its new version, and it isn't sent. Once they change it, it's theirs: it wins, it syncs, and no update touches it. Made the same as ours again, it is ours again, and goes from the repo.
@@ -48,8 +48,10 @@ Some people won't want to give their settings away at all, or to let a tool into
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
   | `~/.zshrc`, and what is made for secrets | never: see below |
 
-- If something else looks after one of them, a link to a dotfiles folder or a git repo of its own, `one` leaves it alone on that machine, and says so: nothing of it is sent, written or taken for deleted. Only `one theme` writes herdr's colors, through its link. Once it's a plain folder or file, the next `one pull` brings it in.
-- If a second machine has a version of its own, the first `one pull` puts the shared one there, keeps a copy of the other, and says where.
+- **Decided by the coordinator:** if something else looks after one of them, or after a part of it, `one` leaves that part alone on that machine, and says so: nothing of it is sent, written or taken for deleted, and the rest syncs as always. That is a link, a git repo of its own, or a folder in the place of a file. Only `one theme` writes herdr's colors, through its link. Once it's a plain folder or file, the next `one pull` brings it in.
+- **Decided by the coordinator:** if a second machine has a version of its own, the first `one pull` puts the shared one there, keeps a copy of the other, and says where.
+- **Decided by the coordinator:** a new file over 5 MB isn't sent. `one` says so.
+- A file that is saved while `one` replaces it: `one` moves the old one aside and looks at it then, so that a copy is kept, and never overwrites one that appeared meanwhile. One gap stays, and can't be closed: a program that has the old file open, and goes on writing into it after `one` looked. Editors don't do that, they write the whole file at once.
 - `~/.zshrc` is never uploaded: it often holds keys, and each machine's own paths. `one add ~/.zshrc` stops and explains that. `one add` also refuses a file with a key or token in it.
 - What looks like a key and isn't one: the person can say so, in a terminal only, for exactly that text. `one` remembers a code of it, not the text, and never shows the line. An agent is told to ask the person.
 - In `~/.zshrc`, `one` changes only a section of its own. `one init` writes it:
