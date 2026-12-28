@@ -158,17 +158,41 @@ fn a_branch_without_an_upstream() {
 }
 
 #[test]
+fn a_branch_that_is_gone_from_the_server() {
+    let machine = Machine::synced();
+    machine.git(&machine.setup.folder, &["config", "fetch.prune", "true"]);
+    machine.git(&machine.server(), &["branch", "-m", "renamed"]);
+    assert!(
+        machine
+            .status()
+            .ends_with("installed\nversion  can't compare: the branch is gone from the server\n")
+    );
+}
+
+#[test]
+fn a_server_that_wants_a_login() {
+    let machine = Machine::synced();
+    // As ssh does with a passphrase: it asks a program if it has to, or else the terminal.
+    machine.use_ssh(
+        "[ \"$SSH_ASKPASS_REQUIRE\" = force ] || sleep 60
+        \"$SSH_ASKPASS\" 'Enter passphrase:' || echo 'Permission denied (publickey).' >&2
+        exit 255 #",
+    );
+    let start = Instant::now();
+    assert!(
+        machine
+            .status()
+            .ends_with("installed\nversion  couldn't look: the server wants a login\n")
+    );
+    assert!(start.elapsed() < Duration::from_secs(8), "it waited");
+}
+
+#[test]
 fn stopping_one_stops_the_fetch_too() {
     let machine = Machine::synced();
-    let folder = &machine.setup.folder;
     let pid_file = machine.server().with_file_name("pid");
-    // Git runs this in place of ssh.
     let ssh = format!("echo $$ >'{}'; exec sleep 60 #", pid_file.display());
-    machine.git(folder, &["config", "core.sshCommand", &ssh]);
-    machine.git(
-        folder,
-        &["remote", "set-url", "origin", "ssh://example.invalid/x"],
-    );
+    machine.use_ssh(&ssh);
     let mut one = machine.command(&["status"]).spawn().unwrap();
     let kill = |signal: &str, pid: &str| {
         let output = Command::new("kill").args([signal, pid]).output();

@@ -78,6 +78,16 @@ impl Machine {
         fs::create_dir_all(self.root.join("homebrew/opt").join(tool)).unwrap();
     }
 
+    /// Has the setup sync over ssh, with this shell command in place of ssh.
+    pub fn use_ssh(&self, command: &str) {
+        let folder = &self.setup.folder;
+        self.git(folder, &["config", "core.sshCommand", command]);
+        // Or else git first runs it once to see which ssh it is.
+        self.git(folder, &["config", "ssh.variant", "ssh"]);
+        let url = "ssh://example.invalid/x";
+        self.git(folder, &["remote", "set-url", "origin", url]);
+    }
+
     /// Runs `one` as someone on this machine would.
     pub fn one(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()

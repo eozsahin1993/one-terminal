@@ -1,6 +1,10 @@
 use std::env;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
+use std::time::Duration;
 
+use super::unix;
 use crate::core::System;
 
 /// What Homebrew calls the tools that it doesn't know by their plain name.
@@ -40,5 +44,9 @@ impl System for Mac {
         ["opt", "Caskroom"]
             .iter()
             .any(|kind| self.homebrew.join(kind).join(name).exists())
+    }
+
+    fn run_within(&self, command: &mut Command, limit: Duration) -> io::Result<Option<ExitStatus>> {
+        unix::run_within(command, limit)
     }
 }

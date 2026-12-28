@@ -2,11 +2,15 @@
 
 mod common;
 
+use std::env;
 use std::fs;
+use std::io;
 use std::path::Path;
+use std::process::{Command, ExitStatus};
+use std::time::Duration;
 
 use common::{Machine, write};
-use one_terminal::core::{Sync, System, status};
+use one_terminal::core::{Fetched, Sync, System, Version, status};
 
 /// A system where every tool has another name, and only some are installed.
 struct Pretend {
@@ -16,6 +20,10 @@ struct Pretend {
 impl System for Pretend {
     fn has(&self, tool: &str) -> bool {
         self.installed.contains(&format!("pretend-{tool}").as_str())
+    }
+
+    fn run_within(&self, command: &mut Command, _: Duration) -> io::Result<Option<ExitStatus>> {
+        command.status().map(Some)
     }
 }
 
@@ -44,6 +52,30 @@ fn status_on_a_pretend_system() {
 }
 
 #[test]
+fn syncing_on_a_pretend_system() {
+    let machine = Machine::synced();
+    // The core runs git with this process's own environment: keep the real home out of it.
+    // SAFETY: only Rust's own functions read the environment in these tests.
+    unsafe {
+        env::set_var("HOME", machine.setup.folder.parent().unwrap());
+        env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
+        env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+    }
+    let system = Pretend { installed: vec![] };
+    assert_eq!(
+        status(&machine.setup, &system).unwrap().sync,
+        Sync::On {
+            changed: vec![],
+            fetched: Fetched::Yes,
+            version: Version::Compared {
+                to_send: 0,
+                to_get: 0
+            },
+        }
+    );
+}
+
+#[test]
 fn the_core_names_no_system_and_no_app_layer() {
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core");
     let mut files = 0;
@@ -53,7 +85,13 @@ fn the_core_names_no_system_and_no_app_layer() {
         for word in [
             "crate::system",
             "crate::apps",
-            "target_os",
+            "std::os",
+            "target_",
+            "cfg(unix",
+            "cfg(windows",
+            "unsafe",
+            "extern",
+            "libc",
             "homebrew",
             "macos",
             "osascript",

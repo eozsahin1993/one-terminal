@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io;
 
-use super::git::Git;
+use super::git::{Fetched, Git};
 use super::{Setup, System};
 
 #[derive(Debug, PartialEq)]
@@ -20,8 +20,8 @@ pub enum Sync {
     Off,
     On {
         changed: Vec<String>,
-        /// Did the server answer? If not, `version` is as of the last time.
-        reached: bool,
+        /// Unless this is `Yes`, `version` is as of the last time.
+        fetched: Fetched,
         version: Version,
     },
 }
@@ -39,6 +39,8 @@ pub enum Version {
     Detached,
     /// The server has a setup, but this branch isn't tied to it.
     Untied,
+    /// The branch that this one is tied to is gone from the server.
+    Gone,
 }
 
 pub fn status(setup: &Setup, system: &dyn System) -> io::Result<Status> {
@@ -48,26 +50,27 @@ pub fn status(setup: &Setup, system: &dyn System) -> io::Result<Status> {
         shared_theme: setup.shared_theme()?,
         own_theme: setup.own_theme()?,
         missing_tools,
-        sync: sync(setup)?,
+        sync: sync(setup, system)?,
     })
 }
 
-fn sync(setup: &Setup) -> io::Result<Sync> {
+fn sync(setup: &Setup, system: &dyn System) -> io::Result<Sync> {
     if !setup.is_shared() {
         return Ok(Sync::Off);
     }
     let git = Git::new(&setup.folder);
-    let reached = git.fetch_for_status()?;
+    let fetched = git.fetch_for_status(system)?;
     let state = git.state()?;
     let version = match state.ahead_behind {
         Some((to_send, to_get)) => Version::Compared { to_send, to_get },
         None if state.detached => Version::Detached,
-        None if git.is_on_server()? => Version::Untied,
-        None => Version::NeverSent,
+        None if !git.is_on_server()? => Version::NeverSent,
+        None if state.has_upstream => Version::Gone,
+        None => Version::Untied,
     };
     Ok(Sync::On {
         changed: state.changed,
-        reached,
+        fetched,
         version,
     })
 }
@@ -102,12 +105,18 @@ impl fmt::Display for Sync {
             Sync::Off => writeln!(f, "sync     off, nothing leaves this machine: one init"),
             Sync::On {
                 changed,
-                reached,
+                fetched,
                 version,
             } => {
                 write_changed(f, changed)?;
-                if !reached {
-                    writeln!(f, "version  couldn't reach your shared setup")?;
+                match fetched {
+                    Fetched::Yes => {}
+                    Fetched::WantsLogin => {
+                        writeln!(f, "version  couldn't look: the server wants a login")?
+                    }
+                    Fetched::NotReached => {
+                        writeln!(f, "version  couldn't reach your shared setup")?
+                    }
                 }
                 match version {
                     Version::Compared { to_send, to_get } => {
@@ -117,7 +126,7 @@ impl fmt::Display for Sync {
                         if *to_send > 0 {
                             writeln!(f, "version  {to_send} to send: one push")?;
                         }
-                        if *reached && *to_get == 0 && *to_send == 0 {
+                        if *fetched == Fetched::Yes && *to_get == 0 && *to_send == 0 {
                             writeln!(f, "version  up to date")?;
                         }
                         Ok(())
@@ -125,6 +134,12 @@ impl fmt::Display for Sync {
                     Version::NeverSent => writeln!(f, "version  never sent: one push"),
                     Version::Detached => {
                         writeln!(f, "version  can't compare: the setup isn't on a branch")
+                    }
+                    Version::Gone => {
+                        writeln!(
+                            f,
+                            "version  can't compare: the branch is gone from the server"
+                        )
                     }
                     Version::Untied => {
                         writeln!(f, "version  can't compare: the branch has no upstream")

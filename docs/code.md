@@ -23,7 +23,7 @@ A machine's own theme isn't in the setup folder, so what git calls changed there
 
 Each of these has files of its own, and shares only its lines in `src/main.rs`, `src/core/mod.rs` and the `System` trait:
 
-- **sync**: pull, diff, push and back in `src/core/sync.rs`, with what they need of git in `src/core/git.rs`. Its `fetch_for_status` gives up after 10 seconds: sync needs a fetch of its own, without the limit
+- **sync**: pull, diff, push and back in `src/core/sync.rs`, with what they need of git in `src/core/git.rs`. Its `fetch_for_status` gives up after 10 seconds and never asks for a login: sync needs a fetch of its own
 - **themes**: `src/core/theme.rs`, `src/apps/`, and the terminal app in `src/system/`
 - **init and installing**: `src/core/init.rs`, and packages in `src/system/`
 

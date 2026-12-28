@@ -1,17 +1,28 @@
 //! The `git` program, run in one folder.
 
-use std::io;
+use std::env;
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::group;
+use super::System;
 
 /// How long a server may take to answer.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct Git<'a> {
     folder: &'a Path,
+}
+
+/// Did the server answer?
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fetched {
+    Yes,
+    /// It did, but wants a password, a key's passphrase, or a yes to a server that is new here.
+    WantsLogin,
+    NotReached,
 }
 
 /// What `git status` says.
@@ -24,6 +35,8 @@ pub struct State {
     pub ahead_behind: Option<(usize, usize)>,
     /// Not on any branch, but on a commit.
     pub detached: bool,
+    /// This branch is tied to one on the server, which may be gone.
+    pub has_upstream: bool,
 }
 
 impl<'a> Git<'a> {
@@ -31,21 +44,39 @@ impl<'a> Git<'a> {
         Git { folder }
     }
 
-    /// Gets what is new on the server, without changing any file. False if it can't be reached.
+    /// Gets what is new on the server, without changing any file.
     ///
-    /// For `one status` only, which would rather say so than wait: it gives up after `PATIENCE`.
-    /// Syncing needs a fetch of its own, which takes as long as it takes and says what went wrong.
-    pub fn fetch_for_status(&self) -> io::Result<bool> {
-        self.fetch_within(PATIENCE)
-    }
-
-    fn fetch_within(&self, patience: Duration) -> io::Result<bool> {
+    /// For `one status` only, which would rather say so than wait or ask: it gives up after
+    /// `PATIENCE`, and at once if the server wants a login that would have to be typed.
+    /// Syncing needs a fetch of its own, without the limit, and which may ask.
+    pub fn fetch_for_status(&self, system: &dyn System) -> io::Result<Fetched> {
+        let mut said = nameless_file()?;
         let mut fetch = self.command(&["fetch", "--quiet"]);
         fetch
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        group::run_within(&mut fetch, patience)
+            .stderr(said.try_clone()?)
+            .env("LC_ALL", "C") // `wants_login` reads the messages
+            // Git and ssh both ask this program instead of the terminal, and it has no answer.
+            // The ssh command stays the one that is set in git.
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_ASKPASS", "false")
+            .env("SSH_ASKPASS", "false")
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            // Git Credential Manager would open a window.
+            .env("GCM_INTERACTIVE", "never");
+        let ended = system.run_within(&mut fetch, PATIENCE).map_err(cant_run)?;
+        if ended.is_some_and(|status| status.success()) {
+            return Ok(Fetched::Yes);
+        }
+        let mut message = Vec::new();
+        said.seek(SeekFrom::Start(0))?;
+        said.read_to_end(&mut message)?;
+        Ok(if wants_login(&String::from_utf8_lossy(&message)) {
+            Fetched::WantsLogin
+        } else {
+            Fetched::NotReached
+        })
     }
 
     pub fn state(&self) -> io::Result<State> {
@@ -84,20 +115,41 @@ impl<'a> Git<'a> {
             .arg("--git-dir=.git")
             .arg("--work-tree=.")
             .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
             // A git hook sets this, and `one` may be run from one.
             .env_remove("GIT_INDEX_FILE");
-        #[cfg(test)] // not the settings of whoever runs the tests
-        command
-            .env("HOME", self.folder)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
         command
     }
 }
 
 fn cant_run(error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("can't run git: {error}"))
+}
+
+/// A file to write to and read back, already gone from its folder. Unlike with a pipe, a program
+/// that git leaves behind, as ssh does to share a connection, can't keep us waiting for its end.
+fn nameless_file() -> io::Result<File> {
+    let path = env::temp_dir().join(format!("one-fetch-{}", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    fs::remove_file(&path)?;
+    Ok(file)
+}
+
+/// Does this message of git or ssh mean that someone would have to log in?
+fn wants_login(message: &str) -> bool {
+    [
+        "could not read Username",
+        "could not read Password",
+        "Authentication failed",
+        "Permission denied (",
+        "Host key verification failed",
+    ]
+    .iter()
+    .any(|sign| message.contains(sign))
 }
 
 /// Reads `git status --porcelain=v2 --branch -z`: one entry each for the branch and for every file.
@@ -112,6 +164,8 @@ fn parse(output: &str) -> State {
             _ => {
                 if entry == "# branch.head (detached)" {
                     state.detached = true;
+                } else if entry.starts_with("# branch.upstream ") {
+                    state.has_upstream = true;
                 } else if let Some(counts) = entry.strip_prefix("# branch.ab ") {
                     state.ahead_behind = counts
                         .split_once(' ')
@@ -134,10 +188,6 @@ fn count(field: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::thread;
-    use std::time::Instant;
-
     use super::*;
 
     #[test]
@@ -157,6 +207,7 @@ mod tests {
                 ],
                 ahead_behind: Some((2, 13)),
                 detached: false,
+                has_upstream: true,
             }
         );
     }
@@ -168,31 +219,15 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_hangs_is_left_with_nothing_running() {
-        let folder = std::env::temp_dir().join(format!("one-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
-        let git = Git::new(&folder);
-        git.output(&["init", "-q"]).unwrap();
-        git.output(&["remote", "add", "origin", "ssh://example.invalid/x"])
-            .unwrap();
-        // Git runs this in the setup folder, in place of ssh.
-        git.output(&["config", "core.sshCommand", "echo $$ >pid; exec sleep 60 #"])
-            .unwrap();
-
-        let start = Instant::now();
-        assert!(!git.fetch_within(Duration::from_secs(1)).unwrap());
-        assert!(start.elapsed() < Duration::from_secs(10));
-
-        let pid = fs::read_to_string(folder.join("pid")).unwrap();
-        let runs = || {
-            let kill = Command::new("kill").args(["-0", pid.trim()]).output();
-            kill.unwrap().status.success()
-        };
-        while runs() && start.elapsed() < Duration::from_secs(10) {
-            thread::sleep(Duration::from_millis(10));
+    fn knows_when_a_login_is_wanted() {
+        for message in [
+            "fatal: could not read Username for 'https://example.com': terminal prompts disabled",
+            "fatal: Authentication failed for 'https://example.com/x/'",
+            "git@example.com: Permission denied (publickey).",
+            "Host key verification failed.",
+        ] {
+            assert!(wants_login(message), "{message}");
         }
-        assert!(!runs(), "the stand-in for ssh still runs");
-        fs::remove_dir_all(&folder).unwrap();
+        assert!(!wants_login("fatal: Could not resolve host: example.com"));
     }
 }
