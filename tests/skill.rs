@@ -40,17 +40,21 @@ fn commands(text: &str) -> Vec<String> {
 fn every_command_is_in_the_skill() {
     let help = Machine::new().one(&["help"]);
     let help = String::from_utf8(help.stdout).unwrap();
-    let named: Vec<String> = skill()
-        .iter()
-        .flat_map(|(_, text)| commands(text))
+    // Other files are read only when needed: all commands have to be where an agent looks first.
+    let skill = skill();
+    let (_, main) = skill.iter().find(|(name, _)| name == "SKILL.md").unwrap();
+    let table: Vec<String> = main
+        .lines()
+        .filter_map(|line| line.strip_prefix('|')?.split('|').next())
+        .flat_map(commands)
         .collect();
     let mut count = 0;
     for line in help.lines() {
         // Two spaces part a command from what it does.
         let command = line.split("  ").next().unwrap();
         assert!(
-            named.iter().any(|named| named == command),
-            "`{command}` isn't in skills/one"
+            table.iter().any(|named| named == command),
+            "`{command}` isn't in the table of skills/one/SKILL.md"
         );
         count += 1;
     }

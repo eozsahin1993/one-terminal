@@ -1,6 +1,6 @@
 ---
 name: one
-description: Change this machine's terminal settings and run `one`, the command that keeps them the same on all of a person's machines. Use when the person asks to switch or list terminal themes, change their prompt, shell aliases, herdr, Neovim or command line tools, asks whether this machine is up to date or the same as the others, or wants a dotfile synced.
+description: Change this machine's terminal settings and run `one`, the command that keeps them the same on all of a person's machines. Use when the person asks to switch or list terminal themes, change their prompt, shell aliases, herdr, Neovim or command line tools, or set a shell variable or an API key, asks whether this machine is up to date or the same as the others, or wants a dotfile synced.
 ---
 
 # one
@@ -9,13 +9,13 @@ description: Change this machine's terminal settings and run `one`, the command 
 
 | Command | What it does |
 |---|---|
-| `one status --json` | how this machine differs from the others. Changes nothing |
-| `one theme --json` | all themes, and the one in use. Changes nothing |
+| `one status`, `one status --json` | how this machine differs from the others. Changes nothing |
+| `one theme`, `one theme --json` | all themes, and the one in use. Changes nothing |
 | `one theme <theme>` | switches to it, on this machine only. Read [themes.md](themes.md) first |
 | `one theme shared` | goes back to the theme of all machines |
 | `one --version` | which version this is |
 
-`one status` and `one theme` say the same for people. `one help` lists all that this version can do. What isn't in it isn't built yet, even if `one status` names it: say so, and don't do its work by hand with git or chezmoi.
+With `--json` it's for you, without it for people. `one help` lists all that this version can do. What isn't in it isn't built yet, even if `one status` names it: say so, and don't do its work by hand with git or chezmoi.
 
 To change a setting, read [settings.md](settings.md) first: it says which file holds what.
 
@@ -37,6 +37,7 @@ It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and
 
 ## Rules
 
-- Never read or print a secret. Shell files often have keys in them: search them for the lines you need instead of printing them whole.
+- Never put a key, token or password in anything that `one` syncs, such as `~/.config/one/`: it would go to a git repo and to every machine. It belongs on this machine only: see "Keys and passwords" in settings.md.
+- Never read or print a secret. Shell files often have keys in them: search them for the names you need instead of printing them.
 - Change the person's own files, never what `one` writes itself. settings.md lists both.
 - Say which file you changed, and show the difference.
