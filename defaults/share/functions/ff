@@ -1,2 +1,4 @@
 # ff: picks a file, and shows what is in it
+emulate -L zsh
+(( ! $+commands[ff] )) || { command ff "$@"; return }  # theirs, from after ours
 fzf --preview 'bat --style=numbers --color=always {}' "$@"

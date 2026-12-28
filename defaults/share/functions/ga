@@ -1,4 +1,6 @@
 # ga <branch>: a new branch in a folder of its own beside this one, with git worktree
+emulate -L zsh
+(( ! $+commands[ga] )) || { command ga "$@"; return }  # theirs, from after ours
 if [[ -z $1 ]]; then
   print -u2 'Usage: ga <branch>'
   return 1

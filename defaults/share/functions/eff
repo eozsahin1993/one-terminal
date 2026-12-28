@@ -1,3 +1,5 @@
 # eff: picks a file, and opens it in your editor
+emulate -L zsh
+(( ! $+commands[eff] )) || { command eff "$@"; return }  # theirs, from after ours
 local file
 file=$(ff) && [[ -n $file ]] && ${=EDITOR:-nvim} "$file" "$@"

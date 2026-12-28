@@ -58,6 +58,7 @@ pub const OURS: &[File] = &[
     ours!("nvim/lua/one/theme.lua"),
     ours!("shell.zsh"),
     ours!("starship.toml"),
+    ours!("start.zsh"),
     ours!("tmux.conf"),
 ];
 

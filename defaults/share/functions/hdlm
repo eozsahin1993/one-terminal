@@ -1,4 +1,6 @@
 # hdlm <agent> [<second agent>]: a tab as hdl makes it for each folder in this one
+emulate -L zsh
+(( ! $+commands[hdlm] )) || { command hdlm "$@"; return }  # theirs, from after ours
 if (( $# < 1 || $# > 2 )); then
   print -u2 'Usage: hdlm <agent> [<second agent>]'
   return 1

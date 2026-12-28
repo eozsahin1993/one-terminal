@@ -1,4 +1,6 @@
 # hdl <agent> [<second agent>]: makes this herdr tab a place to work: Neovim, agents at the right, a shell below
+emulate -L zsh
+(( ! $+commands[hdl] )) || { command hdl "$@"; return }  # theirs, from after ours
 if (( $# < 1 || $# > 2 )); then
   print -u2 'Usage: hdl <agent> [<second agent>] (e.g. hdl cx)'
   return 1

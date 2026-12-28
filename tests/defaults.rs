@@ -198,6 +198,10 @@ fn keys_that_someone_chose_stay() {
     let ours = "bindkey -A emacs main\n\"^[[A\" up-line-or-beginning-search\n";
     assert_eq!(machine.zsh(keys, true), ours);
 
+    let machine = with_zshrc("bindkey '^[[A' up-line-or-search\n");
+    let shown = machine.zsh(keys, true);
+    assert!(shown.ends_with(" up-line-or-search\n"), "{shown}");
+
     // In a file of its own, and with an editor that has "vi" in it
     let machine = with_zshrc("source ~/.keys\n");
     write(&machine.home(".keys"), "bindkey -v\nbindkey '^[[A' beep\n");
@@ -211,13 +215,21 @@ fn keys_that_someone_chose_stay() {
 
 #[test]
 fn fzf_takes_no_key_that_does_something() {
-    let fzf = "bindkey -M emacs '^R' fzf-history-widget\nbindkey -M emacs '^T' fzf-file-widget\n\
-               bindkey '^I' fzf-completion\n";
+    let fzf = "for map in emacs viins; do bindkey -M $map '^R' fzf-history-widget; \
+               bindkey -M $map '^T' fzf-file-widget; done\nbindkey '^I' fzf-completion\n";
     let machine = with_zshrc("bindkey '^R' atuin-search\n");
     program(&machine, &machine.path("bin/fzf"), fzf);
     assert_eq!(
         machine.zsh("bindkey '^R'; bindkey '^T'; bindkey '^I'", true),
         "\"^R\" atuin-search\n\"^T\" fzf-file-widget\n\"^I\" fzf-completion\n"
+    );
+    // What is one keymap's default is a choice in the other, and so is a key that does nothing.
+    let vi = "bindkey -v\nbindkey '^R' history-incremental-search-backward\nbindkey -r '^T'\n";
+    let machine = with_zshrc(vi);
+    program(&machine, &machine.path("bin/fzf"), fzf);
+    assert_eq!(
+        machine.zsh("bindkey '^R'; bindkey '^T'; bindkey '^I'", true),
+        "\"^R\" history-incremental-search-backward\n\"^T\" undefined-key\n\"^I\" fzf-completion\n"
     );
 }
 
@@ -251,7 +263,7 @@ fn the_settings_of_tools_stay() {
     assert_eq!(theirs("", false), format!("1 1\n{ours}\n"));
     assert_eq!(
         theirs("export PAGER=most\n", true),
-        format!("0 0\n{ours}\n")
+        format!("0 1\n{ours}\n")
     );
     assert_eq!(
         theirs("export FZF_DEFAULT_OPTS=--height=90%\n", false),
@@ -288,14 +300,96 @@ fn a_short_command_completes_as_the_long_one() {
 #[test]
 fn an_agent_starts_as_it_does_by_itself() {
     let machine = Machine::new().with_defaults();
-    let shown = "print -r - ${functions[c]} ${functions[cx]} ${functions[cy]}";
+    let shown = "claude() { print claude $# $@ }; opencode() { print opencode $# }; \
+                 codex() { print codex $# }; c; cx; cx 'a b'; cy";
     assert_eq!(
-        machine
-            .zsh(shown, false)
-            .split_whitespace()
-            .collect::<Vec<_>>(),
-        ["opencode", "\"$@\"", "claude", "\"$@\"", "codex", "\"$@\""]
+        machine.zsh(shown, false),
+        "opencode 0\nclaude 0\nclaude 1 a b\ncodex 0\n"
     );
+}
+
+#[test]
+fn what_comes_after_ours_counts_too() {
+    let machine = Machine::new().with_defaults();
+    for name in ["g", "ff"] {
+        program(&machine, &machine.home(&format!("bin2/{name}")), "theirs\n");
+    }
+    let after = "path=(~/bin2 $path); g; ff; alias docker='print podman'";
+    assert_eq!(
+        machine.zsh(&format!("{after}; d ps"), false),
+        "theirs\ntheirs\npodman ps\n"
+    );
+    program(&machine, &machine.path("bin/bat"), "bat\n");
+    let man =
+        "print page | eval $MANPAGER; export PAGER='sed s/page/mine/'; print page | eval $MANPAGER";
+    assert_eq!(machine.zsh(man, false), "bat\nmine\n");
+}
+
+#[test]
+fn completion_that_someone_set_stays() {
+    let shown = "zstyle -L ':completion:*' menu; zstyle -L ':completion:*' matcher-list";
+    let ours = Machine::new().with_defaults().zsh(shown, true);
+    assert!(
+        ours.starts_with("zstyle ':completion:*' menu select\n"),
+        "{ours}"
+    );
+    let machine = with_zshrc("zstyle ':completion:*' menu no\n");
+    assert_eq!(
+        machine.zsh(shown, true),
+        ours.replace("menu select", "menu no")
+    );
+
+    // A folder with completions that wasn't there the last time
+    write(&machine.home("own/_mine"), "#compdef mine\n");
+    let zshrc = machine.home(".zshrc");
+    let text = fs::read_to_string(&zshrc).unwrap();
+    write(&zshrc, &format!("fpath+=(~/own)\n{text}"));
+    assert_eq!(machine.zsh("print $_comps[mine]", true), "_mine\n");
+}
+
+#[test]
+fn a_prompt_that_someone_set_stays() {
+    let starship = "PROMPT='starship> '\nPROMPT2='ours> '\n";
+    let shown = "print -r - $PROMPT$PROMPT2$RPROMPT";
+    for (zshrc, prompt) in [
+        ("PROMPT='%m%# '\n", "starship> ours> \n"),
+        ("PROMPT='%m%# ' PROMPT2='more> '\n", "starship> more> \n"),
+        ("PROMPT='%m%# ' RPROMPT=mine\n", "%m%# %_> mine\n"),
+        ("PROMPT='mine> '\n", "mine> %_> \n"),
+    ] {
+        let machine = with_zshrc(zshrc);
+        program(&machine, &machine.path("bin/starship"), starship);
+        assert_eq!(machine.zsh(shown, true), prompt, "{zshrc}");
+    }
+}
+
+#[test]
+fn starts_with_any_options_and_aliases() {
+    for zshrc in [
+        "setopt ksh_arrays",
+        "setopt no_unset",
+        "setopt sh_glob",
+        "setopt glob_subst sh_word_split",
+        "setopt no_bare_glob_qual warn_create_global",
+        "setopt noglob",
+        "setopt no_clobber",
+        "alias print='print -l' eval=false mv='mv -iv' mkdir='mkdir -pv'; alias -g l='| less'",
+    ] {
+        let machine = with_zshrc(&format!("{zshrc}\n"));
+        program(
+            &machine,
+            &machine.path("bin/zoxide"),
+            "function z() { : }\n",
+        );
+        for terminal in [true, false] {
+            let names = "whence -w g ff z";
+            assert_eq!(
+                machine.zsh(names, terminal),
+                "g: function\nff: function\nz: function\n",
+                "{zshrc}"
+            );
+        }
+    }
 }
 
 /// What `line` prints in a repo with a commit, with git's settings from the defaults, where

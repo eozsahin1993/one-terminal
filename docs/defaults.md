@@ -21,7 +21,7 @@ Theirs load ours first, so what is in theirs wins:
 
 | Theirs | loads ours | Their own go |
 |---|---|---|
-| `~/.config/one/shell.zsh`, which `~/.zshrc` loads with one line | `shell.zsh`, `functions/` | below the line that loads ours. Only for one machine: `~/.zshrc` |
+| `~/.config/one/shell.zsh`, which `~/.zshrc` loads with one line | `shell.zsh`, which loads `start.zsh` and `functions/` | below the line that loads ours. Only for one machine: `~/.zshrc` |
 | `~/.config/nvim/init.lua` | `nvim/` | in `lua/plugins/` and `lua/config/` beside it |
 | `~/.config/git/config` | `git.conf` | below the include. Name, email and what is only for this machine: `~/.gitconfig`, which `one` starts too, so that `git config --global` writes there |
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
@@ -34,6 +34,9 @@ In the shell, whatever someone has set wins, before our line or after it:
 - Our short commands are functions, as zsh can't read someone's own function by the name of an alias.
 - Folders go on the `PATH` only if they aren't there, after theirs and before the system's.
 - zsh can't show that someone turned an option off, or chose vi keys. So ours turns no option on, sets no keymap, and sets no `EDITOR`: zsh takes vi's keys if that has "vi" in it. `~/.config/one/shell.zsh` lists the ones of Omarchy's that are worth having, each with a `#` before it.
+- Ours is read with zsh's own options and without aliases, whatever theirs are.
+
+Three things can't be told from our side, if they come **after** our line: `BAT_CONFIG_PATH` with a theme in that file needs `unset BAT_THEME`, `FZF_DEFAULT_OPTS_FILE` needs `unset FZF_DEFAULT_OPTS`, and `autoload` of a function with one of our names needs its folder in front, as in `fpath=(~/functions $fpath)`.
 
 ## What is taken
 
@@ -114,4 +117,4 @@ The bash model has none of the three. The sessions that co-herdr starts have a s
 
 ## Time
 
-A new shell takes 48 ms with all of it and 20 ms with nothing, on an M4 Pro: 28 ms more. It would be 49 ms more if fzf, starship and zoxide were asked for their shell lines each time: these are kept in `~/.cache/one/`, until the tool changes.
+A new shell takes 47 ms with all of it and 18 ms with nothing, on an M4 Pro: 29 ms more. It would be 49 ms more if fzf, starship and zoxide were asked for their shell lines each time: these are kept in `~/.cache/one/`, until the tool changes.

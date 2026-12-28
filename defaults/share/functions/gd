@@ -1,4 +1,6 @@
 # gd: removes the folder that `ga` made, which you are in, and its branch
+emulate -L zsh
+(( ! $+commands[gd] )) || { command gd "$@"; return }  # theirs, from after ours
 local folder=$PWD branch
 local main=${${PWD:t}%%--*}
 if [[ $main == ${PWD:t} || ! -f .git ]]; then

@@ -1,4 +1,6 @@
 # dip <port>...: ends what `fip` started
+emulate -L zsh
+(( ! $+commands[dip] )) || { command dip "$@"; return }  # theirs, from after ours
 if (( $# == 0 )); then
   print -u2 'Usage: dip <port>...'
   return 1
