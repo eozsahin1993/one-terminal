@@ -112,6 +112,14 @@ impl App for Herdr {
         Some(&self.config)
     }
 
+    fn place(&self) -> Option<&'static str> {
+        Some(".config/herdr/config.toml")
+    }
+
+    fn has_own_theme(&self, text: &str) -> bool {
+        split(text).is_some_and(|(_, theme)| !is_ours(&theme))
+    }
+
     fn without_theme(&self, text: &str) -> Option<String> {
         let (rest, _) = split(text)?;
         let rest = rest.trim_end();
@@ -141,6 +149,9 @@ impl App for Herdr {
             }
         }
         let mut text = keys.concat();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
         text += shared;
         if !tables.is_empty() {
             text.truncate(text.trim_end().len());
@@ -313,7 +324,13 @@ fn split(config: &str) -> Option<(String, String)> {
             *(if was_theme { &mut theme } else { &mut rest }) += &waiting;
             theme += piece;
         } else {
-            rest += &waiting;
+            // A theme that is put between other tables brings an empty line of its own.
+            let is_gap = was_theme && (rest.is_empty() || rest.ends_with("\n\n"));
+            rest += if is_gap {
+                waiting.trim_start_matches(['\r', '\n'])
+            } else {
+                &waiting
+            };
             rest += piece;
         }
         waiting.clear();
@@ -469,7 +486,6 @@ text = """
 [theme]
 a = "\""""
 # about the theme
-
 
 # about the sidebar
 [ui.sidebar]

@@ -41,6 +41,16 @@ pub trait App {
         None
     }
 
+    /// Where that file usually is, from the home folder. It's shared under this name.
+    fn place(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Is there a theme in this text that isn't one of ours? Then it's not to be lost.
+    fn has_own_theme(&self, _text: &str) -> bool {
+        false
+    }
+
     /// The text of that file without the theme. None if it can't be told which part that is.
     fn without_theme(&self, text: &str) -> Option<String> {
         Some(text.to_string())
