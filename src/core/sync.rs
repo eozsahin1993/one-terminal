@@ -222,7 +222,8 @@ impl Syncing<'_> {
             return Ok(());
         }
         self.change(person, &change)?;
-        self.set_list(LEFT_ALONE, &alone)?;
+        // As it is now, and not as it was before the question.
+        self.set_list(LEFT_ALONE, &self.looked_after()?.into_keys().collect())?;
         if news.is_empty() {
             person.say("up to date\n")?;
         }
@@ -516,7 +517,7 @@ impl Syncing<'_> {
             Err(TryLockError::Error(error)) => return Err(at(&path, error)),
         }
         self.tell(person)?;
-        self.set_list(LEFT_ALONE, &self.left_alone()?)?;
+        self.left_alone()?;
         if self.git().refs()?.contains_key(UNFINISHED) {
             person.say("the last command was stopped halfway, so that is finished first\n")?;
             chezmoi::check()?;
@@ -831,7 +832,12 @@ impl Syncing<'_> {
     /// That, and what it was before, until the next `one pull`.
     fn left_alone(&self) -> io::Result<Parts> {
         let mut parts = self.list(LEFT_ALONE)?;
+        let before = parts.len();
         parts.extend(self.looked_after()?.into_keys());
+        if parts.len() > before {
+            // Remembered from the first time that anyone looks, `one status` too.
+            self.set_list(LEFT_ALONE, &parts)?;
+        }
         Ok(parts)
     }
 
@@ -1081,7 +1087,10 @@ impl Syncing<'_> {
         let message = git.message(unfinished)?;
         let keep: BTreeSet<&str> = message.lines().collect();
         let (from, to) = (git.files(had)?, git.files(unfinished)?);
-        let paths = changed(&from, &to);
+        let mut paths = changed(&from, &to);
+        // Something else may look after some of it since this was planned. The next pull brings it.
+        let alone: Parts = self.looked_after()?.into_keys().collect();
+        paths.retain(|path| !is_in(path, &alone));
         for path in &paths {
             self.check_place(path)?;
         }
@@ -1121,7 +1130,9 @@ impl Syncing<'_> {
             let Some(live) = live else {
                 // The same place by another spelling, which it would keep.
                 let full = self.setup.home.join(path);
-                if after.is_some() && self.app(path).is_none() && full.exists() {
+                let real = full.canonicalize().ok();
+                let is_other = real.is_some_and(|real| real.file_name() != full.file_name());
+                if after.is_some() && is_other {
                     self.keep(path, &mut kept)?;
                     fs::remove_file(&full).map_err(|error| at(&full, error))?;
                 }
@@ -1402,6 +1413,7 @@ impl Syncing<'_> {
         if self.list(name)? == *lines {
             return Ok(());
         }
+        self.system.private_folder(&self.setup.state)?;
         let file = self.setup.state.join(name);
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let new = self.setup.state.join(format!("{name}.new"));
@@ -1478,7 +1490,11 @@ pub fn changed_here(
             changed(&syncing.files_at(parents.get(1))?, &here)
         }
     };
-    Ok(paths.iter().map(|path| short(path)).collect())
+    Ok(paths
+        .iter()
+        .filter(|path| !is_in(path, &alone))
+        .map(|path| short(path))
+        .collect())
 }
 
 /// What is left alone here is as it will be, so that nothing is done about it.
