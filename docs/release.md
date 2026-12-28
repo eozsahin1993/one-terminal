@@ -1,13 +1,13 @@
 # Releasing
 
-One version tag makes one release: a GitHub release with a program for each system, the npm packages, and the formula in our Homebrew tap. `.github/workflows/release.yml` builds and tests all of it, then waits for your yes before it publishes. Nothing has been published yet.
+One version tag makes one release: a GitHub release with a program for each system, `install.sh`, the npm packages, and the formula in our Homebrew tap. `.github/workflows/release.yml` builds and tests all of it, then waits for your yes before it publishes. Nothing has been published yet.
 
 The version, the owner, the description and the license are in `Cargo.toml`, and only there. The npm package is called `@<owner>/<repo>`, the tap `<owner>/tap`.
 
 ## Once
 
-1. **License:** add the file `LICENSE`, and `license = "..."` to `Cargo.toml`. Put the real owner in `repository` there, in place of `OWNER`.
-2. **GitHub:** the repo has to be public. The formula gets its files from it, and the publishing jobs are skipped while it's private. Also make a public repo `homebrew-tap` with a README in it.
+1. **License:** add the file `LICENSE`, and `license = "..."` to `Cargo.toml`. Put the real owner in `repository` there, in place of `OWNER`, and in `README.md`.
+2. **GitHub:** the repo has to be public. The formula and `install.sh` get their files from it, and the publishing jobs are skipped while it's private. Also make a public repo `homebrew-tap` with a README in it.
 3. **Your yes:** in the repo's settings, make an environment `release`. Set yourself as required reviewer, and allow only tags `v*`.
 4. **Homebrew:** make a key with `ssh-keygen -t ed25519 -N "" -f tap-key`. `tap-key.pub` becomes a deploy key of `homebrew-tap`, with write access. `tap-key` becomes the secret `TAP_KEY` of the environment `release`, not of the repo. Then delete both files.
 5. **npm:** make an account with two-factor login, and own the scope `@<owner>`: it's your user name, or a free organization. npm lets a workflow publish only packages that exist, so the first version goes out by hand:
@@ -29,8 +29,8 @@ To rehearse, run the workflow by hand on a branch: it never publishes from one. 
 
 ## People install it with
 
-`npm install -g @<owner>/one-terminal`, or `brew install <owner>/tap/one-terminal`. Add the real lines to the README with the first release.
+The three ways in the README: take out there that none works yet, with the first release. `install.sh` works only once the repo is public and has a release: its address always gives the one of the latest release, which knows its version. It checks the program against `SHA256SUMS` of the same release: that finds a broken download, not someone who can change the release.
 
 ## Another system
 
-A line in `packaging/targets.json`, once `src/system/` knows that system. npm, the formula and the workflow follow from it.
+A line in `packaging/targets.json`, once `src/system/` knows that system. npm, the formula and the workflow follow from it. `install.sh` needs a line of its own, beside `Darwin)`: for Linux, `Linux) system=unknown-linux-musl ;;`, as in the target's name. The rest of it works there.

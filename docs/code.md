@@ -11,7 +11,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
-| `packaging/` | what npm and Homebrew get, made from built programs: [release.md](release.md) |
+| `packaging/` | what npm, Homebrew and `install.sh` get, and that script, made from built programs: [release.md](release.md) |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
 
 ## On a machine
@@ -25,6 +25,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
 | `~/.local/state/one/defaults/` | the files that `one` started here, as it put them there last, to tell whether the person has changed them |
 | `~/.local/state/one/undo` | what `one init` did here, and how to undo it, each part noted right before it's done |
+| `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
 A machine's own theme isn't in the setup folder, so `one push` doesn't send it unasked.
@@ -104,9 +105,9 @@ Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST
 
 | Part | What |
 |---|---|
-| `lint` | `cargo fmt` and `cargo clippy`, no warnings |
+| `lint` | `cargo fmt`, `cargo clippy` and `shellcheck`, no warnings |
 | `test` | all tests, with the real chezmoi, Neovim, starship, fzf and zoxide, in the versions in `packaging/tools.sh` |
-| `package` | the npm packages: built, installed in a throwaway folder, and run |
+| `package` | the npm packages: built, installed in a throwaway folder, and run. `install.sh` against a stand-in for GitHub, also cut off at any line |
 | `secrets` | keys, home folders and addresses in every commit, and its message, that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
 | `linux` | on Linux only: what works there |
 
