@@ -135,6 +135,13 @@ pub fn forbidden(path: &str) -> Option<&'static str> {
              What all machines should have goes in ~/.config/one/shell.zsh",
         );
     }
+    if path == ".gitconfig" {
+        return Some(
+            "~/.gitconfig is only for this machine: your name, your email address and what \
+             `git config --global` writes. What all machines should have goes in ~/.config/git/config, \
+             which you can add",
+        );
+    }
     if [".local/share/one", ".local/state/one"]
         .iter()
         .any(|own| path == *own || path.starts_with(&format!("{own}/")))
@@ -242,6 +249,7 @@ mod tests {
         for path in [
             ".zshrc",
             ".ZSHRC",
+            ".gitconfig",
             ".local/state/one/theme",
             ".Local/share/one/setup.git/config",
             "a/../.zshrc",
@@ -251,7 +259,7 @@ mod tests {
             assert!(forbidden(path).is_some(), "{path}");
         }
         assert!(forbidden(".config/one/shell.zsh").is_none());
-        assert!(forbidden(".gitconfig").is_none());
+        assert!(forbidden(".config/git/config").is_none());
     }
 
     #[test]

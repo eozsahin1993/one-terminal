@@ -1,0 +1,22 @@
+# gd: removes the folder that `ga` made, which you are in, and its branch
+emulate -L zsh
+(( ! $+commands[gd] )) || { command gd "$@"; return }  # theirs, from after ours
+local folder=$PWD branch
+local main=${${PWD:t}%%--*}
+if [[ $main == ${PWD:t} || ! -f .git ]]; then
+  print -u2 "gd: this isn't a folder that ga made"
+  return 1
+fi
+branch=$(git branch --show-current)
+local files commits
+# With ignored ones: a .env is in no commit either.
+files=$(git status --short --ignored) || return
+commits=$(git log --oneline HEAD --not ${branch:+--exclude=$branch} --branches --remotes) || return
+[[ -z $files ]] || print -r -- "Files that aren't committed:"$'\n'"$files"
+[[ -z $commits ]] || print -r -- "Commits that are on no other branch:"$'\n'"$commits"
+[[ -n $files$commits ]] || print 'Nothing would be lost.'
+read -q "?Remove this folder${branch:+ and the branch $branch}? (y/N) " || { print; return 1 }
+print
+cd "../$main" || return
+git worktree remove --force "$folder" || return
+[[ -z $branch ]] || git branch -D "$branch"

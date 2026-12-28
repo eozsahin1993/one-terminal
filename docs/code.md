@@ -8,6 +8,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `src/core/` | the setup, and one file per command or topic. `System` is all it asks of an operating system |
 | `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
 | `src/system/` | one file per operating system |
+| `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
@@ -19,13 +20,15 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.config/one/` | the setup. `theme` has the theme's name, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
 | `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
 | `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` will make it, with the remote `origin` |
+| `~/.local/state/one/nvim.lua` | the theme for Neovim |
+| `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it. Only this folder: `setup.git` is beside it |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
 A machine's own theme isn't in the setup folder, so `one push` doesn't send it unasked.
 
 ## Themes
 
-`themes/themes.txt` has one set of 20 colors per theme, and is built into the program. An app is a `core::App`: it gets the colors, and says what it did and what is left for the person to do. A new one, such as Neovim, is a file in `src/apps/` and a place in the list in `src/main.rs`.
+`themes/themes.txt` has one set of 20 colors per theme, and is built into the program. An app is a `core::App`: it gets the colors, and says what it did and what is left for the person to do. A new one is a file in `src/apps/` and a place in the list in `src/main.rs`.
 
 Each file has one owner. `one` writes files of its own and has the app load them, where the app can:
 
@@ -33,6 +36,7 @@ Each file has one owner. `one` writes files of its own and has the app load them
 |---|---|
 | Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
 | herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
+| Neovim | nothing of the person's: it writes a file of its own, which the setup that comes with `one` loads and watches |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
 
 To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass the colors on: the collection's own license doesn't cover the single themes.

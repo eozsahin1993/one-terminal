@@ -88,6 +88,7 @@ Terminal     switched, for new windows
                defaults write com.apple.Terminal 'Startup Window Settings' -string 'Basic'
              Also kept in {before}
              For a window that was open: Cmd-I in it, then Profile > One Tokyo Night
+Neovim       left as it is: it doesn't load the setup that comes with `one`
 Claude Code  your messages follow herdr, through co-herdr
              Open chats too, within a minute, while co-herdr's report is open.
 "

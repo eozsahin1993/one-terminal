@@ -1,0 +1,4 @@
+# lip: the ports that `fip` forwards
+emulate -L zsh
+(( ! $+commands[lip] )) || { command lip "$@"; return }  # theirs, from after ours
+pgrep -fl '^ssh -f -N -L [0-9]+:localhost:[0-9]+ ' || print 'none are forwarded'

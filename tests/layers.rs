@@ -14,12 +14,12 @@ use one_terminal::core::{App, Fetched, Sync, System, Theme, Took, Version, statu
 
 /// A system where every tool has another name, and only some are installed.
 struct Pretend {
-    installed: Vec<&'static str>,
+    installed: Vec<String>,
 }
 
 impl System for Pretend {
     fn has(&self, tool: &str) -> bool {
-        self.installed.contains(&format!("pretend-{tool}").as_str())
+        self.installed.contains(&format!("pretend-{tool}"))
     }
 
     fn run_within(&self, command: &mut Command, _: Duration) -> io::Result<Option<ExitStatus>> {
@@ -31,23 +31,20 @@ impl System for Pretend {
 fn status_on_a_pretend_system() {
     let machine = Machine::new();
     write(&machine.setup.folder.join("theme"), "nord\n");
-    write(&machine.setup.folder.join("tools"), "bat\ngit\nfd\n");
+    write(
+        &machine.setup.folder.join("tools"),
+        "bat\ngit\nhtop\nwget\n",
+    );
+    // All that comes with `one`, and one of the person's own.
     let system = Pretend {
-        installed: vec![
-            "pretend-git",
-            "pretend-chezmoi",
-            "pretend-herdr",
-            "pretend-starship",
-            "pretend-eza",
-            "pretend-zoxide",
-            "pretend-fzf",
-            "pretend-jetbrains-mono-nerd-font",
-            "pretend-bat",
-        ],
+        installed: (machine.setup.tools().unwrap().into_iter())
+            .filter(|tool| tool != "htop")
+            .map(|tool| format!("pretend-{tool}"))
+            .collect(),
     };
     let status = status(&machine.setup, &system).unwrap();
     assert_eq!(status.shared_theme.as_deref(), Some("nord"));
-    assert_eq!(status.missing_tools, ["fd"]);
+    assert_eq!(status.missing_tools, ["htop"]);
     assert_eq!(status.sync, Sync::Off);
 }
 
@@ -90,7 +87,7 @@ impl App for PretendApp {
 fn a_theme_on_a_pretend_system() {
     let machine = Machine::new();
     let system = Pretend {
-        installed: vec!["pretend-git"],
+        installed: vec!["pretend-git".to_string()],
     };
     let switched = switch(&machine.setup, &system, &[&PretendApp], "nord").unwrap();
     assert_eq!(

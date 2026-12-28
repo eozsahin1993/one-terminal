@@ -1,0 +1,20 @@
+# hdlm <agent> [<second agent>]: a tab as hdl makes it for each folder in this one
+emulate -L zsh
+(( ! $+commands[hdlm] )) || { command hdlm "$@"; return }  # theirs, from after ours
+if (( $# < 1 || $# > 2 )); then
+  print -u2 'Usage: hdlm <agent> [<second agent>]'
+  return 1
+fi
+if [[ -z $HERDR_PANE_ID ]]; then
+  print -u2 'hdlm works inside herdr'
+  return 1
+fi
+local folder pane="$HERDR_PANE_ID" run="hdl ${(j: :)${(@q)@}}"
+herdr workspace rename "$HERDR_WORKSPACE_ID" "${PWD:t}" >/dev/null
+for folder in $PWD/*(-/N); do
+  # The first one takes the tab that you are in.
+  [[ -n $pane ]] || pane=$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$folder" --no-focus |
+    jq -r .result.root_pane.pane_id)
+  herdr pane run "$pane" "cd ${(q)folder} && $run" >/dev/null
+  pane=
+done

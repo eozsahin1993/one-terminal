@@ -9,16 +9,28 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use one_terminal::core::Setup;
+use one_terminal::core::defaults::{OURS, STARTS};
 
 /// The tools that come with `one`, as Homebrew has them.
 const HOMEBREW: &[&str] = &[
     "opt/git",
     "opt/chezmoi",
+    "opt/gh",
     "opt/herdr",
     "opt/starship",
     "opt/eza",
     "opt/zoxide",
     "opt/fzf",
+    "opt/bat",
+    "opt/fd",
+    "opt/ripgrep",
+    "opt/jq",
+    "opt/neovim",
+    "opt/tree-sitter-cli",
+    "opt/lazygit",
+    "opt/btop",
+    "opt/fastfetch",
+    "opt/tmux",
     "Caskroom/font-jetbrains-mono-nerd-font",
 ];
 
@@ -242,6 +254,51 @@ impl Machine {
     /// Runs `one` as someone on this machine would.
     pub fn one(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()
+    }
+
+    /// Puts the settings that come with `one` in place, as `one init` will.
+    pub fn with_defaults(self) -> Self {
+        for file in OURS {
+            write(&self.home(file.path), file.text);
+        }
+        let missing = STARTS
+            .iter()
+            .filter(|start| !start.unless.iter().any(|path| self.home(path).exists()));
+        for start in missing.collect::<Vec<_>>() {
+            write(&self.home(start.file.path), start.file.text);
+        }
+        let zshrc = self.home(".zshrc");
+        let own = fs::read_to_string(&zshrc).unwrap_or_default();
+        write(&zshrc, &(own + "source ~/.config/one/shell.zsh\n"));
+        self
+    }
+
+    /// What a line prints in an interactive zsh, which mustn't print any errors. With a terminal,
+    /// as in a window, or without, as an agent has it.
+    pub fn zsh(&self, line: &str, terminal: bool) -> String {
+        let mut command = if terminal {
+            let mut command = Command::new("/usr/bin/script");
+            command.args(["-q", "/dev/null", "zsh", "-i", "-c", line]);
+            command
+        } else {
+            let mut command = Command::new("zsh");
+            command.args(["-i", "-c", line]);
+            command
+        };
+        let output = self
+            .clean(&mut command)
+            .env("TERM", "xterm-256color")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("^D\u{8}\u{8}", "")
+            .replace('\r', "")
     }
 
     /// `one`, not run yet.

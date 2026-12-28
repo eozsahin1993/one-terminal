@@ -190,25 +190,25 @@ fn a_machine_that_has_its_own_version() {
     if !second.use_chezmoi() {
         return;
     }
-    write(&first.home(".gitconfig"), "[theirs]\n");
+    write(&first.home(".inputrc"), "[theirs]\n");
     typed(
         &first,
-        &["add", first.home(".gitconfig").to_str().unwrap()],
+        &["add", first.home(".inputrc").to_str().unwrap()],
         "",
     );
     push(&first);
-    write(&second.home(".gitconfig"), "[mine]\n");
+    write(&second.home(".inputrc"), "[mine]\n");
     write(&second.home(TOOLS), "mine\n");
 
     assert!(stopped(&second, &["push"], "y\ny\n").contains("First: one pull"));
     assert!(typed(&second, &["pull"], "n\n").contains("nothing was changed"));
-    assert_eq!(read(&second, ".gitconfig"), "[mine]\n");
+    assert_eq!(read(&second, ".inputrc"), "[mine]\n");
     assert_eq!(read(&second, TOOLS), "mine\n");
 
     let shown = pull(&second);
     assert!(shown.contains("- [mine]"), "{shown}");
-    assert_eq!(read(&second, ".gitconfig"), "[theirs]\n");
-    assert!(has_kept(&second, ".gitconfig", "[mine]\n"));
+    assert_eq!(read(&second, ".inputrc"), "[theirs]\n");
+    assert!(has_kept(&second, ".inputrc", "[mine]\n"));
     assert!(has_kept(&second, TOOLS, "mine\n"));
 }
 
@@ -247,6 +247,7 @@ fn nothing_of_chezmois_runs() {
     }
     for name in [
         "dot_zshrc",
+        "dot_gitconfig",
         "dot_local/state/one/theme",
         "dot_config/herdr/config.toml",
     ] {
@@ -434,12 +435,12 @@ fn push_after_back() {
 #[test]
 fn back_to_before_a_file_was_added() {
     let Some((first, _)) = two() else { return };
-    write(&first.home(".gitconfig"), "[mine]\n");
-    let file = first.home(".gitconfig");
+    write(&first.home(".inputrc"), "[mine]\n");
+    let file = first.home(".inputrc");
     typed(&first, &["add", file.to_str().unwrap()], "");
     let shown = typed(&first, &["back"], "");
     assert!(shown.contains("stays, but isn't added any more"), "{shown}");
-    assert_eq!(read(&first, ".gitconfig"), "[mine]\n");
+    assert_eq!(read(&first, ".inputrc"), "[mine]\n");
     assert!(typed(&first, &["diff"], "").contains("nothing was changed"));
 
     typed(&first, &["add", file.to_str().unwrap()], "");
@@ -448,9 +449,9 @@ fn back_to_before_a_file_was_added() {
     assert!(file.exists());
     typed(&first, &["back"], "y\n");
     assert!(!file.exists());
-    assert!(has_kept(&first, ".gitconfig", "[mine]\n"));
+    assert!(has_kept(&first, ".inputrc", "[mine]\n"));
     pull(&first);
-    assert_eq!(read(&first, ".gitconfig"), "[mine]\n");
+    assert_eq!(read(&first, ".inputrc"), "[mine]\n");
 }
 
 #[test]
@@ -540,6 +541,7 @@ fn a_chezmoi_that_is_missing_or_too_old() {
 fn what_cant_be_added() {
     let machine = Machine::synced();
     write(&machine.home(".zshrc"), "x\n");
+    write(&machine.home(".gitconfig"), "x\n");
     write(&machine.home("dotfiles/x"), "x\n");
     write(&machine.home(".config/herdr/config.toml"), "x\n");
     write(&machine.home(".config/one/x"), "x\n");
@@ -548,6 +550,7 @@ fn what_cant_be_added() {
     symlink(machine.home("dotfiles"), machine.home(".linked")).unwrap();
     for (file, says) in [
         (".zshrc", "each machine keeps its own ~/.zshrc"),
+        (".gitconfig", "only for this machine"),
         ("dotfiles", "a folder"),
         (".x", "a link"),
         (".linked/x", "a link"),
@@ -780,7 +783,10 @@ fn chezmoi_leaves_nothing_behind() {
     assert_eq!(folder(&second.home(".config")), ["herdr", "one"]);
     assert_eq!(folder(&second.home(".local/share")), ["one"]);
     assert_eq!(folder(&second.setup.folder), ["theme", "tools"]);
-    assert_eq!(folder(&second.setup.state), ["lock", "terminal"]);
+    assert_eq!(
+        folder(&second.setup.state),
+        ["lock", "nvim.lua", "terminal"]
+    );
 }
 
 /// Has the real chezmoi do its work between two pieces of shell script.

@@ -6,11 +6,23 @@ use std::path::{Path, PathBuf};
 const BASE_TOOLS: &[&str] = &[
     "git",
     "chezmoi",
+    "gh",
     "herdr",
+    "co-herdr",
     "starship",
     "eza",
     "zoxide",
     "fzf",
+    "bat",
+    "fd",
+    "ripgrep",
+    "jq",
+    "neovim",
+    "tree-sitter-cli",
+    "lazygit",
+    "btop",
+    "fastfetch",
+    "tmux",
     "jetbrains-mono-nerd-font",
 ];
 
@@ -23,7 +35,6 @@ const BASE_TOOLS: &[&str] = &[
 ///
 /// `state` is this machine's own and never sent. In it:
 /// - `theme`: the theme of this machine alone, if it has one
-///
 /// - `added`: files that go with the next `one push`, by their place in the home folder
 /// - `kept/`: files as they were before `one` replaced them, in numbered folders
 ///

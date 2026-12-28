@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::on_path;
+use super::{on_path, write};
 use crate::core::{App, System, Theme, Took};
 
 /// The themes that herdr has itself, under the same names. Those it draws in more colors than a
@@ -360,28 +360,6 @@ fn copy_aside(file: &Path) -> io::Result<PathBuf> {
         }
         number += 1;
     }
-}
-
-/// Writes a file in one go: a stop halfway leaves the old one. A link stays a link.
-fn write(file: &Path, text: &str) -> io::Result<()> {
-    let real = match file.canonicalize() {
-        Ok(real) => real,
-        Err(_) => {
-            fs::create_dir_all(file.parent().unwrap_or(Path::new("")))?;
-            file.to_path_buf()
-        }
-    };
-    let mut new = real.as_os_str().to_owned();
-    new.push(format!(".one-{}", std::process::id()));
-    let new = PathBuf::from(new);
-    let write = || {
-        fs::write(&new, text)?;
-        if let Ok(before) = real.metadata() {
-            fs::set_permissions(&new, before.permissions())?;
-        }
-        fs::rename(&new, &real)
-    };
-    write().inspect_err(|_| _ = fs::remove_file(&new))
 }
 
 #[cfg(test)]

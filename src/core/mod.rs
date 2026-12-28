@@ -1,6 +1,7 @@
 //! The setup and what is done with it. Knows nothing of the operating system: that is behind `System`.
 
 mod chezmoi;
+pub mod defaults;
 mod diff;
 mod files;
 mod git;

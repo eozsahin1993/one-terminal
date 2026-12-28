@@ -3,7 +3,7 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use one_terminal::apps::{Claude, Herdr};
+use one_terminal::apps::{Claude, Herdr, Neovim};
 use one_terminal::core::{App, Person, Setup, Syncing, Yes, list, status, switch, themes_json};
 use one_terminal::system::{Mac, Terminal};
 
@@ -96,7 +96,8 @@ fn sync(run: impl FnOnce(&Syncing) -> io::Result<()>) -> io::Result<()> {
 fn with_apps<T>(setup: &Setup, run: impl FnOnce(&[&dyn App]) -> T) -> T {
     let terminal = Terminal::here(setup);
     let (herdr, claude) = (Herdr::in_home(&setup.home), Claude::in_home(&setup.home));
-    run(&[&herdr, &terminal, &claude])
+    let neovim = Neovim::in_home(&setup.home, setup);
+    run(&[&herdr, &terminal, &neovim, &claude])
 }
 
 /// The person at the terminal.
