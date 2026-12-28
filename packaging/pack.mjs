@@ -35,6 +35,7 @@ const npmName = `@${owner}/${project}`.toLowerCase();
 
 if (tag) {
   if (tag !== `v${version}`) stop(`the tag is ${tag}, but Cargo.toml says ${version}`);
+  if (!/^\d+\.\d+\.\d+$/.test(version)) stop(`${version} is only to try: everyone would get it`);
   if (owner === "OWNER") stop("Cargo.toml still has OWNER in `repository`");
   if (!license || !fs.existsSync(join(root, "LICENSE"))) {
     stop("no license yet: it needs `license` in Cargo.toml, and the file LICENSE");

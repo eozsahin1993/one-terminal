@@ -72,6 +72,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::The tag isn't on main"; exit 1; }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -111,6 +114,10 @@ jobs:
         with:
           name: release
       - run: |
+          # One that was cut off while it sent the files is a draft, which nobody sees.
+          if [[ $(gh release view "$TAG" --json isDraft --jq .isDraft) == true ]]; then
+            gh release delete "$TAG" --yes
+          fi
           gh release view "$TAG" ||
             gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes github/*
 
@@ -170,6 +177,12 @@ jobs:
           (umask 077 && printf '%s\n' "$TAP_KEY" > ~/.ssh/id_ed25519)
           git clone --depth 1 "$TAP" tap
           mkdir -p tap/Formula
+          # An old run that is started again doesn't take people back.
+          there=$(grep -hoE '/download/v[0-9.]+/' tap/Formula/one-terminal.rb 2>/dev/null | head -1 | tr -d '/a-z' || true)
+          if [[ $(printf '%s\n' "$there" "${TAG#v}" | sort -V | tail -1) != "${TAG#v}" ]]; then
+            echo "::error::The tap has $there already, which is newer"
+            exit 1
+          fi
           cp brew/*.rb tap/Formula/
           cd tap
           git add Formula

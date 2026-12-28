@@ -38,7 +38,8 @@ secrets() {
   tools=$(packaging/tools.sh gitleaks)
   # Not there after a forced push, or for a new branch: then all there is
   if git rev-parse -q --verify "$base^{commit}" >/dev/null; then commits=$base..HEAD; else commits=HEAD; fi
-  "$tools/gitleaks" git --no-banner --redact=60 --verbose --log-opts="$commits"
+  # Merges too: something may have been added while solving a conflict.
+  "$tools/gitleaks" git --no-banner --redact=60 --verbose --log-opts="--diff-merges=first-parent $commits"
 }
 
 # What works on Linux so far.

@@ -23,7 +23,7 @@ The version, the owner, the description and the license are in `Cargo.toml`, and
 2. `git tag v0.2.0 && git push origin v0.2.0`, on that commit of `main`.
 3. When the run waits, look at its artifact `release` if you like, and approve `release`. That is for all three.
 
-If a job fails, re-run the failed jobs of that run: what is out already is left alone. A version on npm can't be replaced, so a mistake needs a new version.
+The run stops before that if the tag isn't on `main`, isn't the version in `Cargo.toml`, or is one like `0.2.0-rc.1`: everyone would get that. If a job fails, re-run the failed jobs of that run: what is out already is left alone. A version on npm can't be replaced, so a mistake needs a new version.
 
 To rehearse, run the workflow by hand on a branch: it never publishes from one. On a Mac, `packaging/pack.mjs` and `packaging/try.mjs` do the same with programs that you built; they say how at the top.
 
