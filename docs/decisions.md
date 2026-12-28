@@ -6,6 +6,10 @@ From the user, 2026-12-28.
 
 Omarchy for macOS. `one` installs what's missing, and keeps every machine the same. One theme changes every app. It should be robust and fast, with little overhead, and easy to maintain.
 
+## Name
+
+The project is **one-terminal**, the command is `one`.
+
 ## Two parts
 
 - **The program**: this repo. Installed and updated with the system's package manager. Written in Rust.
@@ -61,6 +65,6 @@ The core knows nothing about the operating system, so another one can be added w
 
 ## Open
 
-- What the program, its Homebrew formula and each person's repo are called: `one` may be taken or too plain.
+- What each person's private repo is called: `my-terminal` is the proposal, so that it isn't mistaken for this one.
 - How Neovim takes the rarer themes. The user has LazyVim; its settings aren't in the model yet.
 - How the bash model is replaced without a gap.
