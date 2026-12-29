@@ -108,7 +108,10 @@ fn installs_only_the_one_that_is_picked() {
     // A second time there is nothing to do.
     let again = said(machine.one(&["font", "hack"]));
     assert!(again.contains("Terminal     has it already"), "{again}");
-    assert_eq!(machine.calls(), ["defaults export com.apple.Terminal -"]);
+    let asks = ["defaults export", "osascript -l JavaScript"];
+    for call in machine.calls() {
+        assert!(asks.iter().any(|ask| call.starts_with(ask)), "{call}");
+    }
 
     // Back to the first: the same profile as before anyone chose a font.
     said(machine.one(&["font", "jetbrains-mono"]));
@@ -283,6 +286,14 @@ fn a_font_that_macos_doesnt_find_isnt_used() {
     assert_eq!(output.status.code(), Some(1));
     let failed = String::from_utf8(output.stdout).unwrap();
     assert!(failed.contains("look in Font Book"), "{failed}");
+    assert_eq!(terminal(&machine, NEW_WINDOWS), "One Nord");
+
+    // Nor in a profile that Terminal has from before.
+    fs::remove_file(machine.path("fonts-are-off")).unwrap();
+    said(machine.one(&["font", "hack"]));
+    said(machine.one(&["font", "jetbrains-mono"]));
+    write(&machine.path("fonts-are-off"), "");
+    assert_eq!(machine.one(&["font", "hack"]).status.code(), Some(1));
     assert_eq!(terminal(&machine, NEW_WINDOWS), "One Nord");
 }
 

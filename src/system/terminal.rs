@@ -122,16 +122,17 @@ impl App for Terminal<'_> {
         let mut settings = settings()?;
         let profile = profile_for(look, &settings);
         let is_new = !has(&settings, &profile);
+        // It would take any other for one that macOS doesn't know, also in a profile that it has.
+        if look.font_is_chosen && !sees(&look.font) {
+            return Err(io::Error::other(format!(
+                "macOS doesn't find the font {title}, so this stays as it was. If it isn't \
+                 installed: one font {name}. If it is, look in Font Book if it's turned off, and \
+                 then run this again",
+                title = look.font.title,
+                name = look.font.name
+            )));
+        }
         if is_new {
-            // With a font that macOS doesn't know, it would take any other.
-            if look.font_is_chosen && !sees(&look.font) {
-                return Err(io::Error::other(format!(
-                    "macOS doesn't find the font {title}, so all stays as it was. If it isn't \
-                     installed: one font {name}. If it is, look in Font Book if it's turned off",
-                    title = look.font.title,
-                    name = look.font.name
-                )));
-            }
             fs::create_dir_all(&self.files)?;
             let file = self.files.join(format!("{profile}.terminal"));
             fs::write(&file, make(look, &profile, &settings))?;
