@@ -11,6 +11,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
 | `fonts/` | the names of all fonts, and whose they are. No font is in this repo |
+| `prompts/` | the looks of the prompt, each a starship.toml, but for the one that `one` starts with: `defaults/share/starship.toml` |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
 | `packaging/` | what `install.sh` and Homebrew get, and that script, made from built programs: [release.md](release.md) |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
@@ -19,18 +20,18 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 
 | Where | What |
 |---|---|
-| `~/.config/one/` | the setup. `theme`, `font`, `font-size` and `editor` have what is chosen for all machines, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
-| `~/.local/state/one/` | this machine's own, never sent. `theme`, `font`, `font-size` and `editor` are there if this machine has its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
+| `~/.config/one/` | the setup. `theme`, `font`, `font-size`, `prompt` and `editor` have what is chosen for all machines, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
+| `~/.local/state/one/` | this machine's own, never sent. `theme`, `font`, `font-size`, `prompt` and `editor` are there if this machine has its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
 | `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` makes it, with the remote `origin`, first as `setup.new` beside it |
 | `~/.local/state/one/nvim.lua`, `vim.vim` | the theme for Neovim, and for Vim and a Neovim without LazyVim |
-| `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
+| `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/`. Its `starship.toml` is the prompt that is chosen here: see Prompt |
 | `~/.local/state/one/defaults/` | the files that `one` started here, as it put them there last, to tell whether the person has changed them |
 | `~/.local/state/one/switch-back` | only on a machine that had the first version: puts that back. `switch-begun` is there while `one init` replaces it, and `switch-back-begun` while the script puts it back |
 | `~/.local/state/one/undo` | what `one init` and `one editor` did here, and how to undo it, each part noted right before it's done |
 | `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
-A machine's own theme, font, text size and editor aren't in the setup folder, so `one push` doesn't send them unasked.
+A machine's own theme, font, text size, prompt and editor aren't in the setup folder, so `one push` doesn't send them unasked.
 
 ## Parts
 
@@ -73,6 +74,14 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 - **A Terminal that runs** may not know a font yet that was deleted and is back, though macOS finds it for a new program. The new profile then comes in with another one, which `one` sees. From one of Terminal's own windows it gives that profile the font as soon as Terminal knows it. Else new windows stay as they were, and `one` says so.
 
 To add a font: a line in `fonts.txt`, and one in `LICENSES.md`, from the text that comes with the font. A test holds the two together. `tests/new-mac/run.sh` installs all of them on a Mac that is thrown away, and asks macOS for each.
+
+## Prompt
+
+`src/core/prompt.rs`. starship reads its settings anew at each prompt, from the file that `$STARSHIP_CONFIG` names. That is always `~/.local/share/one/defaults/starship.toml`, and `one prompt` writes the one that is chosen there. So open shells follow by themselves, and a shell does nothing more than before, neither at its start nor at a prompt. An update of `one` writes it too, as its own version of that look (`text_here` in `defaults.rs`).
+
+It isn't a `core::App`, as it needs no theme and takes no colors: `give` in `look.rs` calls it.
+
+To add one: a file in `prompts/`, and an entry in `PROMPTS`. Only named colors, and for letters on a color `inverted`, as black isn't readable on it in every theme.
 
 ## Sync
 
@@ -142,7 +151,7 @@ The first version was a model in bash: a clone of the person's repo, with links 
 
 ## `--json`
 
-`one status --json`, `one theme --json`, `one font --json` and `one editor --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
+`one status --json`, `one theme --json`, `one font --json`, `one prompt --json` and `one editor --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
 
 ## Checks
 

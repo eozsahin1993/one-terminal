@@ -27,7 +27,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 - **The tools**: [herdr](https://herdr.dev), Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
-- **One theme for everything**, switched with one command. The font, the text size and the editor too: each by itself, and the rest stays.
+- **One theme for everything**, switched with one command. The font, the text size, the prompt and the editor too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
 - **A skill for coding agents**, so you can also just ask: "make my prompt shorter, on all my Macs".
 
@@ -60,6 +60,7 @@ From then on, `one push` sends what you changed, and `one pull` gets it on the o
 | `one status` | says how this Mac differs from the others |
 | `one theme` | lists the themes. `one theme nord` switches to one |
 | `one font` | lists the fonts. `one font hack` switches to one, `one font size 14` sets the text size |
+| `one prompt` | lists the looks of the prompt. `one prompt blocks` switches to one |
 | `one editor` | lists the editors. `one editor helix` switches to one |
 | `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
@@ -92,6 +93,16 @@ There are 20, all with the icons that the prompt and Neovim use: 0xProto, Cascad
 The font, the size and the theme are for the Mac you are on. `one push` asks whether to make them those of all your Macs, and `one font shared` goes back to the font of all.
 
 A font that you tried stays installed. To take one away: `brew uninstall font-hack-nerd-font`.
+
+## Prompt
+
+<p align="center">
+  <img src="docs/pictures/prompts.webp" width="100%" alt="The four prompts, each in a git repo and after a command that failed: two-lines, blocks, omarchy and plain.">
+</p>
+
+`one prompt blocks` switches the prompt, and `one prompt shared` goes back to the one of all your Macs. Open windows have it from their next prompt. All four are looks of [starship](https://starship.rs) in the terminal's own colors, so they fit any theme.
+
+To make your own, start from the one in use: `cp ~/.local/share/one/defaults/starship.toml ~/.config/one/`. Your file wins over all of these from then on, in new windows, and syncs.
 
 ## Editors
 

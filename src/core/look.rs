@@ -4,9 +4,9 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use super::part::{EDITOR, FONT, Part, SHARED, SIZE, THEME};
+use super::part::{EDITOR, FONT, PROMPT, Part, SHARED, SIZE, THEME};
 use super::sync::not_as_root;
-use super::{Editor, Font, Setup, System, Theme, editor, plain};
+use super::{Editor, Font, Setup, System, Theme, editor, plain, prompt};
 
 /// What an app is to look like.
 #[derive(Debug, Clone, PartialEq)]
@@ -247,18 +247,30 @@ fn give(
     apps: &[&dyn App],
     mut to: String,
 ) -> io::Result<Switched> {
+    // The prompt is starship's, with or without a theme. The editor is the shell's, and has the
+    // colors of a theme. Everything else is for the apps.
+    let mut done = Vec::new();
+    if parts.contains(&&PROMPT) {
+        done.push(("starship", prompt::take(setup, system)));
+    }
     let mut editor = None;
     let mut more = Vec::new();
     if parts.contains(&&EDITOR) {
         editor = Some(Editor::here(setup)?.name);
         more = editor::notes(setup)?;
     }
-    let has_all = |app: &dyn App| {
-        parts.contains(&&THEME) || (app.has_font() && parts.iter().any(|part| **part != EDITOR))
-    };
+    let has_font = parts.contains(&&FONT) || parts.contains(&&SIZE);
+    let has_all = |app: &dyn App| parts.contains(&&THEME) || (has_font && app.has_font());
     let is_editor = |app: &dyn App| editor.is_some_and(|name| app.editors().contains(&name));
     let shows = |app: &&&dyn App| app.is_here(system) && (has_all(**app) || is_editor(**app));
     let apps: Vec<&&dyn App> = apps.iter().filter(shows).collect();
+    if apps.is_empty() {
+        return Ok(Switched {
+            to,
+            apps: done,
+            more,
+        });
+    }
     let Some(look) = Look::here(setup, system)? else {
         let names = apps.iter().filter(|app| has_all(***app));
         let names: Vec<&str> = names.map(|app| app.name()).collect();
@@ -270,7 +282,7 @@ fn give(
         }
         return Ok(Switched {
             to,
-            apps: vec![],
+            apps: done,
             more,
         });
     };
@@ -287,9 +299,10 @@ fn give(
     };
     let taken = apps.iter().map(|app| (app, take(app)));
     let taken = taken.filter(|(app, (_, took))| is_news(***app, took));
+    done.extend(taken.map(|(_, took)| took));
     Ok(Switched {
         to,
-        apps: taken.map(|(_, took)| took).collect(),
+        apps: done,
         more,
     })
 }

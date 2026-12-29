@@ -1,4 +1,5 @@
-//! What a person can swap, each by itself: the theme, the font, the size of its letters, the editor.
+//! What a person can swap, each by itself: the theme, the font, the size of its letters, the prompt,
+//! the editor.
 //! All of them go by the same rules, and those are here and in `look`:
 //! - One choice is for all machines, a file in the setup that syncs. Another is for one machine only,
 //!   the same file in the state folder, which never leaves it unless `one push` asks. That one wins.
@@ -13,7 +14,7 @@ use std::ops::RangeInclusive;
 
 use super::files::{Files, visible};
 use super::setup::entries;
-use super::{Editor, Font, Setup, Theme, json};
+use super::{Editor, Font, Prompt, Setup, Theme, json};
 
 /// What each part takes for "the one that all machines have".
 pub const SHARED: &str = "shared";
@@ -52,6 +53,17 @@ pub static SIZE: Part = Part {
     tools: |_| vec![],
 };
 
+pub static PROMPT: Part = Part {
+    file: "prompt",
+    path: ".config/one/prompt",
+    key: "prompt",
+    word: "prompt",
+    command: "one prompt",
+    default: Some("two-lines"),
+    choices: Choices::Names(|| Prompt::all().map(|prompt| prompt.name).collect()),
+    tools: |_| vec![],
+};
+
 pub static EDITOR: Part = Part {
     file: "editor",
     path: ".config/one/editor",
@@ -63,7 +75,7 @@ pub static EDITOR: Part = Part {
     tools: |name| Editor::chosen(name).tools.to_vec(),
 };
 
-pub static PARTS: [&Part; 4] = [&THEME, &FONT, &SIZE, &EDITOR];
+pub static PARTS: [&Part; 5] = [&THEME, &FONT, &SIZE, &PROMPT, &EDITOR];
 
 #[derive(Debug)]
 pub struct Part {
@@ -236,6 +248,7 @@ mod tests {
         for (part, good, bad) in [
             (&THEME, "nord", "nordd"),
             (&FONT, "hack", "Hack"),
+            (&PROMPT, "plain", "plane"),
             (&SIZE, "14", "014"),
             (&SIZE, "8", "7"),
             (&SIZE, "40", "41"),

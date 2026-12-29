@@ -1,0 +1,27 @@
+# The same as two-lines, each part in a block of its own color.
+# For a prompt of your own, copy this to ~/.config/one/starship.toml, which wins.
+#
+# "inverted" has the letters in the color of the background, which every theme sets apart from its
+# colors. Its black may not be. No bold: Terminal may take a brighter color for it than for the
+# round ends, which are \uE0B6 and \uE0B4.
+add_newline = true
+format = "$directory$git_branch$git_status$cmd_duration$line_break$character"
+
+[directory]
+format = "[\uE0B6](blue)[$path$read_only](inverted blue)[\uE0B4](blue) "
+truncation_length = 3
+
+[git_branch]
+format = "[\uE0B6](purple)[$symbol$branch](inverted purple)[\uE0B4](purple) "
+symbol = "\uE725 "
+
+[git_status]
+format = "([\uE0B6](yellow)[$all_status$ahead_behind](inverted yellow)[\uE0B4](yellow) )"
+
+[cmd_duration]
+min_time = 5000
+format = "[\uE0B6](cyan)[$duration](inverted cyan)[\uE0B4](cyan) "
+
+[character]
+success_symbol = "[❯](bold green)"
+error_symbol = "[❯](bold red)"

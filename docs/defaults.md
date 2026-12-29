@@ -23,7 +23,7 @@ A start that nobody has changed is replaced when `one` gets a new version of it,
 
 - `~/.config/nvim/lazy-lock.json`, which Neovim copies from ours, is treated the same. `:Lazy restore` in Neovim then gets the plugins in these versions.
 - btop writes its file anew each time it ends, so it soon counts as changed. It never syncs by itself, nor does `~/.gitconfig`.
-- `theme`, `font`, `font-size` and `editor` in `~/.config/one/` are choices, and always the person's.
+- `theme`, `font`, `font-size`, `prompt` and `editor` in `~/.config/one/` are choices, and always the person's.
 
 Theirs load ours first, so what is in theirs wins:
 
@@ -34,7 +34,7 @@ Theirs load ours first, so what is in theirs wins:
 | `~/.vimrc`, only with `one editor vim` | `vim/` | below the line that loads ours |
 | `~/.config/git/config` | `git.conf` | below the include. Name, email and what is only for this machine: `~/.gitconfig`, which `one` starts too, so that `git config --global` writes there |
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
-| `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml` | there: copy ours to start from it. The first one syncs |
+| `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml`, which `one prompt` writes | there: copy ours to start from it. The first one syncs. `one prompt` changes nothing then, and says so |
 | `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's, and `~/.config/helix/config.toml` with `one editor helix` | nothing: these tools can't load a second file. Helix takes its theme from one | anywhere in it. From then on, an update of `one` doesn't change that file |
 
 In the shell, whatever someone has set wins, before our line or after it:
@@ -56,7 +56,7 @@ Which of them sync, and which stay on each machine: "What syncs by itself" in [d
 
 | | From | What |
 |---|---|---|
-| Prompt | **model**, not Omarchy | folder, branch, changes, time of long commands, on two lines. Omarchy's is one line, all cyan |
+| Prompt | **model**, not Omarchy | folder, branch, changes, time of long commands, on two lines. Omarchy's is one line, all cyan: `one prompt omarchy` |
 | `ls`, `cd` | **model**, not Omarchy | stay macOS's own. Omarchy makes `ls` eza, and `cd` jump to another folder if there is none of that name: both break scripts' and agents' expectations |
 | `l` `ll` `la` `lt`, `n`, `lg` | **model**, not Omarchy | Omarchy's `lt` is long, its `n` opens the folder if no file is named, and it has `lsa` for `la` |
 | fzf, zoxide | **model**; Omarchy sets nothing | the terminal's colors, list below the prompt; Ctrl-R, Ctrl-T, Alt-C; `z` |

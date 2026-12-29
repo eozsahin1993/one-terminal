@@ -34,8 +34,9 @@ fi
 if (( ! $+FZF_DEFAULT_OPTS_FILE )) && [[ $FZF_DEFAULT_OPTS != *--color=* ]]; then
   export FZF_DEFAULT_OPTS="--color=16 --height=${FZF_TMUX_HEIGHT:-40%} --layout=reverse${FZF_DEFAULT_OPTS:+ $FZF_DEFAULT_OPTS}"
 fi
-# The first prompt that is there: theirs, which syncs, starship's usual place, ours
-if [[ -z $STARSHIP_CONFIG || $STARSHIP_CONFIG == $one/starship.toml ]]; then
+# The first prompt that is there: theirs, which syncs, starship's usual place, ours, which
+# `one prompt` writes. Also if the one that this shell was handed is gone.
+if [[ ! -r $STARSHIP_CONFIG || $STARSHIP_CONFIG == $one/starship.toml ]]; then
   for name in ~/.config/one/starship.toml ~/.config/starship.toml $one/starship.toml; do
     [[ -r $name ]] || continue
     export STARSHIP_CONFIG=$name

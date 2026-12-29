@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Helix, Herdr, Neovim, Vim};
 use one_terminal::core::{
-    App, EDITOR, FONT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Yes, editors,
-    first_version, parts_json, status, switch, switch_font,
+    App, EDITOR, FONT, PROMPT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Yes,
+    editors, first_version, list_prompts, parts_json, prompts_json, status, switch, switch_font,
 };
 use one_terminal::system::{Mac, Terminal};
 
@@ -31,12 +31,16 @@ one font            lists the fonts
 one font <font>     switches to it, on this machine only. Installs it first if it isn't here
 one font size <number>  how large the letters are, on this machine only
 one font shared     goes back to the font of all your machines. Also: one font size shared
+one prompt          lists the looks of the prompt
+one prompt <prompt>  switches to it, on this machine only
+one prompt shared   goes back to the prompt of all your machines
 one editor          lists the editors: LazyVim, plain Neovim, Vim and others
 one editor <editor>  switches to it, on this machine only. Installs it first if it isn't here
 one editor shared   goes back to the editor of all your machines
 one status --json   the same as one status, for scripts and agents
 one theme --json    the same as one theme, for scripts and agents
 one font --json     the same as one font, with the size
+one prompt --json   the same as one prompt, for scripts and agents
 one editor --json   the same as one editor
 one --version       which version of one this is
 ";
@@ -110,6 +114,11 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
             return switches(|setup, system, apps| {
                 switch_font(setup, system, apps, &mut Typing, name)
             });
+        }
+        ["prompt"] => print(&list_prompts(&setup()?)?)?,
+        ["prompt", "--json"] => print(&prompts_json(&setup()?)?)?,
+        ["prompt", name] => {
+            return switches(|setup, system, apps| switch(&PROMPT, setup, system, apps, name));
         }
         ["editor"] => print(&editors(&setup()?)?)?,
         ["editor", "--json"] => print(&parts_json(&[&EDITOR], &setup()?)?)?,

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::part::THEME;
 use super::sync::{at, write_whole};
-use super::{Editor, Setup};
+use super::{Editor, Prompt, Setup, prompt};
 
 /// Where ours are, from the home folder. All in it is replaced by each version of `one`.
 pub const FOLDER: &str = ".local/share/one/defaults";
@@ -150,10 +150,20 @@ fn ours() -> impl Iterator<Item = &'static File> {
     OURS.iter().chain(SKILL)
 }
 
+/// What this file of ours has in it here: the same on every machine, but for the prompt.
+fn text_here(file: &File, chosen: Prompt) -> &'static str {
+    match file.path {
+        prompt::FILE => chosen.text,
+        _ => file.text,
+    }
+}
+
 /// Is all of ours in place, as this version has it?
 pub fn has_ours(setup: &Setup) -> bool {
+    let chosen = Prompt::here(setup);
     ours().all(|file| {
-        fs::read(setup.home.join(file.path)).is_ok_and(|text| text == file.text.as_bytes())
+        let ours = text_here(file, chosen).as_bytes();
+        fs::read(setup.home.join(file.path)).is_ok_and(|text| text == ours)
     }) && count(&setup.home.join(FOLDER)).is_ok_and(|files| files == ours().count())
 }
 
@@ -181,6 +191,7 @@ pub fn put_ours(setup: &Setup) -> io::Result<bool> {
     }
     let folder = setup.home.join(FOLDER);
     let new = folder.with_extension("new");
+    let chosen = Prompt::here(setup);
     match fs::remove_dir_all(&new) {
         Err(error) if error.kind() != ErrorKind::NotFound => return Err(at(&new, error)),
         _ => {}
@@ -189,7 +200,7 @@ pub fn put_ours(setup: &Setup) -> io::Result<bool> {
         let path = file.path.strip_prefix(FOLDER).unwrap_or(file.path);
         let to = new.join(path.trim_start_matches('/'));
         fs::create_dir_all(to.parent().expect("it's in `new`")).map_err(|error| at(&to, error))?;
-        fs::write(&to, file.text).map_err(|error| at(&to, error))?;
+        fs::write(&to, text_here(file, chosen)).map_err(|error| at(&to, error))?;
     }
     if folder.symlink_metadata().is_ok() {
         // Neovim copies this one by itself, so nobody may have noted it.
