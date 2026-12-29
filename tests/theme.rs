@@ -460,6 +460,13 @@ fn open_windows_change_only_from_terminal_itself() {
         let set = format!("set {choice} settings to settings set profile");
         assert!(calls.contains(&set), "{calls}");
     }
+    // The window that it opened for the new profile goes behind the one that this runs in. For a
+    // profile that it has, it opens none.
+    assert!(calls.contains("set frontmost of window 2"), "{calls}");
+    assert!(calls.contains("end run new One Nord"), "{calls}");
+    switch("nord", &[in_terminal]);
+    let calls = machine.calls().join("\n");
+    assert!(calls.contains("end run known One Nord"), "{calls}");
 
     let outcome = switch("vesper", &[in_terminal, ("HERDR_ENV", "1")]);
     assert!(outcome.contains("Cmd-I"), "{outcome}");

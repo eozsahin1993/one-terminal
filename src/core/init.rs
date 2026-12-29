@@ -834,6 +834,11 @@ impl Syncing<'_> {
                 }
             }
         }
+        // Before any theme: Terminal opens a window for that, which is to have all of this. The switch
+        // from the first version opens none, and there this comes last.
+        if plan.first.is_none() {
+            self.put_section(person, zshrc)?;
+        }
         let mut theme = plan.theme;
         if let Repo::Setup(found, _) = &repo {
             let switches = found.news().iter().any(|path| path == THEME.path);
@@ -888,8 +893,9 @@ impl Syncing<'_> {
                 }
             }
         }
-        // Last, when all that it loads is there.
-        self.put_section(person, zshrc)?;
+        if plan.first.is_some() {
+            self.put_section(person, zshrc)?;
+        }
         self.end_switch()?;
         if plan.skill
             && let Err(error) = self.link_skill()

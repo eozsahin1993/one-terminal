@@ -145,6 +145,14 @@ new_window() {
   is "$(cat "$out/profile.said")" "$2"
 }
 window_has() { new_window name "$1"; }
+# window_shows <picture> <number> <text>: the window that is this far from the front. It goes there.
+window_shows() {
+  start_window profile - osascript -e 'tell application "Terminal"' \
+    -e "set frontmost of window $2 to true" -e 'get contents of selected tab of window 1' -e 'end tell'
+  until_true 15 test -e "$out/profile.code"
+  picture "$1"
+  grep -F -- "$3" "$out/profile.said"
+}
 # letters_are <font, as macOS calls it> <size>
 letters_are() { new_window 'font name' "$1" && new_window 'font size' "$2"; }
 # From one of its own windows: nothing else may tell it to without a question.
@@ -209,6 +217,10 @@ start=$SECONDS
 person init 600 answer "$one" init
 say "it took $((SECONDS - start)) seconds"
 check "one init gets to its end" shows init "Done. Go on in Ghostty, which has it all."
+# The window that asks is the first one.
+check "its window is in front" window_shows init-front 2 "Done. Go on in Ghostty"
+# Now there are two that asked, and that of init, in front of it.
+check "the one that Terminal opened has the prompt" window_shows init-opened 4 "❯"
 PATH=${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH
 check "Terminal's settings have the theme" has_profile "One Tokyo Night"
 check "nothing is missing" has_all_tools

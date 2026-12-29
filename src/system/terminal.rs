@@ -45,10 +45,22 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// For `GIVE_FONT`.
 const FONT_PATIENCE: Duration = Duration::from_secs(15);
 
-/// For new windows, and those that are open.
+/// For new windows, and those that are open. A profile that is new has just opened one, in front of
+/// where the person is: that one goes back in front, once the other is there.
 const CHANGE_WINDOWS: &str = r#"
-on run {profile}
+on run {isNew, profile}
   tell application "Terminal"
+    if isNew is "new" then
+      repeat 10 times
+        try
+          if name of current settings of selected tab of window 1 is profile then
+            set frontmost of window 2 to true
+            exit repeat
+          end if
+        end try
+        delay 0.1
+      end repeat
+    end if
     set default settings to settings set profile
     set startup settings to settings set profile
     repeat with aWindow in windows
@@ -231,8 +243,9 @@ impl App for Terminal<'_> {
 
         let windows_too = self.inside && {
             let mut change = Command::new("osascript");
+            let new = if is_new { "new" } else { "known" };
             change
-                .args(["-e", CHANGE_WINDOWS, &profile])
+                .args(["-e", CHANGE_WINDOWS, new, &profile])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
