@@ -33,7 +33,6 @@ package() {
   # Rustup and Homebrew keep it in different folders.
   cp "$(rustc --print sysroot)"/share/doc/rust*/COPYRIGHT-library.html "$built/$target"
   node packaging/pack.mjs "$built" "$out"
-  node packaging/try.mjs "$out"
   node packaging/try-install.mjs "$out"
 }
 

@@ -32,7 +32,6 @@ esac
 # --- Is there one already?
 copy() {
   case "$1 $(readlink "$1" || :)" in
-    *node_modules*) stop "you have one from npm, at $1. To update it: npm install -g NPM_NAME@latest" ;;
     *Cellar*) stop "you have one from Homebrew, at $1. To update it: brew update && brew upgrade one-terminal" ;;
     *) stop "there is another program called one, at $1. Move it away first" ;;
   esac

@@ -11,7 +11,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
-| `packaging/` | what npm, Homebrew and `install.sh` get, and that script, made from built programs: [release.md](release.md) |
+| `packaging/` | what `install.sh` and Homebrew get, and that script, made from built programs: [release.md](release.md) |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
 
 ## On a machine
@@ -122,7 +122,7 @@ The first version was a model in bash: a clone of the person's repo, with links 
 |---|---|
 | `lint` | `cargo fmt`, `cargo clippy` and `shellcheck`, no warnings |
 | `test` | all tests, with the real chezmoi, Neovim, starship, fzf and zoxide, in the versions in `packaging/tools.sh` |
-| `package` | the npm packages: built, installed in a throwaway folder, and run. `install.sh` against a stand-in for GitHub, also cut off at any line |
+| `package` | what a release publishes, made from this machine's build. `install.sh` with it, in throwaway homes and against a stand-in for GitHub, also cut off at any line |
 | `secrets` | keys, home folders and addresses in every commit, and its message, that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
 | `linux` | on Linux only: what works there |
 

@@ -49,7 +49,7 @@ const sum = (file) => createHash("sha256").update(file).digest("hex");
 release("0.0.1", old("0.0.1"), "");
 files.set("v0.0.1/SHA256SUMS", `${sum(files.get(`v0.0.1/${program("0.0.1")}`))}  ${program("0.0.1")}\n`);
 release("0.0.2", old("0.0.2"), `${"0".repeat(64)}  ${program("0.0.2")}\n`);
-// One to try before a first release, as docs/release.md has it
+// One that is only to try: a tag refuses it
 release("0.0.3-rc.1", old("0.0.3-rc.1"), "");
 files.set("v0.0.3-rc.1/SHA256SUMS", `${sum(files.get(`v0.0.3-rc.1/${program("0.0.3-rc.1")}`))}  ${program("0.0.3-rc.1")}\n`);
 
@@ -195,7 +195,6 @@ try {
 
   // One that didn't come from here
   for (const [target, why] of [
-    ["../lib/node_modules/@x/one-terminal/one.js", `from npm, at .*: ${command(/^npm install -g .*@latest$/)}\n`],
     ["../Cellar/one-terminal/0.1.0/bin/one", `from Homebrew, at .*: ${command(/^brew .*upgrade/)}\n`],
     ["mine", /another program called one/],
   ]) {
