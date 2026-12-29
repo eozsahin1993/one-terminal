@@ -1,4 +1,4 @@
-# hdl <agent> [<second agent>]: makes this herdr tab a place to work: Neovim, agents at the right, a shell below
+# hdl <agent> [<second agent>]: makes this herdr tab a place to work: your editor, agents at the right, a shell below
 emulate -L zsh
 (( ! $+commands[hdl] )) || { command hdl "$@"; return }  # theirs, from after ours
 if (( $# < 1 || $# > 2 )); then
@@ -18,4 +18,4 @@ if [[ -n $2 ]]; then
   herdr pane run "$second" "$2" >/dev/null
 fi
 herdr pane run "$agent" "$1" >/dev/null
-herdr pane run "$HERDR_PANE_ID" "${EDITOR:-nvim} ." >/dev/null
+herdr pane run "$HERDR_PANE_ID" "${${EDITOR:-nvim}% --wait} ." >/dev/null

@@ -4,9 +4,9 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::Setup;
 use super::part::THEME;
 use super::sync::{at, write_whole};
+use super::{Editor, Setup};
 
 /// Where ours are, from the home folder. All in it is replaced by each version of `one`.
 pub const FOLDER: &str = ".local/share/one/defaults";
@@ -32,6 +32,15 @@ pub struct Start {
     pub file: File,
     /// If one of these is there, they have settings of their own for this, and don't get ours.
     pub unless: &'static [&'static str],
+    /// If it's an editor's: which choices of one read it. Only a machine with one of those gets it.
+    pub editors: &'static [&'static str],
+}
+
+impl Start {
+    /// Does a machine with this editor get it?
+    pub fn is_for(&self, editor: &Editor) -> bool {
+        self.editors.is_empty() || self.editors.contains(&editor.name)
+    }
 }
 
 macro_rules! ours {
@@ -54,12 +63,16 @@ macro_rules! skill {
 
 macro_rules! start {
     ($path:literal, unless $($unless:literal),+) => {
+        start!($path, for editors [], unless $($unless),+)
+    };
+    ($path:literal, for editors [$($editor:literal),*], unless $($unless:literal),+) => {
         Start {
             file: File {
                 path: $path,
                 text: include_str!(concat!("../../defaults/home/", $path)),
             },
             unless: &[$($unless),+],
+            editors: &[$($editor),*],
         }
     };
 }
@@ -88,11 +101,14 @@ pub const OURS: &[File] = &[
     ours!("starship.toml"),
     ours!("start.zsh"),
     ours!("tmux.conf"),
+    ours!("vim/colors/one-terminal.vim"),
+    ours!("vim/theme.vim"),
 ];
 
 /// Ours too, from the folder skills/.
 pub const SKILL: &[File] = &[
     skill!("SKILL.md"),
+    skill!("editors.md"),
     skill!("fonts.md"),
     skill!("settings.md"),
     skill!("sync.md"),
@@ -111,13 +127,23 @@ pub const STARTS: &[Start] = &[
         ".config/heel/settings.md",
         unless ".config/heel/settings.md", ".claude/co-herdr/settings.md", ".claude/herdr-coord/settings.md"
     ),
+    start!(
+        ".config/helix/config.toml",
+        for editors ["helix"],
+        unless ".config/helix/config.toml"
+    ),
     start!(".config/herdr/config.toml", unless ".config/herdr/config.toml"),
-    start!(".config/nvim/init.lua", unless ".config/nvim"),
+    start!(".config/nvim/init.lua", for editors ["lazyvim", "neovim"], unless ".config/nvim"),
     // Without it, `git config --global user.email` would write into the file above.
     start!(".gitconfig", unless ".gitconfig", ".config/git/config"),
     start!(".config/one/shell.zsh", unless ".config/one/shell.zsh"),
     start!(".config/one/theme", unless ".config/one/theme"),
     start!(".config/tmux/tmux.conf", unless ".config/tmux/tmux.conf", ".tmux.conf"),
+    start!(
+        ".vimrc",
+        for editors ["vim"],
+        unless ".vimrc", ".vim/vimrc", ".config/vim/vimrc"
+    ),
 ];
 
 fn ours() -> impl Iterator<Item = &'static File> {

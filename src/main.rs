@@ -3,10 +3,10 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use one_terminal::apps::{Claude, Herdr, Neovim};
+use one_terminal::apps::{Claude, Helix, Herdr, Neovim, Vim};
 use one_terminal::core::{
-    App, FONT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Yes, first_version,
-    parts_json, status, switch, switch_font,
+    App, EDITOR, FONT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Yes, editors,
+    first_version, parts_json, status, switch, switch_font,
 };
 use one_terminal::system::{Mac, Terminal};
 
@@ -31,9 +31,13 @@ one font            lists the fonts
 one font <font>     switches to it, on this machine only. Installs it first if it isn't here
 one font size <number>  how large the letters are, on this machine only
 one font shared     goes back to the font of all your machines. Also: one font size shared
+one editor          lists the editors: LazyVim, plain Neovim, Vim and others
+one editor <editor>  switches to it, on this machine only. Installs it first if it isn't here
+one editor shared   goes back to the editor of all your machines
 one status --json   the same as one status, for scripts and agents
 one theme --json    the same as one theme, for scripts and agents
 one font --json     the same as one font, with the size
+one editor --json   the same as one editor
 one --version       which version of one this is
 ";
 
@@ -107,6 +111,18 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
                 switch_font(setup, system, apps, &mut Typing, name)
             });
         }
+        ["editor"] => print(&editors(&setup()?)?)?,
+        ["editor", "--json"] => print(&parts_json(&[&EDITOR], &setup()?)?)?,
+        ["editor", name] => {
+            return switches(|setup, system, apps| {
+                let syncing = Syncing {
+                    setup,
+                    system,
+                    apps,
+                };
+                syncing.switch_editor(&mut Typing, name)
+            });
+        }
 
         [] | ["help" | "-h" | "--help"] => print(HELP)?,
         ["-V" | "--version"] => print(concat!("one ", env!("CARGO_PKG_VERSION"), "\n"))?,
@@ -154,7 +170,8 @@ fn with_apps<T>(setup: &Setup, run: impl FnOnce(&[&dyn App]) -> T) -> T {
     let terminal = Terminal::here(setup);
     let (herdr, claude) = (Herdr::in_home(&setup.home), Claude::in_home(&setup.home));
     let neovim = Neovim::in_home(&setup.home, setup);
-    run(&[&herdr, &terminal, &neovim, &claude])
+    let (vim, helix) = (Vim::here(setup), Helix::here(setup));
+    run(&[&herdr, &terminal, &neovim, &vim, &helix, &claude])
 }
 
 /// The person at the terminal.

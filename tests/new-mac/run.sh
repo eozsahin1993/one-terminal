@@ -125,6 +125,24 @@ terminal_is_off() { ! pgrep -x Terminal; }
 profile() { defaults read com.apple.Terminal 'Default Window Settings' 2>/dev/null || echo "none chosen"; }
 has_profile() { is "$(profile)" "$1"; }
 has_all_tools() { "$one" status --json | grep -F '"missing_tools":[]' || { "$one" status && false; }; }
+# n_opens <name> <program>: what `n` opens in a new shell, with the theme in it
+n_opens() {
+  start_window "$1" 40x130 /bin/zsh -ic 'cd ~/code/hello && n main.rs'
+  check "n opens $2" until_true 15 pgrep -x "$2"
+  sleep 3
+  picture "$1"
+  pkill -x "$2"
+  wait_window "$1" 20
+}
+# git_waits_for <name> <program>: git has it open for a commit's text, and doesn't go on by itself.
+git_waits_for() {
+  start_window "$1" 40x130 /bin/zsh -ic 'cd ~/code/hello && git commit --allow-empty'
+  check "git opens $2" until_true 30 pgrep -f "$2.*COMMIT_EDITMSG"
+  sleep 12
+  picture "$1"
+  check "git waits for it" pgrep -f "$2.*COMMIT_EDITMSG"
+  check "nothing is committed" bash -c '! git -C ~/code/hello log 2>/dev/null | grep .'
+}
 # What this could have made in the home folder
 listing() {
   (cd "$HOME" && find . -maxdepth 5 \( -path ./Library -o -path ./work -o -path ./actions-runner -o \
@@ -285,6 +303,51 @@ herdr server stop
 wait_window herdr-font 20
 restart_terminal
 check "Terminal has a font from its next start, as one font says in herdr" letters_are FiraCodeNF-Reg 16
+
+flow "editors"
+git -C "$HOME/code/hello" config user.name Someone
+git -C "$HOME/code/hello" config user.email someone@example.com
+nvims() { (cd "$HOME" && find .config/nvim .local/share/nvim/lazy -type f -not -path '*/.git/*' -exec md5 -r {} + | sort); }
+nvims >"$out/nvim-before.txt"
+# shellcheck disable=SC2016 # it's for the shell in that window
+person editor 180 type 'one editor #picture' 'echo "[$EDITOR]"' 'one editor vim #picture' 'exec zsh' \
+  'echo "[$EDITOR]"' 'zsh' 'bindkey -lL main' 'exit' 'one theme nord #picture'
+check "EDITOR is Neovim before anyone chooses" shows editor "[nvim]"
+check "then it's Vim" shows editor "[vim]"
+check "a shell inside has the usual keys" shows editor "bindkey -A emacs main"
+n_opens editor-vim vim
+git_waits_for editor-vim-git vim
+pkill -x vim
+wait_window editor-vim-git 20
+"$one" editor neovim >>"$out/editors.txt" 2>&1
+start_window editor-neovim 40x130 /bin/zsh -ic "cd ~/code/hello && n --listen '$out/nvim.sock' main.rs"
+sleep 5
+check "plain Neovim has the theme" vim_colors one-terminal
+check "it has no plugins" is "$(vim "exists(':Lazy')")" 0
+check "it says nothing of an error" vim_quiet
+picture editor-neovim
+"$one" theme rose-pine >>"$out/editors.txt" 2>&1
+sleep 2
+picture editor-neovim-theme
+vim 'execute("qa!")' >/dev/null 2>&1
+wait_window editor-neovim 20
+"$one" editor lazyvim >>"$out/editors.txt" 2>&1
+nvims >"$out/nvim-after.txt"
+check "all of LazyVim is still there" cmp "$out/nvim-before.txt" "$out/nvim-after.txt"
+person editor-helix 300 type 'one editor helix #picture'
+check "one editor says that it installs it" shows editor-helix "Helix isn't here yet. Homebrew installs it now: helix"
+n_opens editor-helix-open hx
+check "Helix finds nothing wrong with its settings" bash -c "! grep -iE 'error|warn' ~/.cache/helix/helix.log"
+for name in vscode zed; do
+  [[ $name == zed ]] && app=Zed program=zed || app="Visual Studio Code" program=code
+  check "one editor $name" bash -c "'$one' editor $name >>'$out/editors.txt' 2>&1"
+  check "it brings \`$program\`" test -x "$(command -v "$program")"
+  git_waits_for "editor-$name" "$program"
+  pkill -f "$app.app"
+  wait_window "editor-$name" 30
+done
+"$one" editor lazyvim >>"$out/editors.txt" 2>&1
+check "nothing failed" bash -c "! grep failed '$out/editors.txt'"
 
 flow "taking it away, as ~/.local/state/one/undo says"
 cp "$HOME/.local/state/one/undo" "$out/undo.txt"

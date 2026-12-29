@@ -6,6 +6,12 @@ local set -- the colorscheme that this set last
 local watcher
 
 local function apply()
+  if not LazyVim then
+    -- No plugin to draw it: the same colors as in Vim
+    set = "one-terminal"
+    vim.cmd.colorscheme(set)
+    return
+  end
   local ok, theme = pcall(dofile, folder .. "/nvim.lua")
   if not ok or type(theme) ~= "table" then
     theme = { colorscheme = "tokyonight-night" }

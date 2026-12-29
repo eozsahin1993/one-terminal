@@ -9,7 +9,7 @@ Omarchy for macOS. `one` installs what's missing, and keeps every machine the sa
 **Decided by the user: a strong default, and each part can be swapped.** In their words: "I think we should have a strong default but stil give people the chance to plug and play so it feels like a terminal builder + sync". So:
 
 - What comes with `one` is complete by itself. Who never chooses anything has a good terminal.
-- Each part can be swapped on its own, and the others stay: the theme, the font and the text size now, later the prompt and the editor.
+- Each part can be swapped on its own, and the others stay: the theme, the font, the text size and the editor now, later the prompt.
 - No packs of presets: one good default that people tweak.
 - All parts go by the same rules, see [Parts](#parts), so there is only one thing to learn.
 
@@ -46,10 +46,10 @@ Some people won't want to give their settings away at all, or to let a tool into
 
   | File | Syncs |
   |---|---|
-  | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
+  | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `editor`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
   | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json`, and with `lazyvim.json` once it has extras in it, as LazyVim writes the rest by itself. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
   | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
-  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
+  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/fastfetch/config.jsonc`, `~/.vimrc`, `~/.config/helix/config.toml`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
   | `~/.config/starship.toml` | after `one add` |
   | `~/.config/btop/btop.conf` | after `one add`, but btop writes it anew each time it ends, so machines would keep changing it for each other |
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
@@ -71,9 +71,9 @@ Some people won't want to give their settings away at all, or to let a tool into
   # <<< one-terminal <<<
   ```
 
-- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme, font or text size, once for each. It refuses a repo that is public.
-- `one pull` keeps a machine's own theme, font and text size, and else switches to the shared ones.
-- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme, the font or the text size does: these run nothing. It asks before it installs a font.
+- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme, font, text size or editor, once for each. It refuses a repo that is public.
+- `one pull` keeps a machine's own theme, font, text size and editor, and else switches to the shared ones.
+- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme, the font, the text size or the editor does: these run nothing. It asks before it installs a font or an editor.
 
 ## Commands
 
@@ -92,6 +92,7 @@ As git's, where git has a word for it.
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
 | `one font [<font>]` | the same for the font. It installs the one that is picked, after saying so |
 | `one font size [<number>]` | the same for the size of the text |
+| `one editor [<editor>]` | the same for the editor. It installs the one that is picked, after saying so |
 
 - Everything happens when the user asks for it: no background sync.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
@@ -113,7 +114,7 @@ As git's, where git has a word for it.
 
 ## Parts
 
-What people can swap: the theme, the font and the text size, and later more.
+What people can swap: the theme, the font, the text size and the editor, and later more.
 
 - `one <part>` lists the choices and says which one is on. `one <part> <choice>` switches, on this machine only. `one <part> shared` goes back to everyone's. `--json` says it for agents.
 - A choice for one machine never leaves it, unless `one push` asks and the person says yes. `one pull` keeps it.
@@ -122,7 +123,7 @@ What people can swap: the theme, the font and the text size, and later more.
 
 ## Themes
 
-- One theme is one set of colors, from which each app's theme is written: herdr, the terminal app, Claude Code's message colors (through co-herdr), Neovim, and more later. Command line tools take the terminal's colors.
+- One theme is one set of colors, from which each app's theme is written: herdr, the terminal app, Claude Code's message colors (through co-herdr), Neovim, Vim, Helix, and more later. Command line tools take the terminal's colors.
 - Dark themes only.
 - People may keep their own dotfiles beside `one`, so each file has one owner: where an app can load a second file, the colors go into one of our own. Where it can't, `one` changes only its own part.
 - The colors come from mbadolato/iTerm2-Color-Schemes, which is MIT. terminalcolors.com, the bash model's source, states no license. Each theme in it is still under its own author's license, so only those with an open one are taken.
@@ -135,6 +136,17 @@ What people can swap: the theme, the font and the text size, and later more.
 - Terminal never gets a font that macOS doesn't find, as it would show another one without a word. If the chosen one is gone, new profiles have JetBrains Mono, and `one` says so.
 - The size is a part of its own, as a font that one likes on every machine may need another size on each. Until someone chooses one, it's the one that they have in Terminal.
 - A font that is no longer used stays installed: someone may use it elsewhere.
+
+## Editors
+
+- LazyVim comes with `one`. **Decided by the user:** beside it plain Neovim, plain Vim, and the person's own setup, which is never overwritten. Of Omarchy's others, those that can be done well.
+- So `one editor` has `lazyvim`, `neovim`, `vim`, `helix`, `vscode` and `zed`. `neovim` is without plugins, or with the person's own setup if `~/.config/nvim` is theirs. LazyVim would need that folder: there `one editor lazyvim` says so and changes nothing.
+- Between LazyVim and plain Neovim no file changes: ours looks at the choice when Neovim starts.
+- The choice is what `n` opens, and `EDITOR`, by which git, herdr, Claude Code and others open one. Those with windows of their own get `--wait` there, or git would go on before the text is written. An `EDITOR` or `VISUAL` that the person has set wins.
+- `EDITOR` is set for everyone, also without a choice. Else `git commit` would open another editor than `n`: macOS's Vim. What spoke against it was only zsh, which takes vi's keys if there is a "vi" in it. Ours keeps the keys as they were: see [defaults.md](defaults.md).
+- Vim, Neovim and Helix have the theme, as each loads a small file of ours. VS Code would need an extension for it, and Zed a whole theme with hundreds of colors, so these keep their own.
+- Not Cursor: Homebrew has no app of that name any more, only its agent for the terminal (seen 2026-12-29). Whoever has it sets `EDITOR` themselves.
+- macOS's own Vim will do, so none is installed.
 
 ## Layers
 

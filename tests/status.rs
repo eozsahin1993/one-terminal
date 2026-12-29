@@ -229,6 +229,7 @@ fn json_without_a_setup() {
         "{\"theme\":null,\"own_theme\":null,\"shared_theme\":null,\
          \"font\":\"jetbrains-mono\",\"own_font\":null,\"shared_font\":null,\
          \"font_size\":null,\"own_font_size\":null,\"shared_font_size\":null,\
+         \"editor\":\"lazyvim\",\"own_editor\":null,\"shared_editor\":null,\
          \"missing_tools\":[\"fzf\"],\
          \"old_defaults\":false,\"syncs\":false,\"changed\":null,\"server\":null,\"version\":null,\
          \"to_get\":null,\"to_send\":null}\n"

@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use common::{INSTALLER, INSTALLER_BEFORE, Machine, ended, stand_in, wait_for_question, write};
-use one_terminal::core::defaults::{OURS, SKILL, STARTS};
+use one_terminal::core::Editor;
+use one_terminal::core::defaults::{OURS, SKILL, STARTS, Start};
 
 const SECTION: &str = "\
 # >>> one-terminal: managed by `one`, don't edit by hand >>>
@@ -28,6 +29,12 @@ plugins=(git)
 export SOME_API_KEY=abc
 [[ ! -x ~/no ]] || eval \"$(starship init zsh)\"
 ";
+
+/// The files that `one` starts on a machine where nobody has picked another editor.
+fn started() -> impl Iterator<Item = &'static Start> {
+    let editor = Editor::chosen(None);
+    STARTS.iter().filter(|start| start.is_for(editor))
+}
 
 /// Every file in the home folder, with its content. A link has where it leads.
 fn all(machine: &Machine) -> BTreeMap<String, String> {
@@ -126,7 +133,7 @@ fn a_new_machine() {
     for file in OURS
         .iter()
         .chain(SKILL)
-        .chain(STARTS.iter().map(|start| &start.file))
+        .chain(started().map(|start| &start.file))
     {
         // Its theme is written into it.
         assert!(
@@ -307,6 +314,39 @@ fn first() -> Option<Machine> {
     assert_eq!(code, 0, "{shown}");
     assert!(machine.status().ends_with("version  up to date\n"));
     Some(machine)
+}
+
+/// Another machine that comes to a setup with another editor gets that one, and nothing for LazyVim.
+#[test]
+fn a_new_machine_with_the_editor_of_the_others() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    let (shown, code) = first.typed(&["editor", "helix"], "");
+    assert_eq!(code, 0, "{shown}");
+    let (shown, code) = first.typed(&["push"], "y\ny\n");
+    assert_eq!(code, 0, "{shown}");
+
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    second.calls();
+    let shown = init(&second, &["me"], "y\ny\ny\n");
+    let installs = second.calls().join("\n");
+    assert!(installs.contains(" helix"), "{installs}");
+    assert!(!installs.contains("neovim"), "{installs}");
+    assert!(!second.home(".config/nvim").exists());
+    assert!(shown.contains("Helix        switched"), "{shown}");
+    assert!(read(&second, ".config/helix/config.toml").contains("one-terminal"));
+    let undo = read(&second, ".local/state/one/undo");
+    for how in [
+        "rm ~/.config/helix/config.toml\n",
+        "rm ~/.config/helix/themes/one-terminal.toml\n",
+    ] {
+        assert!(undo.contains(how), "{undo}");
+    }
+    assert!(second.status().contains("tools    all installed\n"));
 }
 
 #[test]
@@ -1132,7 +1172,7 @@ fn a_file_in_the_place_of_a_folder() {
 
 /// The files that stay ours until the person changes them.
 fn owned() -> Vec<String> {
-    let starts = STARTS.iter().map(|start| start.file.path.to_string());
+    let starts = started().map(|start| start.file.path.to_string());
     let mut all: Vec<String> = starts.filter(|path| !path.ends_with("one/theme")).collect();
     all.push(".config/nvim/lazy-lock.json".to_string());
     all

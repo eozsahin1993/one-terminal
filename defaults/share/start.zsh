@@ -1,7 +1,8 @@
 # What shell.zsh loads, from inside a function: all but what is exported or global ends with it.
 # Whatever someone sets before or after it wins. So this sets nothing that they may have turned off
 # without zsh showing it, such as an option: ~/.config/one/shell.zsh has a list of those to turn on.
-local one=$1 brew=$HOMEBREW_PREFIX name map key
+local one=$1 brew=$HOMEBREW_PREFIX name map key editor keymap
+local -a lines keys
 local -i place
 
 # --- Where commands are: what isn't on the PATH goes before the system's folders, after theirs
@@ -62,6 +63,53 @@ function _one_load {
   source $kept
 }
 
+# Have they chosen vi's keys, in what was read before this?
+function _one_vi {
+  setopt local_options extended_glob
+  local file=${ZDOTDIR:-~}/.zshrc line
+  [[ -r $file ]] || return
+  for line in ${(f)"$(<$file)"}; do
+    [[ $line != [[:space:]]#\#* && $line == *(bindkey[[:space:]]##-v|vi-mode|-o[[:space:]]##vi)* ]] && return
+  done
+  return 1
+}
+
+# --- Editor: what `one editor` has, for git, herdr and all else that asks for one, and for `n`
+for name in ~/.local/state/one/editor ~/.config/one/editor; do
+  [[ -z $editor && -r $name ]] || continue
+  lines=(${${${(f)"$(<$name)"}%%\#*}//[[:space:]]})
+  editor=$lines[1]
+done
+case $editor in  # src/core/editor.rs has the same list
+  vim) ;;
+  helix) editor=hx ;;
+  vscode) editor='code --wait' ;;
+  zed) editor='zed --wait' ;;
+  *) editor=nvim ;;
+esac
+# zsh takes vi's keys if there is a "vi" in EDITOR. It looks when it loads its keys, which this has it
+# do before EDITOR is set. A shell inside this one has it from the start, so _ONE_EDITOR tells that one
+# that it's ours, and which keys there were without it.
+keymap=${${(z)"$(bindkey -lL main)"}[3]}
+if [[ $keymap == viins && $_ONE_EDITOR == "emacs $EDITOR" && $VISUAL != *vi* ]] && ! _one_vi; then
+  # Back, with the keys that were set by now, such as macOS's: they went to vi's.
+  lines=("${(@f)$(bindkey -d; bindkey -M viins -L)}")
+  keys=("${(@f)$(bindkey -M viins -L)}")
+  bindkey -e
+  for key in ${keys:|lines}; do
+    [[ $key == *' self-insert' ]] || eval ${key/-M viins/-M emacs}
+  done
+  keymap=emacs
+fi
+# One that they have set themselves wins.
+if [[ -z $EDITOR || $EDITOR == "${_ONE_EDITOR#* }" ]]; then
+  if (( $+commands[${editor%% *}] )); then
+    export EDITOR=$editor _ONE_EDITOR="$keymap $editor"
+  else
+    unset EDITOR _ONE_EDITOR
+  fi
+fi
+
 # --- Keys, completion and prompt. Without a terminal, as in an agent's shell, there is nothing to set.
 if [[ -t 0 && -o zle && $TERM != dumb ]]; then
   # Up and down search for what is typed already, if they do what they do without any settings.
@@ -103,7 +151,7 @@ if [[ -t 0 && -o zle && $TERM != dumb ]]; then
       redisplay self-insert undefined-key expand-or-complete
       redo undefined-key undefined-key undefined-key
     )
-    local -a keys=("${(@f)$(for map in emacs viins vicmd; do
+    keys=("${(@f)$(for map in emacs viins vicmd; do
       for key in '^R' '^T' '\ec' '^I'; do bindkey -M $map -L $key; done
     done)}")
     _one_load fzf --zsh
@@ -148,7 +196,7 @@ _one_short .. 'cd ..'
 _one_short ... 'cd ../..'
 _one_short .... 'cd ../../..'
 
-_one_short n nvim
+_one_short n ${editor% --wait}
 _one_short g git
 _one_short gcm 'git commit -m'
 _one_short gcam 'git commit -a -m'
@@ -158,7 +206,7 @@ _one_short d docker
 _one_short t 'tmux attach || tmux new -s Work'
 _one_short h herdr
 
-# Agents, each as it starts by itself, and herdr tabs with Neovim, an agent and a shell
+# Agents, each as it starts by itself, and herdr tabs with your editor, an agent and a shell
 _one_short c opencode
 _one_short cx claude
 _one_short cy codex
@@ -171,4 +219,4 @@ autoload -Uz _one_split
 for name in $one/functions/[a-z]*(N:t); do
   ! _one_free $name || autoload -Uz $name
 done
-unfunction _one_free _one_short _one_load
+unfunction _one_free _one_short _one_load _one_vi

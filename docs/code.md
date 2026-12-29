@@ -19,24 +19,24 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 
 | Where | What |
 |---|---|
-| `~/.config/one/` | the setup. `theme`, `font` and `font-size` have what is chosen for all machines, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
-| `~/.local/state/one/` | this machine's own, never sent. `theme`, `font` and `font-size` are there if this machine has its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
+| `~/.config/one/` | the setup. `theme`, `font`, `font-size` and `editor` have what is chosen for all machines, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
+| `~/.local/state/one/` | this machine's own, never sent. `theme`, `font`, `font-size` and `editor` are there if this machine has its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
 | `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` makes it, with the remote `origin`, first as `setup.new` beside it |
-| `~/.local/state/one/nvim.lua` | the theme for Neovim |
+| `~/.local/state/one/nvim.lua`, `vim.vim` | the theme for Neovim, and for Vim and a Neovim without LazyVim |
 | `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
 | `~/.local/state/one/defaults/` | the files that `one` started here, as it put them there last, to tell whether the person has changed them |
 | `~/.local/state/one/switch-back` | only on a machine that had the first version: puts that back. `switch-begun` is there while `one init` replaces it, and `switch-back-begun` while the script puts it back |
-| `~/.local/state/one/undo` | what `one init` did here, and how to undo it, each part noted right before it's done |
+| `~/.local/state/one/undo` | what `one init` and `one editor` did here, and how to undo it, each part noted right before it's done |
 | `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
-A machine's own theme, font and text size aren't in the setup folder, so `one push` doesn't send them unasked.
+A machine's own theme, font, text size and editor aren't in the setup folder, so `one push` doesn't send them unasked.
 
 ## Parts
 
 What people swap, such as the theme and the font, is a `Part` in `src/core/part.rs`: its file, its command, its default and its choices. All else goes over the list `PARTS`: `one status`, `one push`, `one pull`, `one back`, `--json`, and going back to everyone's. What is chosen now is a `Look` (`src/core/look.rs`), and each app gets all of it, so that switching one part keeps the others.
 
-To add a part: a `Part` in `PARTS`, a field in `Look` with what the apps need of it, and its commands in `src/main.rs` and in the skill. If something has to be installed for it, `tools_with` in `setup.rs` says so.
+To add a part: a `Part` in `PARTS`, a field in `Look` with what the apps need of it, and its commands in `src/main.rs` and in the skill. If something has to be installed for a choice, `tools` in the `Part` says so.
 
 ## Themes
 
@@ -49,9 +49,19 @@ Each file has one owner. `one` writes files of its own and has the app load them
 | Terminal | adds a profile of its own per theme, `One Tokyo Night`, and one more for each other font or size that is chosen with it, such as `One Tokyo Night + Hack 14`. It sets which profile new windows get: in Terminal's settings, which it reads when it starts, and by telling a Terminal that runs, or else that writes its own choice over it. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed: if someone gave ours another font or size, a new one with "(2)" takes its place |
 | herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
 | Neovim | nothing of the person's: it writes a file of its own, which the setup that comes with `one` loads and watches |
+| Vim | nothing of the person's: it writes a file of its own, with the colors for the colorscheme in `defaults/share/vim/`. It's left alone where nobody has picked it or loads that |
+| Helix | the same, in `~/.config/helix/themes/one-terminal.toml`, as Helix looks nowhere else |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
 
 To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass the colors on: the collection's own license doesn't cover the single themes.
+
+## Editors
+
+`src/core/editor.rs` has the list: what to install for each, and what `EDITOR` is with it. `defaults/share/start.zsh` has the same list for the shell, and a test holds the two together. To add one: a line in both, and what it takes to wait until a text is written.
+
+- **Settings to start with** are in `STARTS` in `defaults.rs`, with the editors that they are for: only a machine with one of those gets them, from `one init`, `one editor` or `one pull`.
+- **LazyVim or not** is up to `defaults/share/nvim/init.lua`, which reads the choice.
+- **`EDITOR` and zsh's keys**: see `start.zsh`. `_ONE_EDITOR` beside it says that it's ours, and which keys zsh had without it.
 
 ## Fonts
 
@@ -124,15 +134,15 @@ The first version was a model in bash: a clone of the person's repo, with links 
 
 ## To try `one` by hand
 
-**A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>`, `one font <font>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
+**A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>`, `one font <font>`, `one editor <editor>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
 
-**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, the fonts, Neovim, herdr and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
+**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, the fonts, the editors, herdr and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
 
 `one` leaves Terminal alone if `HOME` isn't the account's own home folder and one of the first three is macOS's own (`reaches_past_home` in `terminal.rs`). That is for the time when someone forgets, not instead of the stand-ins.
 
 ## `--json`
 
-`one status --json`, `one theme --json` and `one font --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
+`one status --json`, `one theme --json`, `one font --json` and `one editor --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
 
 ## Checks
 

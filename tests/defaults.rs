@@ -209,8 +209,6 @@ fn keys_that_someone_chose_stay() {
     assert_eq!(machine.zsh(keys, true), theirs);
     let inside = format!("EDITOR=nvim zsh -i -c {keys:?}");
     assert_eq!(machine.zsh(&inside, true), theirs);
-    // We don't set one: zsh would take vi's keys in every shell inside this one.
-    assert_eq!(machine.zsh("print $+EDITOR $+VISUAL", true), "0 0\n");
 }
 
 #[test]
