@@ -494,10 +494,6 @@ mod tests {
             assert_eq!(one.who(path), &only(&["air"]), "{path}");
         }
         assert_eq!(one.who("notes/Sub"), &only(&["mini"]));
-        // With the accent as a character of its own, or not
-        let accent = list("air: ~/\u{fc}b\u{e9}r\n");
-        assert_eq!(accent.who("U\u{308}be\u{301}r"), &only(&["air"]));
-        assert_eq!(accent.who("uber"), &Who::All);
         assert_eq!(one.folder_of("notes/y"), Some("Notes/"));
     }
 

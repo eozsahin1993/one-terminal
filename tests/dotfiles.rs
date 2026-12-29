@@ -694,8 +694,8 @@ fn in_other_capitals() {
 
     // One name in two forms, each with another way to write what is over a letter.
     let (one, other) = (
-        "notes/\u{be44}\u{439}",
-        "notes/\u{1107}\u{1175}\u{438}\u{306}",
+        "notes/\u{be44}\u{439}\u{e9}",
+        "notes/\u{1107}\u{1175}\u{438}\u{306}e\u{301}",
     );
     write(&air.home(one), "secret\n");
     add(&air, one, &["--only", "here"]);
