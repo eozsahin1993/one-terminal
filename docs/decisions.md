@@ -12,7 +12,7 @@ The project is **one-terminal**, the command is `one`.
 
 ## Two parts
 
-- **The program**: this repo. Written in Rust. Installed and updated with npm or brew; the npm package carries ready-built programs, so nobody needs Rust. A package never has personal settings in it.
+- **The program**: this repo. Written in Rust. Installed and updated with a line of `curl`, or with Homebrew: both bring ready-built programs, so nobody needs Rust. They never have personal settings in them. **Decided by the user:** `curl` is the main way, and there is no npm package, as that would be overkill.
 - **Your setup**: a private git repo of each person's own, with only their settings, usually on GitHub. Not a fork: a fork of a public repo is always public on GitHub, and there would be something to merge each time the program gets better.
 
 **Decided by the user:** the program is open source, under the MIT license, "Copyright (c) 2026 The one-terminal authors". So nothing of anyone's own setup may be in this repo or its history.

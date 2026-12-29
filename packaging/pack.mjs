@@ -4,7 +4,6 @@
 //
 // <built> has a folder for each target in targets.json (without a tag, some will do), with the
 // program `one` in it, and Rust's own notices, COPYRIGHT-library.html. <out> gets:
-//   npm/     one package per target with the program, and the one that people install
 //   github/  one archive per target, for the formula and install.sh, SHA256SUMS, and install.sh
 //   brew/    the formula, in a folder Formula as in a tap: elsewhere `brew style` takes it for other code
 //
@@ -22,7 +21,7 @@ if (!built || !out) stop("usage: node packaging/pack.mjs <built> <out> [<tag>]")
 if (fs.existsSync(out)) stop(`${out} is there already`);
 
 const all = JSON.parse(fs.readFileSync(join(root, "packaging/targets.json"), "utf8"));
-// To try the packages, the program for one system is enough. A release needs all.
+// To try it, the program for one system is enough. A release needs all.
 const targets = tag ? all : all.filter(({ target }) => fs.existsSync(join(built, target)));
 if (!targets.length) stop(`no program in ${built} for a target of packaging/targets.json`);
 // The version, the owner and the license are all in Cargo.toml, and only there.
@@ -30,8 +29,7 @@ const cargo = JSON.parse(
   run("cargo", ["metadata", "--no-deps", "--locked", "--format-version", "1"], root),
 ).packages[0];
 const { version, description, repository, license } = cargo;
-const [owner, project] = new URL(repository).pathname.slice(1).split("/");
-const npmName = `@${owner}/${project}`.toLowerCase();
+const project = basename(repository);
 
 if (tag) {
   if (tag !== `v${version}`) stop(`the tag is ${tag}, but Cargo.toml says ${version}`);
@@ -51,10 +49,9 @@ for (const { target } of targets) {
 }
 
 const work = join(out, "work");
-for (const folder of ["npm", "github", "brew/Formula"]) fs.mkdirSync(join(out, folder), { recursive: true });
+for (const folder of ["github", "brew/Formula"]) fs.mkdirSync(join(out, folder), { recursive: true });
 
 const archives = targets.map(({ target, os, cpu }) => {
-  const name = `${npmName}-${os}-${cpu}`;
   const folder = join(work, target);
   fs.mkdirSync(folder, { recursive: true });
   fs.copyFileSync(join(built, target, "one"), join(folder, "one"));
@@ -65,11 +62,8 @@ const archives = targets.map(({ target, os, cpu }) => {
   const archive = `${project}-${version}-${target}.tar.gz`;
   const nobody = ["--uid", "0", "--gid", "0", "--uname", "", "--gname", ""];
   run("tar", ["--no-mac-metadata", ...nobody, "-czf", resolve(out, "github", archive), "."], folder);
-
-  fs.writeFileSync(join(folder, "README.md"), `The program of ${npmName} for ${os} ${cpu}. Install that one.\n`);
-  npmPack(folder, { name, os: [os], cpu: [cpu], files: ["one", "LICENSES"], preferUnplugged: true });
   const sha256 = createHash("sha256").update(fs.readFileSync(join(out, "github", archive))).digest("hex");
-  return { name, os, cpu, archive, sha256 };
+  return { os, cpu, archive, sha256 };
 });
 fs.writeFileSync(
   join(out, "github/SHA256SUMS"),
@@ -79,38 +73,11 @@ fs.writeFileSync(
 const install = fs
   .readFileSync(join(root, "packaging/install.sh"), "utf8")
   .replaceAll("REPOSITORY", repository)
-  .replaceAll("NPM_NAME", npmName)
   .replaceAll("VERSION", version);
 fs.writeFileSync(join(out, "github/install.sh"), install);
 
-const main = join(work, "main");
-fs.mkdirSync(main);
-fs.copyFileSync(join(root, "packaging/one.js"), join(main, "one.js"));
-fs.copyFileSync(join(root, "README.md"), join(main, "README.md"));
-ownLicense(main);
-npmPack(main, {
-  name: npmName,
-  bin: { one: "one.js" },
-  files: ["one.js"],
-  engines: { node: ">=18" },
-  optionalDependencies: Object.fromEntries(archives.map(({ name }) => [name, version])),
-});
-
 fs.writeFileSync(join(out, "brew/Formula", `${project}.rb`), formula());
 fs.rmSync(work, { recursive: true });
-
-function npmPack(folder, more) {
-  const about = {
-    version,
-    description,
-    license,
-    homepage: repository,
-    repository: { type: "git", url: `git+${repository}.git` },
-  };
-  const { name, ...rest } = more;
-  fs.writeFileSync(join(folder, "package.json"), JSON.stringify({ name, ...about, ...rest }, null, 2));
-  run("npm", ["pack", "--silent", "--pack-destination", resolve(out, "npm")], folder);
-}
 
 /** Whose work is in the program: the themes, the default settings, and Rust's own library. */
 function notices(rust, folder) {
@@ -137,13 +104,13 @@ function formula() {
   const name = project.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join("");
   const systems = [...new Set(archives.map(({ os }) => os))].map((os) => {
     const cpus = archives.filter((archive) => archive.os === os).map(
-      ({ cpu, archive, sha256 }) => `    on_${{ arm64: "arm", x64: "intel" }[cpu]} do
+      ({ cpu, archive, sha256 }) => `    on_${cpu} do
       url "${repository}/releases/download/v${version}/${archive}"
       sha256 "${sha256}"
     end
 `,
     );
-    return `  on_${{ darwin: "macos", linux: "linux" }[os]} do\n${cpus.join("\n")}  end\n`;
+    return `  on_${os} do\n${cpus.join("\n")}  end\n`;
   });
   return `# Made by packaging/pack.mjs of ${project}: a change here is lost at the next release.
 class ${name} < Formula
