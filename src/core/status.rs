@@ -6,7 +6,7 @@ use std::io;
 use super::git::{Fetched, Git, SERVER};
 use super::part::{Choice, PARTS, Part, THEME};
 use super::sync::{BASE, changed_here};
-use super::{App, Setup, System, defaults, json};
+use super::{App, Setup, System, defaults, json, visible};
 
 #[derive(Debug, PartialEq)]
 pub struct Status {
@@ -153,15 +153,16 @@ impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         for (part, choice) in &self.choices {
             let label = part.label();
-            let shared = choice.shared.as_deref().or(part.default);
-            match (choice.own.as_deref(), shared) {
+            // From files that may have come from anywhere, as all names below.
+            let shared = choice.shared.as_deref().or(part.default).map(visible);
+            match (choice.own.as_deref().map(visible), shared) {
                 // Without syncing there are no others.
                 (Some(own), Some(shared)) if own != shared && self.sync != Sync::Off => writeln!(
                     f,
                     "{label:<8} {own} on this machine, {shared} on the others"
                 )?,
                 _ => match choice.now() {
-                    Some(name) => writeln!(f, "{label:<8} {name}")?,
+                    Some(name) => writeln!(f, "{label:<8} {}", visible(name))?,
                     None if **part == THEME => writeln!(f, "{label:<8} none chosen: one theme")?,
                     // Then it's as `one` starts with it, or as the app has it.
                     None => {}
@@ -171,7 +172,7 @@ impl fmt::Display for Status {
         if self.missing_tools.is_empty() {
             writeln!(f, "tools    all installed")?;
         } else {
-            let missing = self.missing_tools.join(", ");
+            let missing = visible(&self.missing_tools.join(", "));
             // Without a setup there is nothing to pull.
             let hint = match self.sync {
                 Sync::Off => "one init",
@@ -244,6 +245,6 @@ fn write_changed(f: &mut fmt::Formatter, changed: &[String]) -> fmt::Result {
     if changed.is_empty() {
         return Ok(());
     }
-    let changed = changed.join(", ");
+    let changed = visible(&changed.join(", "));
     writeln!(f, "changed  only here: {changed}  (one diff, one push)")
 }

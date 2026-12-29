@@ -377,16 +377,14 @@ impl<'a> Menu<'a> {
         let Some(Name { name, .. }) = list.picked() else {
             return Ok(());
         };
-        let choice = self.choice(list.part);
-        if choice.own.is_none() && choice.shared.as_ref() == Some(name) {
-            // To pick it all the same would only have this machine keep it when the others change.
+        let missing = self.missing(list.part, name);
+        if self.follows(list.part, name) && missing.is_empty() {
             self.news = Some(News::Done(vec![(
                 None,
                 format!("{name} is in use already"),
             )]));
             return Ok(());
         }
-        let missing = self.missing(list.part, name);
         // Without an installer, the swap says what to do.
         if missing.is_empty() || self.syncing.system.no_installer().is_some() {
             return self.swap(screen, person);
@@ -395,14 +393,28 @@ impl<'a> Menu<'a> {
         Ok(())
     }
 
+    /// Is it that of all machines, and this one has none of its own?
+    fn follows(&self, part: &Part, name: &str) -> bool {
+        let choice = self.choice(part);
+        choice.own.is_none() && choice.shared.as_deref() == Some(name)
+    }
+
     fn swap(&mut self, screen: &mut dyn Screen, person: &mut dyn Person) -> io::Result<()> {
         let list = self.list.as_ref().expect("it's open");
         let Some(Name { name, .. }) = list.picked() else {
             return Ok(());
         };
-        let (part, name) = (list.part, name.clone());
-        let command = format!("{} {name}", part.command);
+        let part = list.part;
         self.news = Some(News::Doing(format!("Switching to {name}…")));
+        // Then it's only to be installed. To pick it by its name would have this machine keep it when
+        // the others change.
+        let name = if self.follows(part, name) {
+            SHARED
+        } else {
+            name
+        }
+        .to_string();
+        let command = format!("{} {name}", part.command);
         self.draw(screen)?;
         let mut aside = Aside {
             screen,

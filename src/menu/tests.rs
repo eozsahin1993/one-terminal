@@ -434,6 +434,32 @@ fn asks_before_it_installs() {
 }
 
 #[test]
+fn installs_that_of_all_machines_without_making_it_its_own() {
+    let home = Throwaway::new();
+    let setup = home.setup();
+    fs::create_dir_all(&setup.folder).unwrap();
+    fs::write(setup.folder.join("font"), "hack\n").unwrap();
+    let system = Pretend::without(&["hack-nerd-font"]);
+    let mut screen = Typed::new(&[Down, Enter, Enter, Enter]);
+    let said = run(&home, &system, &mut screen);
+    assert!(
+        said.starts_with("one font shared\nHack isn't here yet"),
+        "{said}"
+    );
+    assert!(system.has("hack-nerd-font"));
+    assert_eq!(screen.picked(), "hack");
+    // Once it's here, there is nothing to do.
+    let mut screen = Typed::new(&[Down, Enter, Enter]);
+    assert_eq!(run(&home, &system, &mut screen), "");
+    assert!(
+        screen.last().contains("hack is in use already"),
+        "{}",
+        screen.last()
+    );
+    assert_eq!(setup.choice(&FONT).unwrap().own, None);
+}
+
+#[test]
 fn says_what_went_wrong() {
     // One app of several, as the command does.
     let screen = typed(&[&[Enter], &letters("dracula")[..], &[Enter]].concat());
