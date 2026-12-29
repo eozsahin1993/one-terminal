@@ -1,6 +1,6 @@
 # Releasing
 
-One version tag makes one release: a GitHub release with a program for each system, `install.sh`, and the formula in our Homebrew tap. `.github/workflows/release.yml` builds and tests all of it, then waits for your yes before it publishes. Nothing has been published yet.
+One version tag makes one release: a GitHub release with a program for each system, `install.sh`, and the formula in our Homebrew tap. `.github/workflows/release.yml` runs the checks on every system that a release is for, Macs with Apple's chips and with Intel's, and on Linux as far as they work there. Only if all are green, it waits for your yes, and then publishes. Nothing has been published yet.
 
 The version, the owner, the description and the license are in `Cargo.toml`, and only there. The tap is called `<owner>/tap`.
 
@@ -20,7 +20,11 @@ The version, the owner, the description and the license are in `Cargo.toml`, and
 
 The run stops before that if the tag isn't on `main`, isn't the version in `Cargo.toml`, or is one like `0.2.0-rc.1`: everyone would get that. If a job fails, re-run the failed jobs of that run: what is out already is left alone, so a mistake needs a new version.
 
-To rehearse, run the workflow by hand on a branch: it never publishes from one. On a Mac, `packaging/pack.mjs` and `packaging/try-install.mjs` do the same with programs that you built; they say how at the top.
+To rehearse, or to have the checks on every system before there is a tag, run the workflow by hand on a branch, `main` too: `gh workflow run release.yml --ref main`. It never publishes from one. On a Mac, `packaging/pack.mjs` and `packaging/try-install.mjs` do the same with programs that you built; they say how at the top.
+
+### If GitHub has no Mac
+
+The jobs on a Mac may wait long for a machine, and at times get none. After 15 to 20 minutes GitHub gives up by itself, whatever `timeout-minutes` says, and the run says `The job was not acquired by Runner of type hosted`. Then no check has failed, and nothing is published. Run only those jobs again, later if need be, until all are green: `gh run rerun <run> --failed`. What has passed counts, and the tag stays as it is.
 
 ## People install it with
 
