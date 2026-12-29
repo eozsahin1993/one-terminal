@@ -36,7 +36,7 @@ const NAME: &str = "one-terminal-live";
 /// GitHub's form for it, filled in.
 const FORM: &str = "https://github.com/new?name=one-terminal-live&visibility=private";
 
-const CO_HERDR_CODE: &str = "https://github.com/eozsahin1993/co-herdr";
+const CO_HERDR_CODE: &str = "https://github.com/eozsahin1993/herdr-heel";
 
 const SKILL_LINK: &str = ".claude/skills/one";
 
@@ -485,8 +485,9 @@ impl Syncing<'_> {
             if comes_with(start, comes) || (is_co_herdrs(start) && no_co_herdr) {
                 continue;
             }
+            let place = setup.home.join(defaults::place(&setup.home, start));
             // One of ours from before, changed or not.
-            if setup.home.join(path).is_file() && defaults::put_last(setup, path).is_some() {
+            if place.is_file() && defaults::put_last(setup, path).is_some() {
                 continue;
             }
             if let Some(has) = defaults::theirs(setup, start) {
@@ -501,7 +502,7 @@ impl Syncing<'_> {
                 if !path.starts_with(FOLDER) && !theirs.contains(&has) {
                     theirs.push(has);
                 }
-            } else if setup.home.join(path).symlink_metadata().is_err() {
+            } else if place.symlink_metadata().is_err() {
                 starts.push(start);
             }
         }
@@ -580,7 +581,7 @@ impl Syncing<'_> {
             let paths = plan
                 .starts
                 .iter()
-                .map(|start| format!("~/{}", start.file.path));
+                .map(|start| format!("~/{}", defaults::place(&self.setup.home, start)));
             let paths: Vec<String> = paths.collect();
             line(
                 "new files",
@@ -593,7 +594,7 @@ impl Syncing<'_> {
             first.is_none_or(|first| first.takes_start(start.file.path).is_none())
         };
         for start in plan.starts.iter().filter(stays) {
-            if let Some(link) = self.link_to(start.file.path)
+            if let Some(link) = self.link_to(defaults::place(&self.setup.home, start))
                 && let Ok(leads) = self.leads(&link)
             {
                 through.insert(link, leads);
@@ -720,7 +721,7 @@ impl Syncing<'_> {
         let mut started = Vec::new();
         // Before the shared setup: the theme that comes with it goes into some of them.
         for start in plan.starts.iter().copied().chain(co_herdrs) {
-            let path = start.file.path;
+            let path = defaults::place(&self.setup.home, start);
             if self.setup.home.join(path).symlink_metadata().is_ok() {
                 continue;
             }
@@ -957,8 +958,11 @@ impl Syncing<'_> {
              installer changes this:\n  \
              ~/co-herdr               its code, from {CO_HERDR_CODE}\n  \
              ~/.local/bin/coh         a link to its program\n  \
-             ~/.claude/               links to its skills, colors and role, and herdr's own skill. What is\n                           \
-             in the way is kept, as <name>.before-co-herdr\n  \
+             ~/.config/heel/          its settings, and links to its role and dashboard. Up to version 0.3\n                           \
+             that is ~/.claude/co-herdr\n  \
+             ~/.local/state/heel/     what it remembers about this machine\n  \
+             ~/.claude/               links to its skills and colors, and herdr's own skill. What is in the\n                           \
+             way is kept, as <name>.before-co-herdr\n  \
              ~/.claude/settings.json  a hook that tells herdr what Claude is doing. A copy is kept\n\
              Install co-herdr?",
             self.system.installer()
@@ -1202,7 +1206,7 @@ fn comes_with(start: &Start, files: &Files) -> bool {
 
 /// Its installer has to come first, and without it the file is of no use.
 fn is_co_herdrs(start: &Start) -> bool {
-    start.file.path.starts_with(".claude/co-herdr/")
+    start.file.path == defaults::CO_HERDR
 }
 
 /// zsh reads another one if ZDOTDIR says so. Outside of the home folder, `zshrc::look` leaves it alone.

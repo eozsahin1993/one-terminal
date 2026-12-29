@@ -533,6 +533,13 @@ impl Syncing<'_> {
         let Some(start) = start.filter(|_| self.setup.home.join(defaults::FOLDER).is_dir()) else {
             return Ok(());
         };
+        // Without co-herdr its settings are of no use, and its installer would take them for an
+        // older one. And one that reads others would take these over them at its next update.
+        if path == defaults::CO_HERDR
+            && !(self.system.has(CO_HERDR) && defaults::co_herdrs(&self.setup.home) == path)
+        {
+            return Ok(());
+        }
         // Another one that came may do the same.
         let instead = defaults::instead(path).map(|path| self.setup.home.join(path));
         if self.setup.home.join(path).is_dir()

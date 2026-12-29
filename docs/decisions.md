@@ -42,7 +42,7 @@ Some people won't want to give their settings away at all, or to let a tool into
   | `~/.config/one/`: `shell.zsh`, `theme`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
   | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json`, and with `lazyvim.json` once it has extras in it, as LazyVim writes the rest by itself. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
   | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
-  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | by itself if `one` started it on that machine. If the person had one before: after `one add` |
+  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
   | `~/.config/starship.toml` | after `one add` |
   | `~/.config/btop/btop.conf` | after `one add`, but btop writes it anew each time it ends, so machines would keep changing it for each other |
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |

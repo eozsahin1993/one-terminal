@@ -114,6 +114,30 @@ END"#,
     ),
 ];
 
+/// co-herdr's installer, in what matters to `one`: it takes its folder along to the new place, and
+/// leaves a link at the old one.
+pub const INSTALLER: &str = r#"#!/bin/sh
+set -e
+old=~/.claude/co-herdr new=~/.config/heel
+[ ! -e $old ] && [ ! -e $new ] || echo 'an older one is here'
+mkdir -p ~/.local/bin ~/.claude ~/.config
+[ -L $old ] || [ ! -d $old ] || [ -e $new ] || mv $old $new
+mkdir -p $new
+[ -e $old ] || ln -s $new $old
+ln -sfn ~/co-herdr/roles/coordinator.md $new/coordinator.md
+ln -sf ~/co-herdr/bin/coh ~/.local/bin/coh
+"#;
+
+/// The one of version 0.3, from before the folder moved.
+pub const INSTALLER_BEFORE: &str = r#"#!/bin/sh
+set -e
+old=~/.claude/co-herdr
+[ ! -e $old ] || echo 'an older one is here'
+mkdir -p ~/.local/bin $old/projects
+ln -sfn ~/co-herdr/roles/coordinator.md $old/coordinator.md
+ln -sf ~/co-herdr/bin/coh ~/.local/bin/coh
+"#;
+
 /// Terminal on a new Mac.
 const TERMINAL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -177,21 +201,25 @@ impl Machine {
             fs::rename(from.join(tool), to.join(tool)).unwrap();
         }
         fs::remove_file(machine.root.join("bin/coh")).unwrap();
-        let co_herdr = machine.github.join("eozsahin1993/co-herdr");
-        write(&co_herdr.join("bin/coh"), "#!/bin/sh\n");
-        write(
-            &co_herdr.join("install.sh"),
-            "#!/bin/sh\nset -e\n[ ! -e ~/.claude/co-herdr ] || echo 'an older one is here'\n\
-             mkdir -p ~/.local/bin ~/.claude/co-herdr\nln -sf ~/co-herdr/bin/coh ~/.local/bin/coh\n",
-        );
+        machine.offer_co_herdr(INSTALLER);
+        Some(machine)
+    }
+
+    /// Takes co-herdr away, and has GitHub offer it with this installer.
+    pub fn offer_co_herdr(&self, installer: &str) {
+        let _ = fs::remove_file(self.root.join("bin/coh"));
+        let folder = self.github.join("eozsahin1993/herdr-heel");
+        let _ = fs::remove_dir_all(&folder);
+        write(&folder.join("bin/coh"), "#!/bin/sh\n");
+        write(&folder.join("roles/coordinator.md"), "the role\n");
+        write(&folder.join("install.sh"), installer);
         for file in ["bin/coh", "install.sh"] {
             let mode = fs::Permissions::from_mode(0o755);
-            fs::set_permissions(co_herdr.join(file), mode).unwrap();
+            fs::set_permissions(folder.join(file), mode).unwrap();
         }
-        machine.git(&co_herdr, &["init", "-q", "-b", "main"]);
-        machine.git(&co_herdr, &["add", "-A"]);
-        machine.git(&co_herdr, &["commit", "-q", "-m", "x"]);
-        Some(machine)
+        self.git(&folder, &["init", "-q", "-b", "main"]);
+        self.git(&folder, &["add", "-A"]);
+        self.git(&folder, &["commit", "-q", "-m", "x"]);
     }
 
     /// A Mac out of the box: no Homebrew, and no git but the one that opens a window.

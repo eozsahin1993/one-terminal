@@ -93,7 +93,7 @@ Without a repo, nothing leaves it. With one, only what you changed or added goes
 ## Good to know
 
 - Only macOS and its own Terminal for now.
-- `one init` asks whether you want [co-herdr](https://github.com/eozsahin1993/co-herdr), which has Claude Code sessions work as a team. It is what brings the theme to Claude Code. Without it, all else works.
+- `one init` asks whether you want [co-herdr](https://github.com/eozsahin1993/herdr-heel), which has Claude Code sessions work as a team. It is what brings the theme to Claude Code. Without it, all else works.
 - To work on `one` itself: [docs/code.md](docs/code.md) says how it is built, `./check.sh` runs all checks, and [docs/decisions.md](docs/decisions.md) says what is decided and why.
 
 ## Thanks

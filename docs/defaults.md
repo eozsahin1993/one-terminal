@@ -34,7 +34,7 @@ Theirs load ours first, so what is in theirs wins:
 | `~/.config/git/config` | `git.conf` | below the include. Name, email and what is only for this machine: `~/.gitconfig`, which `one` starts too, so that `git config --global` writes there |
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
 | `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml` | there: copy ours to start from it. The first one syncs |
-| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.claude/co-herdr/settings.md` | nothing: these tools can't load a second file | anywhere in it. From then on, an update of `one` doesn't change that file |
+| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | nothing: these tools can't load a second file | anywhere in it. From then on, an update of `one` doesn't change that file |
 
 In the shell, whatever someone has set wins, before our line or after it:
 
@@ -122,7 +122,7 @@ The bash model has none of the three. The sessions that co-herdr starts have a s
 `one` changes none of its settings. co-herdr does this:
 
 - With `Message color: theme`, the sessions that co-herdr starts get a theme that fits herdr's, and lines of at most 90 characters. It hands both over at the start, and writes `~/.claude/themes/co-herdr-theme.json`. A `claude` or `cx` that someone starts by hand looks as before, unless they pick that theme in `/config`.
-- Its installer links its skills into `~/.claude/skills`, its colors into `~/.claude/themes` and its own files into `~/.claude/co-herdr`.
+- Its installer links its skills into `~/.claude/skills`, its colors into `~/.claude/themes` and its own files into `~/.config/heel`. Up to version 0.3 these were in `~/.claude/co-herdr`, which is a link to the new folder since.
 - `herdr integration install claude`, which co-herdr asks for, adds a hook to `~/.claude/settings.json`.
 
 ## Time

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::{Machine, wait_for_question, write};
+use common::{INSTALLER, INSTALLER_BEFORE, Machine, wait_for_question, write};
 use one_terminal::core::defaults::{STARTS, Start};
 use one_terminal::core::first_version::{NEOVIM_INIT, NEOVIM_THEME, SHELL};
 
@@ -34,16 +34,35 @@ const LINKS: [(&str, &str); 4] = [
     (".local/bin/one", "bin/one"),
     (".config/herdr/config.toml", "my/herdr.toml"),
     (".config/nvim", "my/nvim"),
-    (".claude/co-herdr/settings.md", "my/co-herdr.md"),
+    (CO_HERDR, "my/co-herdr.md"),
 ];
+/// co-herdr's settings, where it has them now, and where it had them before. That folder is a link since.
+const CO_HERDR: &str = ".config/heel/settings.md";
+const CO_HERDR_BEFORE: &str = ".claude/co-herdr/settings.md";
 
 fn start(path: &str) -> &'static Start {
     let start = STARTS.iter().find(|start| start.file.path == path);
     start.unwrap()
 }
 
-/// A machine that runs the first version, with nothing changed in it.
+/// A machine that runs the first version, with nothing changed in it, and with co-herdr as it is now.
 fn first_version() -> Machine {
+    let machine = first_version_before();
+    move_co_herdr(&machine);
+    machine
+}
+
+/// What an update of co-herdr does: its folder goes to the new place, with the links in it as they are.
+fn move_co_herdr(machine: &Machine) {
+    let [old, new] = [".claude/co-herdr", ".config/heel"].map(|folder| machine.home(folder));
+    fs::rename(&old, &new).unwrap();
+    symlink(&new, &old).unwrap();
+    fs::create_dir_all(machine.home(".local/state/heel")).unwrap();
+    symlink(machine.home(".local/state/heel"), new.join("state")).unwrap();
+}
+
+/// The same with a co-herdr from before its folder moved.
+fn first_version_before() -> Machine {
     let machine = Machine::new();
     let clone = machine.home("one-terminal");
     let herdr = start(".config/herdr/config.toml").file.text.trim_end();
@@ -78,10 +97,25 @@ fn first_version() -> Machine {
     }
     save(&machine, "first");
     for (link, to) in LINKS {
+        let link = if link == CO_HERDR {
+            CO_HERDR_BEFORE
+        } else {
+            link
+        };
         let link = machine.home(link);
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         symlink(clone.join(to), link).unwrap();
     }
+    // What co-herdr's installer links there, and a folder of the person's
+    let (co_herdr, dotfiles) = (
+        machine.home(".claude/co-herdr"),
+        machine.home("dotfiles/co"),
+    );
+    write(&machine.home("its-code/roles/coordinator.md"), "the role\n");
+    write(&dotfiles.join("website.md"), "- Merge: me\n");
+    let role = machine.home("its-code/roles/coordinator.md");
+    symlink(role, co_herdr.join("coordinator.md")).unwrap();
+    symlink(dotfiles, co_herdr.join("projects")).unwrap();
     write(
         &machine.home(".zshrc"),
         &format!("export MINE=1\n\n{line}\n"),
@@ -173,6 +207,13 @@ fn init(machine: &Machine) -> String {
     shown
 }
 
+/// Once it's done: only the question about the skill.
+fn init_again(machine: &Machine) -> String {
+    let (shown, code) = machine.typed(&["init"], "n\n");
+    assert_eq!(code, 0, "{shown}");
+    shown
+}
+
 /// The way back, and what it says.
 fn back(machine: &Machine) -> String {
     let script = machine.home(".local/state/one/switch-back");
@@ -219,10 +260,7 @@ fn it_looks_the_same_and_nothing_else_is_touched() {
     assert_eq!(clone(&after), clone(&before));
     assert_eq!(after[".gitconfig"], before[".gitconfig"]);
     assert_eq!(after[".zshrc"], format!("export MINE=1\n\n{SECTION}"));
-    assert_eq!(
-        after[".claude/co-herdr/settings.md"],
-        before["one-terminal/my/co-herdr.md"]
-    );
+    assert_eq!(after[CO_HERDR], before["one-terminal/my/co-herdr.md"]);
     for file in [
         ".config/nvim/init.lua",
         ".config/one/shell.zsh",
@@ -320,7 +358,7 @@ fn what_was_changed_since_is_kept() {
         (".config/one/shell.zsh", "alias since=x\n"),
         (".config/git/config", "# since\n"),
         (".config/tmux/tmux.conf", "# since\n"),
-        (".claude/co-herdr/settings.md", "- since\n"),
+        (CO_HERDR, "- since\n"),
     ];
     for (file, new) in changes {
         let text = fs::read_to_string(machine.home(file)).unwrap_or_default();
@@ -352,6 +390,72 @@ fn what_was_changed_since_is_kept() {
     }
     let choice = machine.shell("defaults read com.apple.Terminal 'Default Window Settings'");
     assert_eq!(choice.stdout, b"Basic\n");
+}
+
+/// co-herdr's folder, and the link at its old place: all of it but its settings, which are apart.
+fn co_herdrs(machine: &Machine) -> (BTreeMap<String, String>, Option<String>) {
+    let mut files = plain(machine);
+    files
+        .retain(|name, _| name.starts_with(".claude/co-herdr") || name.starts_with(".config/heel"));
+    let settings = files.remove(CO_HERDR).or(files.remove(CO_HERDR_BEFORE));
+    (files, settings)
+}
+
+#[test]
+fn only_co_herdrs_settings_file_is_replaced() {
+    for (machine, file) in [
+        (first_version(), CO_HERDR),
+        (first_version_before(), CO_HERDR_BEFORE),
+    ] {
+        let before = all(&machine);
+        let (others, _) = co_herdrs(&machine);
+        assert!(others.len() > 1, "{others:?}");
+        let shown = init(&machine);
+        let named = [CO_HERDR, CO_HERDR_BEFORE].map(|file| shown.contains(file));
+        assert_eq!(named, [file == CO_HERDR, file != CO_HERDR], "{shown}");
+        assert!(!machine.home(file).is_symlink());
+        let text = before["one-terminal/my/co-herdr.md"].clone();
+        assert_eq!(co_herdrs(&machine), (others, Some(text)), "{file}");
+        back(&machine);
+        assert_eq!(differ(&all(&machine), &before), [""; 0], "{file}");
+    }
+}
+
+#[test]
+fn co_herdr_moves_its_folder_between_the_switch_and_the_way_back() {
+    let moved = first_version();
+    let machine = first_version_before();
+    init(&machine);
+    move_co_herdr(&machine);
+    let shown = init_again(&machine);
+    assert!(shown.contains("set up already"), "{shown}");
+    back(&machine);
+    assert_eq!(differ(&plain(&machine), &plain(&moved)), [""; 0]);
+}
+
+#[test]
+fn co_herdr_is_installed_with_the_switch() {
+    for installer in [INSTALLER, INSTALLER_BEFORE] {
+        let machine = first_version_before();
+        machine.offer_co_herdr(installer);
+        for link in ["coordinator.md", "projects"] {
+            fs::remove_file(machine.home(".claude/co-herdr").join(link)).unwrap();
+        }
+        let text = read(&machine, CO_HERDR_BEFORE);
+        let (shown, code) = machine.typed(&["init"], "y\ny\nn\n");
+        assert_eq!(code, 0, "{shown}");
+        assert!(shown.contains("co-herdr is installed"), "{shown}");
+        let place = machine.home(CO_HERDR_BEFORE);
+        assert_eq!(
+            machine.home(".config/heel").exists(),
+            installer == INSTALLER
+        );
+        assert!(!place.is_symlink());
+        assert_eq!(fs::read_to_string(&place).unwrap(), text);
+        back(&machine);
+        let leads = fs::read_link(&place).unwrap();
+        assert_eq!(leads, machine.home("one-terminal/my/co-herdr.md"));
+    }
 }
 
 #[test]
@@ -514,7 +618,10 @@ fn plain(machine: &Machine) -> BTreeMap<String, String> {
 
 /// Stops the switch right after each of its steps, and has `then` go on from there. It gets the
 /// machine, and what was in the home folder before.
-fn stopped_after_each_step(then: impl Fn(&Machine, &BTreeMap<String, String>, &str)) {
+fn stopped_after_each_step(
+    first_version: fn() -> Machine,
+    then: impl Fn(&Machine, &BTreeMap<String, String>, &str),
+) {
     // A file is there, or a link isn't any more.
     let files = [
         ".local/share/one/defaults",
@@ -531,6 +638,8 @@ fn stopped_after_each_step(then: impl Fn(&Machine, &BTreeMap<String, String>, &s
     let reached = |machine: &Machine, step: &str| {
         let is_link = |file| machine.home(file).is_symlink();
         match step {
+            // The other one may never have been there.
+            CO_HERDR => !is_link(CO_HERDR) && !is_link(CO_HERDR_BEFORE),
             ".zshrc" => read(machine, step).contains(">>> one-terminal"),
             // It is there from the start, through the link.
             ".config/nvim/init.lua" => !is_link(".config/nvim") && machine.home(step).exists(),
@@ -563,10 +672,19 @@ fn stopped_after_each_step(then: impl Fn(&Machine, &BTreeMap<String, String>, &s
 
 #[test]
 fn stopped_anywhere_it_goes_on() {
+    goes_on(first_version);
+}
+
+#[test]
+fn stopped_anywhere_it_goes_on_with_co_herdrs_old_folder() {
+    goes_on(first_version_before);
+}
+
+fn goes_on(first_version: fn() -> Machine) {
     let whole = first_version();
     init(&whole);
     let whole = plain(&whole);
-    stopped_after_each_step(|machine, before, step| {
+    stopped_after_each_step(first_version, |machine, before, step| {
         // Only the question about the skill is left if that was the last step.
         let is_done = read(machine, ".zshrc").contains(">>> one-terminal")
             && !machine.home(".local/state/one/switch-begun").exists();
@@ -581,7 +699,16 @@ fn stopped_anywhere_it_goes_on() {
 
 #[test]
 fn stopped_anywhere_it_goes_back() {
-    stopped_after_each_step(|machine, before, step| {
+    goes_back(first_version);
+}
+
+#[test]
+fn stopped_anywhere_it_goes_back_with_co_herdrs_old_folder() {
+    goes_back(first_version_before);
+}
+
+fn goes_back(first_version: fn() -> Machine) {
+    stopped_after_each_step(first_version, |machine, before, step| {
         // Without the script, nothing was changed yet.
         if machine.home(".local/state/one/switch-back").exists() {
             back(machine);
@@ -635,11 +762,14 @@ fn a_way_back_that_is_stopped_has_to_be_finished_first() {
 
 #[test]
 fn a_switch_and_then_its_way_back_are_stopped() {
-    let machine = first_version();
-    let before = all(&machine);
-    assert!(stop(&machine, || !machine
-        .home(".config/nvim")
-        .is_symlink()));
+    // On a busy machine it may be done before it can be stopped.
+    let stopped = || {
+        let machine = first_version();
+        let before = all(&machine);
+        let is_begun = || !machine.home(".config/nvim").is_symlink();
+        stop(&machine, is_begun).then_some((machine, before))
+    };
+    let (machine, before) = (0..10).find_map(|_| stopped()).unwrap();
     assert!(stop_way_back(&machine, 12));
     let (shown, code) = machine.typed(&["init"], "y\nn\n");
     assert!(code == 1 && shown.contains("First finish it"), "{shown}");
@@ -797,8 +927,8 @@ fn what_it_cant_replace_it_leaves() {
     // Another dotfiles tool looks after ~/.zshrc.
     let machine = first_version();
     let zshrc = machine.home(".zshrc");
-    fs::rename(&zshrc, machine.home("dotfiles")).unwrap();
-    symlink(machine.home("dotfiles"), &zshrc).unwrap();
+    fs::rename(&zshrc, machine.home("my-zshrc")).unwrap();
+    symlink(machine.home("my-zshrc"), &zshrc).unwrap();
     let before = all(&machine);
     let (shown, code) = machine.typed(&["init"], "y\n");
     assert!(
