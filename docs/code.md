@@ -30,7 +30,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.local/state/one/undo` | what `one init` and `one terminal` did here, and how to undo it, each part noted right before it's done |
 | `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
-| `~/.local/state/one/ghostty-named` | there once `one` has put its line into Ghostty's config. If the line is gone then, someone took it out |
+| `~/.local/state/one/ghostty-named` | there once `one` has put its line into Ghostty's config, or that came from another machine. If the line isn't in it then, someone took it out |
 
 A machine's own theme, font, text size, prompt and terminal app aren't in the setup folder, so `one push` doesn't send them unasked.
 

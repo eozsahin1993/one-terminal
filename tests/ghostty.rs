@@ -385,6 +385,47 @@ fn what_is_set_in_it_syncs() {
 }
 
 #[test]
+fn a_line_that_was_taken_out_elsewhere_stays_out() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.install("ghostty");
+    first.github_repo("me");
+    typed(&first, &["init", "me"], "y\nn\ny\n");
+    // One that has the line too, one without Ghostty, and one that is new.
+    let mut others = [(); 3].map(|()| Machine::blank().unwrap());
+    for (number, other) in others.iter_mut().enumerate() {
+        other.share_github(&first);
+        if number != 1 {
+            other.install("ghostty");
+        }
+        if number != 2 {
+            typed(other, &["init", "me"], "y\nn\n");
+        }
+    }
+    let mine = "font-size = 15\n";
+    write(&first.home(CONFIG), mine);
+    typed(&first, &["push"], "y\n");
+
+    typed(&others[0], &["pull"], "y\n");
+    typed(&others[1], &["pull"], "y\n");
+    assert!(!others[1].home(THEME).exists());
+    others[1].install("ghostty");
+    typed(&others[2], &["init", "me"], "y\nn\n");
+    for (number, other) in others.iter().enumerate() {
+        let said = switched(other, "nord");
+        assert!(
+            said.starts_with("left as it is: this line isn't in "),
+            "{number}: {said}"
+        );
+        assert_eq!(read(other, CONFIG), mine);
+        // Only the theme is asked for.
+        let shown = typed(other, &["push"], "n\n");
+        assert!(shown.contains("nothing to send"), "{shown}");
+    }
+}
+
+#[test]
 fn lists_the_terminals() {
     let machine = Machine::new();
     assert_eq!(

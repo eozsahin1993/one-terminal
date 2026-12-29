@@ -150,7 +150,7 @@ What people can swap: the theme, the font, the text size, the prompt and the ter
 Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) can be picked. **Open, for the user:** which of the two a new Mac should have. The user leaves it open: "if we wanna use gomhosty behind the scenes if it makes it better sure".
 
 - Only who picks Ghostty gets it installed. Who has it already gets the theme there, whichever app is chosen.
-- Their config stays theirs. `one` writes a theme of its own, and has their config name it, with one line at its end. Ghostty reads a theme before all else, so what they set themselves wins. If they take the line out, `one` leaves Ghostty alone.
+- Their config stays theirs. `one` writes a theme of its own, and has their config name it, with one line at its end. Ghostty reads a theme before all else, so what they set themselves wins. If they take the line out, `one` leaves Ghostty alone, on all their machines once that has synced.
 - Whoever has chosen Ghostty doesn't want Terminal's windows to open for a new profile: `one` leaves Terminal alone then, unless it runs in one of its windows.
 - `one` never opens Ghostty, and never closes a window. It says how to open it.
 - Going back to `apple` takes nothing away: the undo notes say how.

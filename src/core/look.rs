@@ -152,6 +152,11 @@ pub trait App {
         None
     }
 
+    /// Its settings just came from another machine, for the first time.
+    fn came(&self) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Has the app take what is new in that file, if it's running.
     fn reload(&self, _system: &dyn System) -> bool {
         false

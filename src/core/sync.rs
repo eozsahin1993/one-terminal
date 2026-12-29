@@ -1873,11 +1873,18 @@ impl Syncing<'_> {
             there && paths.iter().any(|path| path == part.path)
         };
         let new: Vec<&Part> = PARTS.into_iter().filter(is_new).collect();
+        // Before any of them gets a theme.
+        for app in self.apps {
+            let has_come = |path: &String| app.reads(path) && !from.contains_key(path);
+            if full.keys().any(has_come) {
+                app.came()?;
+            }
+        }
         let report = self.take_parts(&new, &mut kept)?;
         for app in self.apps {
             let its = |path: &&String| app.reads(path);
             if let Some(path) = full.keys().find(its) {
-                if !from.contains_key(path) {
+                if !from.contains_key(path) && app.is_here(self.system) {
                     self.give_theme(*app);
                 }
                 app.reload(self.system);

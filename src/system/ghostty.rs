@@ -50,7 +50,8 @@ const SIZE: &str = "font-size";
 /// an older one would end at that.
 const OLDEST: (u32, u32) = (1, 3);
 
-/// In the state folder, once their config names our theme: whoever takes that out wants it so.
+/// In the state folder, once their config names our theme, or came from another machine: whoever
+/// takes that out wants it so, on all of them.
 const NAMED: &str = "ghostty-named";
 
 /// How long one that was just opened may take until it can be told something.
@@ -156,11 +157,17 @@ impl<'a> Ghostty<'a> {
                 stays.join(", ")
             ));
         }
+        self.mark()?;
+        Ok(Ok(changed))
+    }
+
+    fn mark(&self) -> io::Result<()> {
+        let mark = self.setup.state.join(NAMED);
         if !mark.exists() {
             fs::create_dir_all(&self.setup.state)?;
             fs::write(&mark, "").map_err(|error| about(&mark, error))?;
         }
-        Ok(Ok(changed))
+        Ok(())
     }
 
     /// Ghostty's menu opens its own empty start rather than ours, and what is written there wouldn't
@@ -254,6 +261,10 @@ impl App for Ghostty<'_> {
             Ok(_) => "switched, from its next start",
         };
         Ok(notes.into_iter().fold(Took::new(what), Took::note))
+    }
+
+    fn came(&self) -> io::Result<()> {
+        self.mark()
     }
 
     fn reload(&self, system: &dyn System) -> bool {
