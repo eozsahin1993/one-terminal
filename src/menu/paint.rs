@@ -1,7 +1,7 @@
 //! Text with colors in it, as a terminal gets it: how wide it is, and what a theme looks like.
 
 use super::Colors;
-use crate::core::{Color, Theme};
+use crate::core::{Color, Theme, visible};
 
 pub const OFF: &str = "\x1b[0m";
 pub const BOLD: &str = "\x1b[1m";
@@ -55,11 +55,17 @@ pub fn pad(text: &str, room: usize) -> String {
     text + &" ".repeat(left)
 }
 
+/// A line that may have something from a file in it, or from a server: that never gets to the
+/// terminal as it is. Nor does a tab, which is as wide as it likes.
+pub fn plain(line: &str) -> String {
+    visible(&line.replace('\t', " "))
+}
+
 /// A plain text in lines, broken between words.
 pub fn wrap(text: &str, room: usize) -> Vec<String> {
     let room = room.max(1);
     let mut lines = Vec::new();
-    for line in text.lines() {
+    for line in text.lines().map(plain) {
         let mut now = String::new();
         for word in line.split(' ') {
             if !now.is_empty() && width(&now) + 1 + width(word) > room {
@@ -216,6 +222,7 @@ mod tests {
             ["see", "https://", "a.exampl", "e"]
         );
         assert_eq!(wrap("ab", 0), ["a", "b"]);
+        assert_eq!(wrap("a\x1b[2Jb\tc", 20), ["a\\u{1b}[2Jb c"]);
     }
 
     #[test]

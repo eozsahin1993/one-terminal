@@ -1,8 +1,10 @@
 //! What the menu looks like, in any size: the rows to pick from, and more about the one that is
 //! picked, beside them or below.
 
-use super::paint::{ACCENT, BAD, BOLD, DIM, GOOD, OFF, clip, pad, preview, swatch, width, wrap};
-use super::{Colors, List, Menu, Name, News, shown};
+use super::paint::{
+    ACCENT, BAD, BOLD, DIM, GOOD, OFF, clip, pad, plain, preview, swatch, width, wrap,
+};
+use super::{Colors, List, Menu, Name, News};
 use crate::core::{SHARED, Shows, Theme};
 
 /// From this width on, what there is to say about a choice is beside the list.
@@ -142,7 +144,7 @@ impl Menu<'_> {
         };
         let mut rows = Vec::new();
         for (at, (part, choice)) in self.choices.iter().enumerate() {
-            let now = shown(choice.now().or(part.default));
+            let now = choice.now().or(part.default).map(plain);
             let state = match (&now, Theme::named(now.as_deref().unwrap_or_default())) {
                 (Some(now), Ok(theme)) if columns >= 48 => {
                     format!("{}{}", pad(now, 22), swatch(&theme, colors))
@@ -244,8 +246,7 @@ impl Menu<'_> {
                     lines.extend(title.map(|line| format!("{BOLD}{line}{OFF}")));
                     // Before all else, as the rest may be long.
                     if is_only_here && self.syncing.setup.is_shared() {
-                        let how =
-                            "To have it on all of them: one push, or \"Send changes\" in the menu.";
+                        let how = "To have it on all your machines: one push, or \"Send changes\" in the menu.";
                         lines.extend(wrap(how, room));
                     }
                 }

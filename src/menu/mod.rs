@@ -14,9 +14,7 @@ mod tests;
 use std::io;
 use std::time::SystemTime;
 
-use crate::core::{
-    About, Choice, PARTS, Part, Person, SHARED, Syncing, Yes, last_known, status, visible,
-};
+use crate::core::{About, Choice, PARTS, Part, Person, SHARED, Syncing, Yes, last_known, status};
 use tasks::{Task, tasks};
 
 /// How many colors a terminal shows.
@@ -150,8 +148,8 @@ enum News {
 impl List {
     /// The names that have what was typed in them. "tokyo n" finds `tokyo-night`.
     fn found(&self) -> Vec<&Name> {
-        let find = self.find.as_deref().map(plain).unwrap_or_default();
-        let has = |name: &&Name| plain(&name.name).contains(&find);
+        let find = self.find.as_deref().map(only_letters).unwrap_or_default();
+        let has = |name: &&Name| only_letters(&name.name).contains(&find);
         self.names.iter().filter(has).collect()
     }
 
@@ -169,17 +167,17 @@ impl List {
 
     fn set_find(&mut self, find: Option<String>) {
         let before = self.picked().map(|name| name.name.clone());
-        let start = find.as_deref().map(plain).unwrap_or_default();
+        let start = find.as_deref().map(only_letters).unwrap_or_default();
         self.find = find;
         if start.is_empty() {
             self.go_to(|name| Some(name) == before.as_deref());
         } else {
-            self.go_to(|name| plain(name).starts_with(&start));
+            self.go_to(|name| only_letters(name).starts_with(&start));
         }
     }
 }
 
-fn plain(name: &str) -> String {
+fn only_letters(name: &str) -> String {
     let letters = name.chars().filter(|c| c.is_ascii_alphanumeric());
     letters.map(|c| c.to_ascii_lowercase()).collect()
 }
@@ -530,9 +528,4 @@ impl Person for Aside<'_> {
         self.go_out()?;
         self.person.ask(question)
     }
-}
-
-/// What the files have may be anything.
-fn shown(name: Option<&str>) -> Option<String> {
-    name.map(visible)
 }

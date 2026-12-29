@@ -256,10 +256,12 @@ impl Part {
         Ok(format!("{list}\n\nnow: {}\n", self.now(setup)?))
     }
 
-    /// What is chosen now, and for which machines.
+    /// What is chosen now, and for which machines. In words, for a terminal.
     pub fn now(&self, setup: &Setup) -> io::Result<String> {
         let choice = setup.choice(self)?;
-        Ok(match (&choice.own, &choice.shared) {
+        // The shared one came from another machine, and may be anything.
+        let shown = |name: Option<String>| name.map(|name| visible(&name));
+        Ok(match (&shown(choice.own), &shown(choice.shared)) {
             // Without syncing there are no other machines.
             (Some(name), _) | (None, Some(name)) if !setup.is_shared() => name.clone(),
             (Some(own), Some(shared)) => format!("{own}, on this machine only. Shared: {shared}"),

@@ -3,7 +3,8 @@
 use std::time::{Duration, SystemTime};
 
 use super::Run;
-use crate::core::{Choice, Fetched, Part, Status, Sync, Version, visible};
+use super::paint::plain;
+use crate::core::{Choice, Fetched, Part, Status, Sync, Version};
 
 /// A command that a row runs.
 #[derive(Debug, PartialEq)]
@@ -124,7 +125,7 @@ fn send(changed: &[String], choices: &[(&Part, Choice)]) -> Task {
 }
 
 fn names(names: &[String]) -> String {
-    visible(&names.join(", "))
+    plain(&names.join(", "))
 }
 
 /// "5 minutes ago"

@@ -132,10 +132,19 @@ impl Typed {
     }
 }
 
+/// The row as one sees it. There may be colors in it, and nothing else that a terminal obeys.
 fn without_colors(row: &str) -> String {
     let mut pieces = row.split('\x1b');
     let first = pieces.next().unwrap_or_default().to_string();
-    pieces.fold(first, |text, piece| text + piece.split_once('m').unwrap().1)
+    let row = pieces.fold(first, |text, piece| {
+        let (color, rest) = piece.split_once('m').unwrap_or((piece, ""));
+        let numbers = color.strip_prefix('[').unwrap_or("none");
+        let is_color = numbers.chars().all(|c| c.is_ascii_digit() || c == ';');
+        assert!(is_color, "{color:?} is no color");
+        text + rest
+    });
+    assert!(!row.contains(char::is_control), "{row:?}");
+    row
 }
 
 impl Screen for Typed {
@@ -339,6 +348,32 @@ fn goes_back_to_that_of_all_machines() {
     run(&home, &Pretend::without(&[]), &mut screen);
     assert_ne!(screen.picked(), "shared");
     assert_eq!(setup.choice(&THEME).unwrap().own, None);
+}
+
+#[test]
+fn nothing_from_a_file_gets_to_the_terminal_as_it_is() {
+    let home = Throwaway::new();
+    let setup = home.setup();
+    fs::create_dir_all(&setup.folder).unwrap();
+    for synced in [false, true] {
+        if synced {
+            fs::create_dir_all(&setup.repo).unwrap();
+        }
+        for part in PARTS {
+            let bad = "nord\x1b]0;title\x07\x1b[2J\u{202e}\tx\n";
+            fs::write(setup.folder.join(part.file), bad).unwrap();
+        }
+        for at in 0..PARTS.len() {
+            // The part, its list, a swap, and then `shared`, with what that is.
+            let down = vec![Down; at];
+            let keys = [&down[..], &[Enter, End, Enter, Up, Home, Enter, Esc]].concat();
+            // `draw` looks at each row.
+            let mut screen = Typed::new(&keys);
+            run(&home, &Pretend::without(&[]), &mut screen);
+            let first = &screen.frames[0];
+            assert!(first.contains("nord\\u{1b}]0;"), "{first}");
+        }
+    }
 }
 
 #[test]
