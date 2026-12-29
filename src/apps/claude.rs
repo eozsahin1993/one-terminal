@@ -8,19 +8,20 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::on_path;
+use crate::core::defaults::co_herdrs;
 use crate::core::{App, System, Theme, Took};
 
 pub struct Claude {
     /// It is there once some session has had `Message color: theme`.
     co_herdrs_file: PathBuf,
-    settings: PathBuf,
+    home: PathBuf,
 }
 
 impl Claude {
     pub fn in_home(home: &Path) -> Self {
         Claude {
             co_herdrs_file: home.join(".claude/themes/co-herdr-theme.json"),
-            settings: home.join(".claude/co-herdr/settings.md"),
+            home: home.to_path_buf(),
         }
     }
 }
@@ -32,7 +33,8 @@ impl App for Claude {
 
     fn take(&self, _: &Theme, _: &dyn System) -> io::Result<Took> {
         let is_set = || {
-            let settings = fs::read_to_string(&self.settings).unwrap_or_default();
+            let settings = self.home.join(co_herdrs(&self.home));
+            let settings = fs::read_to_string(settings).unwrap_or_default();
             settings
                 .lines()
                 .any(|line| line.trim() == "- Message color: theme")

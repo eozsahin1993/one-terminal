@@ -10,7 +10,7 @@
 | git | `~/.config/git/config`, below the include. Name, email and what is only for this machine: `~/.gitconfig` |
 | tmux | `~/.config/tmux/tmux.conf`, below the line that loads ours, or `~/.tmux.conf` if there is one |
 | btop, fastfetch | `~/.config/btop/btop.conf` with btop closed, as it writes it when it ends; `~/.config/fastfetch/config.jsonc` |
-| the color of the person's messages in co-herdr's sessions | `~/.claude/co-herdr/settings.md`, the line `Message color` |
+| the color of the person's messages in co-herdr's sessions | `~/.config/heel/settings.md`, the line `Message color`. If `~/.claude/co-herdr` is a folder and no link, co-herdr reads the one in there |
 | tools and apps to install | `~/.config/one/tools`: one Homebrew name on a line, `#` starts a comment |
 | theme | none by hand: see [themes.md](themes.md) |
 

@@ -16,7 +16,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use super::defaults::{self, OURS, STARTS, Start};
+use super::defaults::{self, CO_HERDR, CO_HERDR_BEFORE, OURS, STARTS, Start};
 use super::files::{FOLDER, visible};
 use super::init::{COLORS, NEW_FILES};
 use super::setup::{entries, is_base};
@@ -36,13 +36,14 @@ const SCRIPT: &str = include_str!("switch-back.sh");
 const PROGRAM: &str = ".local/bin/one";
 const HERDR: &str = ".config/herdr/config.toml";
 const NEOVIM: &str = ".config/nvim";
-const CO_HERDR: &str = ".claude/co-herdr/settings.md";
-/// Its links, and what each leads to in the clone.
-const LINKS: [(&str, &str); 4] = [
+/// Its links, and what each leads to in the clone. It made the last one, and co-herdr takes that along
+/// to its new folder.
+const LINKS: [(&str, &str); 5] = [
     (PROGRAM, "bin/one"),
     (HERDR, "my/herdr.toml"),
     (NEOVIM, "my/nvim"),
     (CO_HERDR, "my/co-herdr.md"),
+    (CO_HERDR_BEFORE, "my/co-herdr.md"),
 ];
 
 /// What tells its folder, and its repo, from any other.
@@ -362,6 +363,7 @@ impl First {
     pub fn takes_start(&self, path: &str) -> Option<bool> {
         let is_in = |link: &str| {
             path == link
+                || (path == CO_HERDR && link == CO_HERDR_BEFORE)
                 || path
                     .strip_prefix(link)
                     .is_some_and(|rest| rest.starts_with('/'))
@@ -459,6 +461,10 @@ impl Syncing<'_> {
     fn look_at_links(&self, first: &mut First) {
         for (path, to) in LINKS {
             let place = self.setup.home.join(path);
+            // The same link by the folder's old name, which is a link to the new one.
+            if path == CO_HERDR_BEFORE && first.has_link(CO_HERDR) && self.is_one_folder() {
+                continue;
+            }
             let real = first.folder.join(to).canonicalize();
             if place.is_symlink()
                 && let (Ok(real), Ok(now), Ok(leads)) =
@@ -468,6 +474,12 @@ impl Syncing<'_> {
                 first.links.push((path, leads));
             }
         }
+    }
+
+    /// Is co-herdr's folder there by both of its names?
+    fn is_one_folder(&self) -> bool {
+        let real = |file: &str| self.setup.home.join(file).parent()?.canonicalize().ok();
+        real(CO_HERDR) == real(CO_HERDR_BEFORE)
     }
 
     fn look_at_settings(&self, first: &mut First) -> io::Result<()> {
@@ -574,7 +586,7 @@ impl Syncing<'_> {
         if first.has_link(PROGRAM) {
             steps.push(("program", format!("~/{PROGRAM} is this version then")));
         }
-        let mut same: Vec<String> = [HERDR, CO_HERDR, NEOVIM]
+        let mut same: Vec<String> = [HERDR, CO_HERDR, CO_HERDR_BEFORE, NEOVIM]
             .iter()
             .filter(|path| first.has_link(path) && first.takes_start(path) == Some(false))
             .map(|path| format!("~/{path}"))
@@ -786,7 +798,9 @@ impl Syncing<'_> {
     fn back_script(&self, first: &First, starts: &[&Start], zshrc: &Path) -> String {
         let links = first.links.iter();
         let links = links.map(|(path, leads)| format!("{path}\t{}", leads.display()));
-        let started = starts.iter().map(|start| start.file.path);
+        let started = starts
+            .iter()
+            .map(|start| defaults::place(&self.setup.home, start));
         let files = started
             .chain(first.files.iter().map(|(path, _)| *path))
             // Those would be looked for through a link that is back. The folder goes as a whole. And

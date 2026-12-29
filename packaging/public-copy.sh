@@ -91,8 +91,8 @@ search_all() { # in the folder of the copy
   search "a picture with notes in it. Take them out" '^in [^:]*\.png: .*(zTXt|iTXt)'
 
   echo "Searching for the names of this machine, this person and their projects"
-  # "dotfiles" is what everyone calls theirs.
-  allowed=" ${ALLOW:-} dotfiles one-terminal one-terminal-live co-herdr github.com ${from##*/} ${folder##*/} "
+  # "dotfiles" is what everyone calls theirs. co-herdr is public, by its other names too.
+  allowed=" ${ALLOW:-} dotfiles one-terminal one-terminal-live co-herdr herdr-heel herdr-coord github.com ${from##*/} ${folder##*/} "
   count=0
   # This machine, those it knows by name, and its person
   {

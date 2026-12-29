@@ -12,7 +12,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use common::{Machine, ended, stand_in, wait_for_question, write};
+use common::{INSTALLER, INSTALLER_BEFORE, Machine, ended, stand_in, wait_for_question, write};
 use one_terminal::core::defaults::{OURS, SKILL, STARTS};
 
 const SECTION: &str = "\
@@ -254,6 +254,7 @@ fn a_no_changes_nothing() {
     assert!(!machine.home("co-herdr").exists());
     assert!(!machine.home(".claude/skills/one").exists());
     assert!(!machine.home(".claude/co-herdr").exists());
+    assert!(!machine.home(".config/heel").exists());
     assert_eq!(
         read(&machine, ".claude/settings.json"),
         "{\"mine\": true}\n"
@@ -517,7 +518,7 @@ fn stopped_anywhere_it_goes_on() {
         for how in [
             "rm ~/.config/btop/btop.conf\n",
             "rm ~/.config/fastfetch/config.jsonc\n",
-            "rm ~/.claude/co-herdr/settings.md\n",
+            "rm ~/.config/heel/settings.md\n",
             "rm ~/.claude/skills/one\n",
             "neovim",
             "htop",
@@ -715,7 +716,7 @@ fn a_no_to_homebrew_and_git() {
     assert!(read(&machine, ".zshrc").contains("one-terminal"));
     assert!(machine.home(".config/one/shell.zsh").exists());
     assert!(
-        !machine.home(".claude/co-herdr").exists(),
+        !machine.home(".config/heel").exists(),
         "its installer would trip over it"
     );
     assert!(!machine.setup.repo.exists());
@@ -733,7 +734,7 @@ fn a_no_to_homebrew_and_git() {
     let shown = init(&machine, &["me"], "y\ny\ny\ny\ny\n");
     assert!(shown.contains("sent"), "{shown}");
     assert!(machine.home("co-herdr/bin/coh").exists(), "{shown}");
-    assert!(machine.home(".claude/co-herdr/settings.md").exists());
+    assert!(machine.home(".config/heel/settings.md").exists());
     assert!(read(&machine, ".config/herdr/config.toml").contains("tokyo-night"));
 }
 
@@ -1204,11 +1205,7 @@ fn an_update_where_one_file_was_changed() {
         .iter()
         .filter(|path| !path.contains("herdr") && !path.contains("lock"))
     {
-        assert_eq!(
-            second.home(path).exists(),
-            !path.contains("co-herdr"),
-            "{path}"
-        );
+        assert_eq!(second.home(path).exists(), !path.contains("heel"), "{path}");
     }
 
     // As ours again: it goes from the setup, and all have ours.
@@ -1260,9 +1257,9 @@ fn an_update_where_every_file_was_changed() {
     assert_eq!(
         sent(&repo),
         [
-            "dot_claude/co-herdr/settings.md",
             "dot_config/fastfetch/config.jsonc",
             "dot_config/git/config",
+            "dot_config/heel/settings.md",
             "dot_config/herdr/config.toml",
             "dot_config/nvim/init.lua",
             "dot_config/nvim/lazy-lock.json",
@@ -1728,4 +1725,124 @@ fn small_things_that_init_says() {
     let shown = init(&machine, &[], "n\n");
     assert!(shown.contains("set up already"), "{shown}");
     assert!(!shown.contains("stay as is"), "{shown}");
+}
+
+const HEEL: &str = ".config/heel/settings.md";
+const BEFORE: &str = ".claude/co-herdr/settings.md";
+
+/// What `coh update` does, to the version that has its folder in the new place.
+fn update_co_herdr(machine: &Machine) {
+    write(&machine.home("co-herdr/install.sh"), INSTALLER);
+    let output = machine.shell("sh ~/co-herdr/install.sh");
+    assert!(output.status.success(), "{output:?}");
+    assert!(machine.home(".claude/co-herdr").is_symlink());
+}
+
+#[test]
+fn co_herdrs_settings_go_where_it_reads_them() {
+    // As its version 0.3 is there first.
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let repo = machine.github_repo("me");
+    machine.offer_co_herdr(INSTALLER_BEFORE);
+    let shown = init(&machine, &["me"], "y\ny\ny\n");
+    assert!(!shown.contains("an older one is here"), "{shown}");
+    assert!(shown.contains("~/.claude/co-herdr/settings.md"), "{shown}");
+    assert!(!machine.home(".config/heel").exists());
+    let ours = read(&machine, BEFORE);
+    assert!(ours.contains("Message color: theme"), "{ours}");
+    let shown = init(&machine, &[], "n\n");
+    assert!(shown.contains("set up already"), "{shown}");
+    assert!(!shown.contains("co-herdr/settings.md"), "{shown}");
+
+    // It's ours still once an update has moved it, and theirs once they change it.
+    update_co_herdr(&machine);
+    assert_eq!(read(&machine, HEEL), ours);
+    let before = all(&machine);
+    let shown = init(&machine, &[], "n\n");
+    assert!(shown.contains("set up already"), "{shown}");
+    assert_eq!(all(&machine), before);
+    assert!(!machine.status().contains("changed"));
+    let mine = format!("{ours}- Review: none\n");
+    write(&machine.home(BEFORE), &mine);
+    assert!(machine.status().contains("~/.config/heel/settings.md"));
+    let (shown, code) = machine.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    let files = ["dot_config/heel/settings.md", "dot_config/one/theme"];
+    assert_eq!(sent(&repo), files);
+
+    // The next machine gets it, with either version of co-herdr.
+    for installer in [INSTALLER, INSTALLER_BEFORE] {
+        let mut next = Machine::blank().unwrap();
+        next.share_github(&machine);
+        next.offer_co_herdr(installer);
+        let shown = init(&next, &["me"], "y\ny\n");
+        assert!(!shown.contains("an older one is here"), "{shown}");
+        assert_eq!(read(&next, HEEL), mine);
+        if installer == INSTALLER_BEFORE {
+            assert_eq!(read(&next, BEFORE), ours, "it can't read the other one yet");
+        } else {
+            assert_eq!(read(&next, BEFORE), mine);
+            assert!(next.home(".claude/co-herdr").is_symlink());
+        }
+        assert!(next.status().ends_with("version  up to date\n"));
+    }
+
+    // As ours again, it goes from the setup. Nothing of it is made where co-herdr isn't.
+    let mut without = Machine::blank().unwrap();
+    without.share_github(&machine);
+    init(&without, &["me"], "y\nn\n");
+    assert_eq!(read(&without, HEEL), mine);
+    write(&machine.home(HEEL), &ours);
+    let (shown, code) = machine.typed(&["push"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    let (shown, code) = without.typed(&["pull"], "y\n");
+    assert_eq!(code, 0, "{shown}");
+    assert!(!without.home(HEEL).exists());
+}
+
+#[test]
+fn a_co_herdr_that_is_there_keeps_its_settings() {
+    let mine = "- Review: none\n";
+    // Its folder, and if there is a link to it at the old place.
+    for (folder, has_link) in [
+        (".config/heel", true),
+        (".config/heel", false),
+        (".claude/co-herdr", false),
+        (".claude/herdr-coord", false),
+        // Where XDG_CONFIG_HOME says
+        ("elsewhere/heel", true),
+    ] {
+        for has_settings in [true, false] {
+            let machine = Machine::new();
+            write(&machine.home(folder).join("projects/website.md"), mine);
+            let role = machine.home(folder).join("coordinator.md");
+            symlink(machine.home("role"), role).unwrap();
+            if has_settings {
+                write(&machine.home(folder).join("settings.md"), mine);
+            }
+            if has_link {
+                fs::create_dir_all(machine.home(".claude")).unwrap();
+                symlink(machine.home(folder), machine.home(".claude/co-herdr")).unwrap();
+            }
+            let before = all(&machine);
+            init(&machine, &[], "y\nn\n");
+            nothing_lost(&machine, &before);
+            let settings = format!("{folder}/settings.md");
+            if has_settings {
+                assert_eq!(read(&machine, &settings), mine, "{folder}");
+                let after = all(&machine);
+                let new = after
+                    .keys()
+                    .filter(|file| file.ends_with("/settings.md") && !file.starts_with(".local/"));
+                assert_eq!(new.collect::<Vec<_>>(), [&settings], "{folder}");
+            } else if folder != ".claude/herdr-coord" {
+                assert!(
+                    read(&machine, &settings).contains("Message color"),
+                    "{folder}"
+                );
+            }
+        }
+    }
 }

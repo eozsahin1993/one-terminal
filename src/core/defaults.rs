@@ -13,6 +13,11 @@ pub const FOLDER: &str = ".local/share/one/defaults";
 /// The skill that tells an agent how to use `one`, for Claude Code to link to.
 pub const SKILL_FOLDER: &str = ".local/share/one/defaults/skills/one";
 
+/// co-herdr's settings, and where it had them up to version 0.3. After that, that folder is a link to
+/// the new one.
+pub const CO_HERDR: &str = ".config/heel/settings.md";
+pub const CO_HERDR_BEFORE: &str = ".claude/co-herdr/settings.md";
+
 /// A file that comes with `one`. `path` starts at the home folder.
 #[derive(Debug, PartialEq)]
 pub struct File {
@@ -96,10 +101,14 @@ pub const SKILL: &[File] = &[
 /// second file load ours, and what the person adds wins. Look at what is there for all of them before
 /// writing any: one of these may be another's `unless`.
 pub const STARTS: &[Start] = &[
-    start!(".claude/co-herdr/settings.md", unless ".claude/co-herdr/settings.md"),
     start!(".config/btop/btop.conf", unless ".config/btop/btop.conf"),
     start!(".config/fastfetch/config.jsonc", unless ".config/fastfetch/config.jsonc"),
     start!(".config/git/config", unless ".config/git/config"),
+    // See `co_herdrs`. The last is its first place: its installer would take ours over what is there.
+    start!(
+        ".config/heel/settings.md",
+        unless ".config/heel/settings.md", ".claude/co-herdr/settings.md", ".claude/herdr-coord/settings.md"
+    ),
     start!(".config/herdr/config.toml", unless ".config/herdr/config.toml"),
     start!(".config/nvim/init.lua", unless ".config/nvim"),
     // Without it, `git config --global user.email` would write into the file above.
@@ -241,6 +250,31 @@ pub fn is_ours(
     text.is_some() && all.any(|ours| plain(ours) == text)
 }
 
+/// Where the co-herdr that is on this machine reads its settings, or where a new one will. By the rules
+/// of its bin/installed.sh.
+pub fn co_herdrs(home: &Path) -> &'static str {
+    let folder = |file: &str| home.join(file.trim_end_matches("/settings.md"));
+    let (new, old) = (folder(CO_HERDR), folder(CO_HERDR_BEFORE));
+    let is_new = match fs::read_link(&old) {
+        Ok(leads) => {
+            let real = |folder: &Path| folder.canonicalize().ok();
+            leads == new || (new.is_dir() && real(&old) == real(&new))
+        }
+        // Its installer makes this link, so without it the new folder isn't in use yet.
+        Err(_) => !old.is_dir() || new.join("coordinator.md").is_symlink(),
+    };
+    if is_new { CO_HERDR } else { CO_HERDR_BEFORE }
+}
+
+/// Where a start goes on this machine. An update of co-herdr takes its settings along to the new
+/// place, and they sync from then on.
+pub fn place(home: &Path, start: &Start) -> &'static str {
+    match start.file.path {
+        CO_HERDR => co_herdrs(home),
+        path => path,
+    }
+}
+
 /// Has the person something of their own for this, and what?
 pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
     let has = |path: &&'static str| {
@@ -252,7 +286,7 @@ pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
         let empty =
             about.is_dir() && fs::read_dir(&full).is_ok_and(|mut entries| entries.next().is_none());
         let started = STARTS.iter().any(|other| {
-            other.file.path == *path
+            [other.file.path, place(&setup.home, other)].contains(path)
                 && about.is_file()
                 && fs::read(&full).is_ok_and(|text| text == other.file.text.as_bytes())
         });
@@ -263,7 +297,7 @@ pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
 
 /// Writes a start, unless there is a file by now. In one go: half of one would count as theirs.
 pub fn put_start(setup: &Setup, start: &Start) -> io::Result<bool> {
-    let to = setup.home.join(start.file.path);
+    let to = setup.home.join(place(&setup.home, start));
     if to.symlink_metadata().is_ok() {
         return Ok(false);
     }
