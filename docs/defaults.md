@@ -36,7 +36,7 @@ Theirs load ours first, so what is in theirs wins:
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
 | `~/.config/ghostty/config.ghostty`, only where Ghostty is | the theme `one-terminal`, which `one theme` writes. No other setting: Ghostty's own defaults are fine | anywhere in it: Ghostty reads a theme before all else |
 | `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml`, which `one prompt` writes | there: copy ours to start from it. The first one syncs. `one prompt` changes nothing then, and says so |
-| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's, and `~/.config/helix/config.toml` with `one editor helix` | nothing: these tools can't load a second file. Helix takes its theme from one | anywhere in it. From then on, an update of `one` doesn't change that file |
+| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is Heel's, and `~/.config/helix/config.toml` with `one editor helix` | nothing: these tools can't load a second file. Helix takes its theme from one | anywhere in it. From then on, an update of `one` doesn't change that file |
 
 In the shell, whatever someone has set wins, before our line or after it:
 
@@ -133,15 +133,15 @@ Who has a Neovim setup of their own keeps it, and `one theme` leaves it alone.
 cx() { claude --permission-mode auto "$@" }
 ```
 
-The bash model has none of the three. The sessions that co-herdr starts have a setting of their own for this, `Permissions`, and its default is `auto`.
+The bash model has none of the three. The sessions that Heel starts have a setting of their own for this, `Permissions`, and its default is `auto`.
 
 ## Claude Code
 
-`one` changes none of its settings. co-herdr does this:
+`one` changes none of its settings. Heel does this:
 
-- With `Message color: theme`, the sessions that co-herdr starts get a theme that fits herdr's, and lines of at most 90 characters. It hands both over at the start, and writes `~/.claude/themes/co-herdr-theme.json`. A `claude` or `cx` that someone starts by hand looks as before, unless they pick that theme in `/config`.
-- Its installer links its skills into `~/.claude/skills`, its colors into `~/.claude/themes` and its own files into `~/.config/heel`. Up to version 0.3 these were in `~/.claude/co-herdr`, which is a link to the new folder since.
-- `herdr integration install claude`, which co-herdr asks for, adds a hook to `~/.claude/settings.json`.
+- With `Message color: theme`, the sessions that Heel starts get a theme that fits herdr's, and lines of at most 90 characters. It hands both over at the start, and writes `~/.claude/themes/heel-theme.json`. A `claude` or `cx` that someone starts by hand looks as before, unless they pick that theme in `/config`.
+- Its installer links its skills into `~/.claude/skills`, its colors into `~/.claude/themes`, its command into `~/.local/bin` and its own files into `~/.config/heel`. Up to version 0.3, when it was co-herdr, these were in `~/.claude/co-herdr`. Where that was, it is a link to the new folder since.
+- `herdr integration install claude`, which Heel asks for, adds a hook to `~/.claude/settings.json`.
 
 ## Time
 

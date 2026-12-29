@@ -15,7 +15,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `prompts/` | the looks of the prompt, each a starship.toml, but for the one that `one` starts with: `defaults/share/starship.toml` |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
 | `packaging/` | what `install.sh` and Homebrew get, and that script, made from built programs: [release.md](release.md) |
-| `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr, Terminal, and what finds and tells a Ghostty that runs |
+| `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, Heel, Terminal, and what finds and tells a Ghostty that runs |
 
 ## On a machine
 
@@ -66,7 +66,7 @@ Each file has one owner. `one` writes files of its own and has the app load them
 | Neovim | nothing of the person's: it writes a file of its own, which the setup that comes with `one` loads and watches |
 | Vim | nothing of the person's: it writes a file of its own, with the colors for the colorscheme in `defaults/share/vim/`. It's left alone where nobody has picked it or loads that |
 | Helix | the same, in `~/.config/helix/themes/one-terminal.toml`, as Helix looks nowhere else |
-| Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
+| Claude Code | nothing: Heel reads herdr's config, and writes Claude Code's theme file, which is Heel's |
 
 To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass the colors on: the collection's own license doesn't cover the single themes.
 
@@ -131,9 +131,11 @@ Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST
 
 `src/core/init.rs`. It works out a plan, shows it, asks, and only then changes something.
 
-- **Order**: tools, co-herdr, the setup repo, our settings, the files that `one` starts, `~/.zshrc`, the shared setup, the theme, the skill. `~/.zshrc` comes before both that can bring a theme, as Terminal opens a window for a new one, which is to be set up already. Each step looks for itself whether it's still to do, so a second run goes on where the first was stopped. A test kills it at every single call of git, and at calls of the other programs.
-- **co-herdr before its settings file**: its installer takes a `~/.config/heel` or `~/.claude/co-herdr` that is there for an older install. If the shared setup brings that file to a machine without co-herdr, it's there first all the same: co-herdr then works with it, but follows its main branch and not its releases.
-- **Where co-herdr has its settings** (`co_herdrs` in `defaults.rs`): in `~/.config/heel`, with a link to that at the old place, `~/.claude/co-herdr`. Up to its version 0.3 that is a plain folder, with the settings in it. `one` starts the file where the co-herdr that is there reads it, by the rules of co-herdr's own `bin/installed.sh`. It only syncs from the new place: an update of co-herdr takes it there. A shared one that comes before that update waits in the new place, and counts after it.
+- **Order**: tools, Heel, the setup repo, our settings, the files that `one` starts, `~/.zshrc`, the shared setup, the theme, the skill. `~/.zshrc` comes before both that can bring a theme, as Terminal opens a window for a new one, which is to be set up already. Each step looks for itself whether it's still to do, so a second run goes on where the first was stopped. A test kills it at every single call of git, and at calls of the other programs.
+- **Heel before its settings file**: its installer takes a `~/.config/heel` or `~/.claude/co-herdr` that is there for an older install. If the shared setup brings that file to a machine without Heel, it's there first all the same: Heel then works with it, but follows its main branch and not its releases.
+- **Where Heel has its settings** (`co_herdrs` in `defaults.rs`): in `~/.config/heel`. A machine that had it before also has a link to that at the old place, `~/.claude/co-herdr`. Up to its version 0.3 that is a plain folder, with the settings in it. `one` starts the file where the Heel that is there reads it, by the rules of Heel's own `bin/installed.sh`. It only syncs from the new place: an update of Heel takes it there. A shared one that comes before that update waits in the new place, and counts after it.
+- **Heel's old name**: up to version 0.3 it was co-herdr, with the command `coh`. An update brings `heel` beside that, and a new install has only `heel`. So either one counts (`PROGRAMS` in `mac.rs`), and `co-herdr` in someone's `tools` is Heel. Its code goes where its own installer puts it, `~/.local/share/heel`, but one in `~/co-herdr`, where `one` had it before, stays there.
+- **Heel's lines in herdr's config** are word for word those of its `dashboard/sidebar.sh`. Its update writes them over its older ones, and if ours were others, that would count as a change of the person's. They call `heel`, so a Mac that has only `coh` shows no plan limits in herdr's bar until `coh update`.
 - **Starts before the shared setup**, but none of a file that comes with it: the shared theme is written into herdr's config, which has to be there by then.
 - **A machine that was set up alone, and then gets a shared setup**: what `one` started counts as the version that both began with, so only the person's own lines are changes.
 - **Links** (`plain.rs`): herdr's config or `~/.config/nvim` as a link doesn't sync. `one add` does the same for any other link, and `copy-begun` in the state folder has its place meanwhile. After a question of its own, a copy takes its place, without the `.git` of a repo, and the link goes to `kept/`. What it leads to isn't touched. Every command that takes the lock, and `one theme`, first finishes one that was stopped. If the shared setup then brings more than was shown, that is shown and asked too.
@@ -157,7 +159,7 @@ The first version was a model in bash: a clone of the person's repo, with links 
 | `~/.local/bin/one`, a link | becomes this program, noted as `install.sh` does, so that it can update it. If `one` is somewhere else on the `PATH`, the link just goes |
 | `~/.config/herdr/config.toml`, a link to `my/herdr.toml` | a file with the same in it. The theme part is written as `one theme` does, if that gives the same colors. Any other stays as it is |
 | `~/.config/nvim`, a link to `my/nvim` | ours, if nothing was changed in it. Or else a copy |
-| `~/.config/heel/settings.md`, a link, or the one in `~/.claude/co-herdr` if co-herdr's folder is still there | a file with the same in it. Nothing else in that folder is touched, nor the link to it at the old place. It doesn't sync, as `one` didn't start it |
+| `~/.config/heel/settings.md`, a link, or the one in `~/.claude/co-herdr` if Heel's folder is still there | a file with the same in it. Nothing else in that folder is touched, nor the link to it at the old place. It doesn't sync, as `one` didn't start it |
 | `my/shell.zsh`, `my/starship.toml`, `my/Brewfile` | only what the person added goes to `~/.config/one/`. The rest comes with `one` |
 | the theme's name, in a comment in `my/herdr.toml` | as committed it's the shared one, and in the file this machine's own |
 | Terminal | nothing, now or at a later `one init`. Which profile new windows have was the person's choice: `App::own_choice` |

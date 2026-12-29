@@ -280,10 +280,10 @@ fn a_no_changes_nothing() {
     );
     assert!(!machine.calls().iter().any(|call| call.starts_with("brew")));
 
-    // No co-herdr and no skill, but all else.
+    // No Heel and no skill, but all else.
     let shown = init(&machine, &[], "y\nn\nn\n");
     assert!(shown.contains("Done."), "{shown}");
-    assert!(!machine.home("co-herdr").exists());
+    assert!(!machine.home(".local/share/heel").exists());
     assert!(!machine.home(".claude/skills/one").exists());
     assert!(!machine.home(".claude/co-herdr").exists());
     assert!(!machine.home(".config/heel").exists());
@@ -291,7 +291,7 @@ fn a_no_changes_nothing() {
         read(&machine, ".claude/settings.json"),
         "{\"mine\": true}\n"
     );
-    assert!(machine.status().contains("missing: co-herdr"));
+    assert!(machine.status().contains("missing: heel"));
 }
 
 /// The first machine of someone with an empty repo, all set up and sent.
@@ -578,7 +578,7 @@ fn no_network() {
     fs::remove_file(machine.path("no-network")).unwrap();
     let shown = init(&machine, &[], "y\nn\n");
     assert!(shown.contains("Done."), "{shown}");
-    assert!(machine.status().contains("missing: co-herdr  "));
+    assert!(machine.status().contains("missing: heel  "));
 }
 
 #[test]
@@ -642,7 +642,7 @@ fn stopped_anywhere_it_goes_on() {
             read(&second, ".zshrc").matches(">>> one-terminal").count(),
             1
         );
-        // However it was stopped, all that is new can be undone, and co-herdr is whole.
+        // However it was stopped, all that is new can be undone, and Heel is whole.
         let undo = read(&second, ".local/state/one/undo");
         for how in [
             "rm ~/.config/btop/btop.conf\n",
@@ -743,7 +743,7 @@ fn what_failed_is_done_the_next_time() {
     machine.program("defaults", "exit 1");
     let shown = stopped(&machine, &[], "a\ny\n");
     assert!(
-        shown.contains("this didn't work: co-herdr, the theme in every app"),
+        shown.contains("this didn't work: heel, the theme in every app"),
         "{shown}"
     );
 
@@ -752,7 +752,7 @@ fn what_failed_is_done_the_next_time() {
     fs::remove_file(&herdr).unwrap();
     fs::rename(&real, &herdr).unwrap();
     let shown = init(&machine, &[], "y\ny\ny\n");
-    assert!(shown.contains("co-herdr is installed"), "{shown}");
+    assert!(shown.contains("Heel is installed"), "{shown}");
     assert!(shown.contains("a new profile, One Tokyo Night"), "{shown}");
     assert!(read(&machine, ".claude/settings.json").contains("hook"));
     let undo = read(&machine, ".local/state/one/undo");
@@ -836,7 +836,7 @@ fn a_mac_with_nothing_on_it() {
     init(&first, &["me"], "y\ny\ny\n");
     let mut machine = Machine::bare().unwrap();
     machine.share_github(&first);
-    // Homebrew's, the one of its installer, all of init, co-herdr.
+    // Homebrew's, the one of its installer, all of init, Heel.
     let shown = init(&machine, &["me"], "y\ny\ny\ny\n");
     assert!(shown.contains("asks for your Mac's password"), "{shown}");
     assert!(shown.contains("Homebrew's own question"), "{shown}");
@@ -848,7 +848,7 @@ fn a_mac_with_nothing_on_it() {
         "{shown}"
     );
     assert!(machine.path("homebrew/opt/chezmoi").exists());
-    assert!(machine.home("co-herdr/bin/coh").exists());
+    assert!(machine.home(".local/share/heel/bin/heel").exists());
     assert!(read(&machine, ".local/state/one/undo").contains("uninstall-homebrew"));
     assert!(machine.status().ends_with("version  up to date\n"));
     let shown = init(&machine, &[], "n\n");
@@ -870,7 +870,7 @@ fn a_no_to_homebrew_and_git() {
         shown.contains("Done, but for what isn't installed: git, chezmoi, "),
         "{shown}"
     );
-    assert!(shown.contains("co-herdr"), "{shown}");
+    assert!(shown.contains(", heel"), "{shown}");
     assert!(read(&machine, ".zshrc").contains("one-terminal"));
     assert!(machine.home(".config/one/shell.zsh").exists());
     assert!(
@@ -891,7 +891,10 @@ fn a_no_to_homebrew_and_git() {
     );
     let shown = init(&machine, &["me"], "y\ny\ny\ny\ny\n");
     assert!(shown.contains("sent"), "{shown}");
-    assert!(machine.home("co-herdr/bin/coh").exists(), "{shown}");
+    assert!(
+        machine.home(".local/share/heel/bin/heel").exists(),
+        "{shown}"
+    );
     assert!(machine.home(".config/heel/settings.md").exists());
     assert!(read(&machine, ".config/herdr/config.toml").contains("tokyo-night"));
 }
@@ -979,13 +982,13 @@ fn other_things_are_in_the_way() {
     let Some(machine) = Machine::blank() else {
         return;
     };
-    write(&machine.home("co-herdr/notes"), "mine\n");
+    write(&machine.home(".local/share/heel/notes"), "mine\n");
     write(&machine.home(".claude/skills/one/SKILL.md"), "mine\n");
     write(&machine.home(".local/share/one/defaults/mine"), "mine\n");
     symlink("gone", machine.home(".tmux.conf")).unwrap();
     let before = all(&machine);
     let shown = stopped(&machine, &[], "y\ny\n");
-    assert!(shown.contains("this didn't work: co-herdr"), "{shown}");
+    assert!(shown.contains("this didn't work: heel"), "{shown}");
     nothing_lost(&machine, &before);
     assert!(!machine.home(".config/tmux/tmux.conf").exists());
 }
@@ -1067,7 +1070,7 @@ fn links_become_plain_files_after_a_yes() {
     let mut machine = with_links().unwrap();
     machine.share_github(&first);
     let before = dots(&machine);
-    // The setup, no co-herdr, no skill, the links, and all that then comes.
+    // The setup, no Heel, no skill, the links, and all that then comes.
     let shown = init(&machine, &["me"], "y\nn\nn\ny\ny\n");
     assert!(
         shown.contains("~/.config/nvim leads to ~/dots/nvim"),
@@ -2008,8 +2011,8 @@ const BEFORE: &str = ".claude/co-herdr/settings.md";
 
 /// What `coh update` does, to the version that has its folder in the new place.
 fn update_co_herdr(machine: &Machine) {
-    write(&machine.home("co-herdr/install.sh"), INSTALLER);
-    let output = machine.shell("sh ~/co-herdr/install.sh");
+    write(&machine.home(".local/share/heel/install.sh"), INSTALLER);
+    let output = machine.shell("sh ~/.local/share/heel/install.sh");
     assert!(output.status.success(), "{output:?}");
     assert!(machine.home(".claude/co-herdr").is_symlink());
 }
@@ -2063,8 +2066,7 @@ fn co_herdrs_settings_go_where_it_reads_them() {
         if installer == INSTALLER_BEFORE {
             assert_eq!(read(&next, BEFORE), ours, "it can't read the other one yet");
         } else {
-            assert_eq!(read(&next, BEFORE), mine);
-            assert!(next.home(".claude/co-herdr").is_symlink());
+            assert!(!next.home(".claude/co-herdr").exists());
         }
         assert!(next.status().ends_with("version  up to date\n"));
     }
@@ -2080,6 +2082,67 @@ fn co_herdrs_settings_go_where_it_reads_them() {
     let (shown, code) = without.typed(&["pull"], "y\n");
     assert_eq!(code, 0, "{shown}");
     assert!(!without.home(HEEL).exists());
+}
+
+#[test]
+fn heel_counts_by_its_old_name_too() {
+    for programs in [&["heel"][..], &["coh"], &["coh", "heel"]] {
+        let machine = Machine::new();
+        write(&machine.setup.folder.join("tools"), "co-herdr\n");
+        fs::remove_file(machine.path("bin/heel")).unwrap();
+        let status = machine.status();
+        assert!(status.contains("missing: heel  (one init)"), "{status}");
+        for program in programs {
+            machine.program(program, "exit 9");
+        }
+        let status = machine.status();
+        assert!(status.contains("tools    all installed"), "{status}");
+        let shown = init(&machine, &[], "y\nn\n");
+        assert!(!shown.contains("Install Heel?"), "{programs:?}: {shown}");
+        let colors = "Claude Code  your messages follow herdr, in the next session of Heel\n";
+        assert!(shown.contains(colors), "{programs:?}: {shown}");
+    }
+}
+
+#[test]
+fn heels_clone_has_only_main() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let half = machine.setup.state.join("co-herdr.new");
+    write(&half.join("install.sh"), "");
+    init(&machine, &[], "y\ny\nn\n");
+    let branches = "git -C ~/.local/share/heel branch --all --format='%(refname)'";
+    let output = machine.shell(branches);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "refs/heads/main\nrefs/remotes/origin/main\n",
+        "{output:?}"
+    );
+    assert!(!half.exists());
+}
+
+#[test]
+fn a_clone_from_when_heel_was_co_herdr_stays_where_it_is() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    // As an older `one` left it, if it was stopped before the installer ran.
+    let clone = "git clone -q https://github.com/eozsahin1993/herdr-heel ~/co-herdr";
+    let output = machine.shell(clone);
+    assert!(output.status.success(), "{output:?}");
+    let shown = init(&machine, &[], "y\ny\nn\n");
+    assert!(shown.contains("Heel, co-herdr before, has"), "{shown}");
+    assert!(shown.contains("~/co-herdr  "), "{shown}");
+    assert!(shown.contains("Heel is installed"), "{shown}");
+    let leads = fs::read_link(machine.home(".local/bin/heel")).unwrap();
+    assert_eq!(leads, machine.home("co-herdr/bin/heel"));
+    assert!(!machine.home(".local/share/heel").exists());
+    let undo = read(&machine, ".local/state/one/undo");
+    assert!(
+        undo.contains("heel uninstall. More: ~/co-herdr/docs"),
+        "{undo}"
+    );
 }
 
 #[test]

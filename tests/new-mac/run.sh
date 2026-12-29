@@ -226,7 +226,7 @@ check "Terminal's settings have the theme" has_profile "One Tokyo Night"
 check "nothing is missing" has_all_tools
 check "Ghostty is there" test -d /Applications/Ghostty.app
 check "Ghostty is the choice" grep -x ghostty "$HOME/.config/one/terminal-app"
-check "co-herdr is there" test -x "$HOME/.local/bin/coh"
+check "Heel is there" test -x "$HOME/.local/bin/heel"
 defaults export com.apple.Terminal - >"$out/terminal-after.plist"
 cp "$HOME/.local/state/one/undo" "$out/undo.txt"
 

@@ -1,6 +1,6 @@
 # Themes
 
-One theme sets the colors of herdr, the terminal app, and Claude Code's messages through co-herdr. All are dark.
+One theme sets the colors of herdr, the terminal app, and Claude Code's messages through Heel. All are dark.
 
 ## Switch
 

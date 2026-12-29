@@ -28,7 +28,7 @@ use super::list::{self, List, Who};
 use super::look::{Look, everyones, show};
 use super::merge::{Merged, merge};
 use super::part::{EDITOR, PARTS, Part, TERMINAL, THEME};
-use super::setup::{entries, is_base};
+use super::setup::{HEEL, entries, is_base};
 use super::{App, Editor, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
@@ -37,9 +37,6 @@ pub(super) const UNFINISHED: &str = "refs/one/unfinished";
 const SENDING: &str = "refs/one/sending";
 
 pub(super) const TOOLS: &str = ".config/one/tools";
-
-/// The one tool with an installer of its own.
-pub(super) const CO_HERDR: &str = "co-herdr";
 
 /// In the state folder: which copies were kept, until the person was told.
 const UNTOLD: &str = "untold";
@@ -332,7 +329,7 @@ impl Syncing<'_> {
             ))?;
         }
         if missing.co_herdr {
-            person.say("not installed yet: co-herdr  (one init)\n")?;
+            person.say("not installed yet: heel  (one init)\n")?;
         }
         if missing.tools.is_empty() {
             return Ok(());
@@ -547,7 +544,7 @@ impl Syncing<'_> {
         // Without co-herdr its settings are of no use, and its installer would take them for an
         // older one. And one that reads others would take these over them at its next update.
         if path == defaults::CO_HERDR
-            && !(self.system.has(CO_HERDR) && defaults::co_herdrs(&self.setup.home) == path)
+            && !(self.system.has(HEEL) && defaults::co_herdrs(&self.setup.home) == path)
         {
             return Ok(());
         }
@@ -686,7 +683,7 @@ impl Syncing<'_> {
         for tool in self.setup.tools_with(shared, own)? {
             if self.system.has(&tool) {
                 continue;
-            } else if tool == CO_HERDR {
+            } else if tool == HEEL {
                 missing.co_herdr = true;
             } else {
                 missing.tools.push(tool);

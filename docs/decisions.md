@@ -58,7 +58,7 @@ Some people won't want to give their settings away at all, or to let a tool into
   | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `prompt`, `editor`, `terminal-app`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
   | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json`, and with `lazyvim.json` once it has extras in it, as LazyVim writes the rest by itself. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
   | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
-  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/ghostty/config.ghostty`, `~/.config/fastfetch/config.jsonc`, `~/.vimrc`, `~/.config/helix/config.toml`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
+  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/ghostty/config.ghostty`, `~/.config/fastfetch/config.jsonc`, `~/.vimrc`, `~/.config/helix/config.toml`, `~/.config/heel/settings.md`, which is Heel's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
   | `~/.config/starship.toml` | after `one add` |
   | `~/.config/btop/btop.conf` | after `one add`, but btop writes it anew each time it ends, so machines would keep changing it for each other |
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
@@ -115,14 +115,14 @@ As git's, where git has a word for it.
 
 ## What `one init` does to a machine
 
-- It shows all of it in one list, and asks once. co-herdr, the skill for Claude Code and links have a question each, right after that.
+- It shows all of it in one list, and asks once. Heel, which was co-herdr before, the skill for Claude Code and links have a question each, right after that.
 - What is there stays: a file is only started where there is none. `~/.zshrc` gets one section. If it's a link or in a folder that is one, has a second name, is read only, or belongs to the person's own chezmoi, `one` leaves it alone and shows the lines.
 - Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there. 
 - **Decided by the user: a new Mac with nothing on it gets there too.** Without Homebrew, `one init` says what it is, that its installer asks for the Mac's password and gets Apple's command line tools, and that this takes minutes. After a yes it runs Homebrew's official installer, which asks its own questions, and goes on in the same run. Never as root, and never without a person at a terminal. (No command that writes runs as root: its files would lock the person out.) After a no it does all that works without it, and says what is missing.
 - git comes with those command line tools. Without it, `one init` offers them on their own too, and no command runs the `git` of a new Mac, which only opens a window.
 - Homebrew's installer has stopped taking Intel Macs (seen 2026-12-28). There `one` uses a Homebrew that is there already, and else says so and does the rest.
 - Where herdr's config or `~/.config/nvim` is a link, it asks whether to put a copy in its place, so that it can sync. What the link leads to stays as it is. A git repo of its own is left alone.
-- co-herdr has its own installer, so `one init` says what that changes.
+- Heel has its own installer, so `one init` says what that changes.
 - It can be stopped anywhere, and run again.
 - `~/.local/state/one/undo` says what it did, and how to undo each part. `one terminal` adds to it.
 
@@ -147,7 +147,7 @@ What people can swap: the theme, the font, the text size, the prompt, the editor
 
 ## Themes
 
-- One theme is one set of colors, from which each app's theme is written: herdr, the terminal app, Claude Code's message colors (through co-herdr), Neovim, Vim, Helix, and more later. Command line tools take the terminal's colors.
+- One theme is one set of colors, from which each app's theme is written: herdr, the terminal app, Claude Code's message colors (through Heel), Neovim, Vim, Helix, and more later. Command line tools take the terminal's colors.
 - Dark themes only.
 - People may keep their own dotfiles beside `one`, so each file has one owner: where an app can load a second file, the colors go into one of our own. Where it can't, `one` changes only its own part.
 - The colors come from mbadolato/iTerm2-Color-Schemes, which is MIT. terminalcolors.com, the bash model's source, states no license. Each theme in it is still under its own author's license, so only those with an open one are taken.
@@ -240,7 +240,7 @@ How it works: [code.md](code.md).
 - **Decided by the coordinator, from the plan in #11:** first `one init` on each Mac, without the repo. Only once all have it, `one init <GitHub name>` on each, which puts the new form into the repo as one more commit. In between, they don't sync with each other: a Mac on the bash model can't use the new form, and the repo can't hold both.
 - What the person never changed there isn't taken along, as it comes with `one`.
 - Terminal isn't touched until the person chooses a theme.
-- co-herdr's settings stay on each Mac.
+- Heel's settings stay on each Mac.
 
 ## Later
 

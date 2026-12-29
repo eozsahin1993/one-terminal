@@ -13,7 +13,7 @@ codex = "off"
 [ui.toast.clipboard]
 enabled = false
 
-# co-herdr: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.
+# Heel: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.
 [ui.sidebar.spaces]
 rows = [["state_icon", "workspace"]]
 
@@ -31,5 +31,5 @@ rows = [
 sidebar_width = 32
 sidebar_max_width = 60
 show_agent_labels_on_pane_borders = true
-tab_bar_right = [{ type = "command", command = "~/.local/bin/coh bar", interval_seconds = 5, timeout_seconds = 4 }]
+tab_bar_right = [{ type = "command", command = "~/.local/bin/heel bar", interval_seconds = 5, timeout_seconds = 4 }]
 
