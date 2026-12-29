@@ -25,6 +25,8 @@ pub struct Editor {
     pub name: &'static str,
     /// What it's called.
     pub title: &'static str,
+    /// What it's like.
+    pub about: &'static str,
     /// What has to be installed for it. Nothing for Vim, which comes with the system.
     pub tools: &'static [&'static str],
     /// The program, which is what `EDITOR` is with it. start.zsh has the same list.
@@ -38,6 +40,7 @@ pub struct Editor {
 const NEOVIMS: Editor = Editor {
     name: "neovim",
     title: "Neovim",
+    about: "The same without anything added, or with your own setup if you have one.",
     tools: &["neovim"],
     command: "nvim",
     settings: &[".config/nvim/init.lua"],
@@ -49,6 +52,8 @@ static EDITORS: [Editor; 4] = [
     Editor {
         name: "lazyvim",
         title: "LazyVim",
+        about: "Neovim with all that a code editor needs, ready to use: finding files, colors, help \
+                while you type. It has the keys of Vim.",
         tools: &["neovim", "tree-sitter-cli"],
         ..NEOVIMS
     },
@@ -56,6 +61,8 @@ static EDITORS: [Editor; 4] = [
     Editor {
         name: "vim",
         title: "Vim",
+        about: "The classic, small and on almost every computer. It has keys of its own that take \
+                learning.",
         tools: &[],
         command: "vim",
         settings: &[".vimrc", ".vim/vimrc", ".config/vim/vimrc"],
@@ -64,6 +71,8 @@ static EDITORS: [Editor; 4] = [
     Editor {
         name: "helix",
         title: "Helix",
+        about: "Newer than Vim, with much built in. You pick the text first, and then say what to do \
+                with it.",
         tools: &["helix"],
         command: "hx",
         settings: &[".config/helix/config.toml"],

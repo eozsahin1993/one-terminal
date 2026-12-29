@@ -33,7 +33,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 ## On your first Mac
 
-`one init` installs what is missing, starts the settings, and adds one section to your `~/.zshrc`. Nothing leaves the Mac. A new window has it all.
+`one init` installs what is missing, starts the settings, and adds one section to your `~/.zshrc`. Nothing leaves the Mac. A new window has it all. Then type `one` to make it yours.
 
 To share it with your other Macs, [make a private repo](https://github.com/new?name=one-terminal-live&visibility=private) with the name `one-terminal-live`, and leave it empty. Then:
 
@@ -52,10 +52,21 @@ one init <your GitHub name>
 
 From then on, `one push` sends what you changed, and `one pull` gets it on the others. Not on GitHub? `one init <git address>` takes a repo on any server.
 
+## The menu
+
+<p align="center">
+  <img src="docs/pictures/menu.webp" width="80%" alt="The menu in a terminal, with the list of themes. Each row has a name and the theme's colors. Beside the list is a piece of code in the theme that is picked.">
+</p>
+
+`one` alone opens it: your theme, font, text size, prompt, editor and terminal app, each to look at and to switch, and whether this Mac is up to date. The arrow keys move, or `j` and `k`. Enter picks, and Esc goes back. In a long list, type a part of a name to find it.
+
+It does nothing that the commands below don't do, and says which one it is.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `one` | opens the menu |
 | `one init` | sets this Mac up. Safe to run again |
 | `one status` | says how this Mac differs from the others |
 | `one theme` | lists the themes. `one theme nord` switches to one |

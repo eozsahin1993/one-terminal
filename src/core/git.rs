@@ -35,6 +35,8 @@ pub enum Fetched {
     /// It did, but has no such repo, or doesn't show it to this login.
     NotFound,
     NotReached,
+    /// It wasn't asked now. This is when it was, if that's known.
+    Before(Option<SystemTime>),
 }
 
 /// Can anyone read the setup repo?
@@ -98,6 +100,13 @@ impl<'a> Git<'a> {
     pub fn fetched(&self) -> io::Result<bool> {
         let status = self.fetch_command().stdout(Stdio::null()).status();
         Ok(status.map_err(cant_run)?.success())
+    }
+
+    /// When the server was last asked for what is new. Git empties the file first, so there's nothing
+    /// in it if that failed.
+    pub fn last_fetch(&self) -> Option<SystemTime> {
+        let about = fs::metadata(self.repo.join("FETCH_HEAD")).ok()?;
+        about.modified().ok().filter(|_| about.len() > 0)
     }
 
     fn fetch_command(&self) -> Command {

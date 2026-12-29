@@ -9,6 +9,7 @@ description: Change this machine's terminal settings and run `one`, the command 
 
 | Command | What it does |
 |---|---|
+| `one` | a menu to look at all this and to switch it, for people: tell them of it if they want to choose for themselves. Without a terminal, as you have it, it prints the help |
 | `one status`, `one status --json` | how this machine differs from the others. Changes nothing |
 | `one diff` | what was changed here and not sent. Changes nothing |
 | `one add <file>` | syncs one more file from now on. Read [sync.md](sync.md) before this and all below |

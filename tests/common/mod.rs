@@ -547,6 +547,21 @@ impl Machine {
             .unwrap()
     }
 
+    /// Runs a line in a plain shell in a terminal, which knows `one`. Still running.
+    pub fn line_in_terminal(&self, line: &str) -> Child {
+        let one = Path::new(env!("CARGO_BIN_EXE_one")).parent().unwrap();
+        let line = format!("PATH=\"$PATH:{}\"; {line}", one.display());
+        let mut script = Command::new("/usr/bin/script");
+        script
+            .args(["-q", "/dev/null", "/bin/sh", "-c", &line])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        self.clean(&mut script)
+            .env("TERM", "xterm-256color")
+            .spawn()
+            .unwrap()
+    }
+
     /// Runs a line in a plain shell on this machine.
     pub fn shell(&self, line: &str) -> Output {
         let mut shell = Command::new("/bin/sh");
@@ -616,9 +631,14 @@ impl Drop for Machine {
 
 /// Reads until `one` asks something. False if it ends without that.
 pub fn wait_for_question(one: &mut Child, shown: &mut Vec<u8>) -> bool {
+    wait_for(one, "[y/n] ", shown)
+}
+
+/// Reads until `one` shows this. False if it ends without that.
+pub fn wait_for(one: &mut Child, text: &str, shown: &mut Vec<u8>) -> bool {
     let start = shown.len();
     let mut byte = [0];
-    while !shown[start..].ends_with(b"[y/n] ") {
+    while !shown[start..].ends_with(text.as_bytes()) {
         if one.stdout.as_mut().unwrap().read(&mut byte).unwrap() == 0 {
             return false;
         }
