@@ -2,13 +2,13 @@
 //!
 //! One plugin, aether.nvim, draws any theme from its colors, as in Omarchy. Only for the themes of
 //! the two plugins that LazyVim always has are those used: they know more colors than a terminal's.
+//! Without LazyVim there are no plugins, and it has the same colors as Vim. See `vim`.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{on_path, write};
-use crate::core::{App, Color, Look, Setup, System, Theme, Took};
+use super::{on_path, vim, write_new};
+use crate::core::{App, Color, Editor, Look, Setup, System, Theme, Took};
 
 /// Our themes, and what LazyVim's own plugins call them.
 const IN_LAZYVIM: &[(&str, &str)] = &[
@@ -28,6 +28,7 @@ pub struct Neovim {
     init: PathBuf,
     /// Ours. defaults/share/nvim/lua/one/theme.lua reads it.
     colors: PathBuf,
+    setup: Setup,
 }
 
 impl Neovim {
@@ -38,33 +39,43 @@ impl Neovim {
         Neovim {
             init: config.join("nvim/init.lua"),
             colors: setup.state.join("nvim.lua"),
+            setup: setup.clone(),
         }
     }
+
+    fn is_installed(system: &dyn System) -> bool {
+        system.has("neovim") || on_path("nvim")
+    }
 }
+
+/// The choices that are Neovim.
+const EDITORS: &[&str] = &["lazyvim", "neovim"];
 
 impl App for Neovim {
     fn name(&self) -> &'static str {
         "Neovim"
     }
 
+    /// Whoever has picked another editor may not have it.
+    fn is_here(&self, system: &dyn System) -> bool {
+        Self::is_installed(system)
+            || Editor::here(&self.setup).is_ok_and(|editor| EDITORS.contains(&editor.name))
+    }
+
+    fn editors(&self) -> &'static [&'static str] {
+        EDITORS
+    }
+
     fn take(&self, look: &Look, system: &dyn System) -> io::Result<Took> {
-        // Written in any case, so it's there for a Neovim that comes later.
-        let text = colorscheme(&look.theme);
-        if fs::read_to_string(&self.colors).ok().as_ref() != Some(&text) {
-            write(&self.colors, &text).map_err(|error| {
-                let message = format!("{}: {error}", self.colors.display());
-                io::Error::new(error.kind(), message)
-            })?;
-        }
-        if !system.has("neovim") && !on_path("nvim") {
+        // Written in any case, so it's there for a Neovim that comes later. Open windows look at the
+        // second one.
+        vim::write_colors(&self.setup, &look.theme)?;
+        write_new(&self.colors, &colorscheme(&look.theme))?;
+        if !Self::is_installed(system) {
             return Ok(Took::new("not installed"));
         }
-        let loads_ours = fs::read_to_string(&self.init).is_ok_and(|init| {
-            init.lines().any(|line| {
-                line.contains("one/defaults/nvim/init.lua") && !line.trim().starts_with("--")
-            })
-        });
-        Ok(if loads_ours {
+        let editor = Editor::chosen(Some("neovim"));
+        Ok(if editor.is_loaded_in(&self.init) {
             Took::new("switched, open windows too")
         } else {
             Took::new("left as it is: it doesn't load the setup that comes with `one`")
@@ -89,7 +100,7 @@ fn colorscheme(theme: &Theme) -> String {
 }
 
 /// All colors that aether.nvim asks for, so none of its own shows through.
-fn colors(theme: &Theme) -> Vec<(&'static str, Color)> {
+pub(super) fn colors(theme: &Theme) -> Vec<(&'static str, Color)> {
     let (back, text) = (theme.background, theme.text);
     let color = |number: usize| readable(theme.ansi[number], theme, 3.0);
     let orange = readable(theme.ansi[1].mix(theme.ansi[3], 0.5), theme, 3.0);

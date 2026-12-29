@@ -825,7 +825,7 @@ fn chezmoi_leaves_nothing_behind() {
     assert_eq!(folder(&second.setup.folder), ["theme", "tools"]);
     assert_eq!(
         folder(&second.setup.state),
-        ["lock", "nvim.lua", "terminal"]
+        ["lock", "nvim.lua", "terminal", "vim.vim"]
     );
 }
 

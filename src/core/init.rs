@@ -18,12 +18,12 @@ use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::first_version::{self, First};
 use super::git::{Git, Public, SERVER};
 use super::look::switch;
-use super::part::{FONT, PARTS, SHARED, THEME};
+use super::part::{Choice, EDITOR, PARTS, SHARED, THEME};
 use super::plain;
 use super::setup::entries;
 use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, Yes, at, write_whole};
 use super::zshrc::{self, Zshrc};
-use super::{App, Need, Setup};
+use super::{App, Editor, Need, Setup};
 
 /// How often to try to delete a folder that something writes in, and how long to wait in between.
 const TRIES: usize = 10;
@@ -59,7 +59,7 @@ const INSTALLER_BEGUN: &str = "installer-begun";
 const THEME_BEGUN: &str = "theme-begun";
 const CO_HERDR_BEGUN: &str = "co-herdr-begun";
 /// The same, with the tools that aren't in `UNDO` yet.
-const TOOLS_BEGUN: &str = "tools-begun";
+pub(super) const TOOLS_BEGUN: &str = "tools-begun";
 
 /// Where this machine stands with the setup repo.
 enum Repo {
@@ -313,8 +313,7 @@ impl Syncing<'_> {
     fn get_basics(&self, person: &mut dyn Person) -> io::Result<bool> {
         let system = self.system;
         let own = entries(&fs::read_to_string(self.setup.folder.join("tools")).unwrap_or_default());
-        let font = self.setup.choice(&FONT)?.shared;
-        let misses = !self.missing(own, font)?.tools.is_empty();
+        let misses = !self.missing(own, None)?.tools.is_empty();
         let mut got = false;
         // Of a run that was stopped while it was at it.
         self.note_installer()?;
@@ -451,16 +450,22 @@ impl Syncing<'_> {
             )));
         }
         let nothing = Files::new();
-        let (own, font, comes) = match repo {
-            Repo::Setup(found, _) => (found.tools(), found.font(), found.files()),
+        let (own, comes) = match repo {
+            Repo::Setup(found, _) => (found.tools(), Some(found.files())),
             _ => {
                 let tools = fs::read_to_string(setup.folder.join("tools"));
                 let mut tools = entries(&tools.unwrap_or_default());
                 tools.extend(first.iter().flat_map(First::tools));
-                (tools, setup.choice(&FONT)?.shared, &nothing)
+                (tools, None)
             }
         };
-        let mut missing = self.missing(own, font)?;
+        let mut missing = self.missing(own, comes)?;
+        let editor = match (setup.choice(&EDITOR)?, comes) {
+            (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
+            (choice, _) => choice.now().map(String::from),
+        };
+        let editor = Editor::chosen(editor.as_deref());
+        let comes = comes.unwrap_or(&nothing);
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
         // Its installer would take its settings for an older version of itself.
@@ -485,7 +490,10 @@ impl Syncing<'_> {
                 }
                 continue;
             }
-            if comes_with(start, comes) || (is_co_herdrs(start) && no_co_herdr) {
+            if comes_with(start, comes)
+                || !start.is_for(editor)
+                || (is_co_herdrs(start) && no_co_herdr)
+            {
                 continue;
             }
             let place = setup.home.join(defaults::place(&setup.home, start));
@@ -525,7 +533,9 @@ impl Syncing<'_> {
                 chosen.shared.or(start).map(|theme| (theme, false))
             }
         };
+        // An editor whose settings start now has no colors yet.
         let again = !missing.tools.is_empty()
+            || starts.iter().any(|start| !start.editors.is_empty())
             || !self.undo_has(COLORS)?
             || setup.state.join(THEME_BEGUN).exists();
         Ok(Plan {
@@ -1065,7 +1075,7 @@ impl Syncing<'_> {
             .link(&self.setup.home.join(defaults::SKILL_FOLDER), &link)
     }
 
-    fn begin(&self, what: &str, text: &str) -> io::Result<()> {
+    pub(super) fn begin(&self, what: &str, text: &str) -> io::Result<()> {
         let file = self.setup.state.join(what);
         fs::write(&file, text).map_err(|error| at(&file, error))
     }
@@ -1073,7 +1083,8 @@ impl Syncing<'_> {
     /// Notes how to take the colors out, before they are written.
     fn begin_theme(&self) -> io::Result<()> {
         self.begin(THEME_BEGUN, "")?;
-        for how in self.apps.iter().filter_map(|app| app.undo_theme()) {
+        let here = self.apps.iter().filter(|app| app.is_here(self.system));
+        for how in here.filter_map(|app| app.undo_theme()) {
             self.undo(COLORS, &how)?;
         }
         Ok(())
@@ -1105,7 +1116,7 @@ impl Syncing<'_> {
     }
 
     /// Notes which of the tools came that were being installed.
-    fn note_tools(&self) -> io::Result<()> {
+    pub(super) fn note_tools(&self) -> io::Result<()> {
         let Ok(begun) = fs::read_to_string(self.setup.state.join(TOOLS_BEGUN)) else {
             return Ok(());
         };
@@ -1242,7 +1253,9 @@ fn comes_with(start: &Start, files: &Files) -> bool {
         return true;
     }
     files.contains_key(start.file.path)
-        || defaults::instead(start.file.path).is_some_and(|path| files.contains_key(path))
+        || defaults::instead(start.file.path)
+            .iter()
+            .any(|path| files.contains_key(*path))
 }
 
 /// Its installer has to come first, and without it the file is of no use.

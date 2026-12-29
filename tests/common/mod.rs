@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use one_terminal::core::Setup;
 use one_terminal::core::defaults::{OURS, STARTS};
+use one_terminal::core::{Editor, Setup};
 
 /// The tools that come with `one`, as Homebrew has them.
 const HOMEBREW: &[&str] = &[
@@ -443,6 +443,7 @@ impl Machine {
         }
         let missing = STARTS
             .iter()
+            .filter(|start| start.is_for(Editor::chosen(None)))
             .filter(|start| !start.unless.iter().any(|path| self.home(path).exists()));
         for start in missing.collect::<Vec<_>>() {
             write(&self.home(start.file.path), start.file.text);

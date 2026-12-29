@@ -1,0 +1,69 @@
+
+"attribute" = "yellow"
+"comment" = { fg = "muted", modifiers = ["italic"] }
+"constant" = "orange"
+"constant.character.escape" = "cyan"
+"constructor" = "blue"
+"function" = "blue"
+"function.macro" = "purple"
+"keyword" = "purple"
+"label" = "purple"
+"namespace" = "yellow"
+"operator" = "cyan"
+"punctuation" = "dark_fg"
+"special" = "cyan"
+"string" = "green"
+"tag" = "red"
+"type" = "yellow"
+"variable" = "fg"
+"variable.builtin" = "red"
+"variable.other.member" = "cyan"
+
+"diff.plus" = "green"
+"diff.minus" = "red"
+"diff.delta" = "yellow"
+
+"markup.heading" = { fg = "blue", modifiers = ["bold"] }
+"markup.bold" = { modifiers = ["bold"] }
+"markup.italic" = { modifiers = ["italic"] }
+"markup.strikethrough" = { modifiers = ["crossed_out"] }
+"markup.link.url" = { fg = "cyan", modifiers = ["underlined"] }
+"markup.link.text" = "blue"
+"markup.list" = "red"
+"markup.quote" = "muted"
+"markup.raw" = "green"
+
+"ui.background" = { fg = "fg", bg = "bg" }
+"ui.text" = "fg"
+"ui.text.focus" = { fg = "fg", bg = "selection", modifiers = ["bold"] }
+"ui.text.inactive" = "muted"
+"ui.text.directory" = "blue"
+"ui.linenr" = "muted"
+"ui.linenr.selected" = { fg = "yellow", modifiers = ["bold"] }
+"ui.cursorline.primary" = { bg = "lighter_bg" }
+"ui.cursor" = { modifiers = ["reversed"] }
+"ui.cursor.match" = { fg = "orange", modifiers = ["bold", "underlined"] }
+"ui.selection" = { bg = "selection" }
+"ui.statusline" = { fg = "fg", bg = "lighter_bg" }
+"ui.statusline.inactive" = { fg = "muted", bg = "dark_bg" }
+"ui.statusline.normal" = { fg = "bg", bg = "blue", modifiers = ["bold"] }
+"ui.statusline.insert" = { fg = "bg", bg = "green", modifiers = ["bold"] }
+"ui.statusline.select" = { fg = "bg", bg = "purple", modifiers = ["bold"] }
+"ui.popup" = { fg = "fg", bg = "dark_bg" }
+"ui.window" = "muted"
+"ui.help" = { fg = "fg", bg = "dark_bg" }
+"ui.menu" = { fg = "fg", bg = "dark_bg" }
+"ui.menu.selected" = { fg = "fg", bg = "selection", modifiers = ["bold"] }
+"ui.menu.scroll" = { fg = "muted", bg = "dark_bg" }
+"ui.virtual" = "muted"
+"ui.virtual.ruler" = { bg = "lighter_bg" }
+"ui.virtual.jump-label" = { fg = "orange", modifiers = ["bold"] }
+
+"error" = "red"
+"warning" = "yellow"
+"info" = "blue"
+"hint" = "cyan"
+"diagnostic.error" = { underline = { color = "red", style = "curl" } }
+"diagnostic.warning" = { underline = { color = "yellow", style = "curl" } }
+"diagnostic.info" = { underline = { color = "blue", style = "curl" } }
+"diagnostic.hint" = { underline = { color = "cyan", style = "curl" } }

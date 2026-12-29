@@ -1,5 +1,6 @@
 #!/bin/bash
-# The checks of CI, on this machine: run it before each push. docs/code.md says what each part is.
+# All checks: run it before each push, on a Mac, as CI has only what works on Linux. docs/code.md says
+# what each part is.
 #
 #   ./check.sh            all that this system can do, side by side
 #   ./check.sh <part>...  only these: lint, test, package, secrets, linux
@@ -47,16 +48,15 @@ secrets() {
   git log --format='%h %B' "$commits" | "$tools/gitleaks" stdin --no-banner --redact=60 --verbose
 }
 
-# What works on Linux so far.
+# The tests that work on Linux so far.
 linux() {
-  cargo clippy --locked --all-targets -- -D warnings
   cargo test --locked --lib --test layers --test status
 }
 
 if [[ $# == 1 ]]; then
   case $1 in
     lint | test | package | secrets | linux) "$1"; exit ;;
-    *) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2 ;;
   esac
 fi
 

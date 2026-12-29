@@ -1,6 +1,6 @@
 ---
 name: one
-description: Change this machine's terminal settings and run `one`, the command that keeps them the same on all of a person's machines. Use when the person asks to switch or list terminal themes, fonts or prompts, change the text size, their prompt, shell aliases, herdr, Neovim or command line tools, or set a shell variable or an API key, asks whether this machine is up to date or the same as the others, or wants a dotfile synced, on all machines or only on some.
+description: Change this machine's terminal settings and run `one`, the command that keeps them the same on all of a person's machines. Use when the person asks to switch or list terminal themes, fonts, prompts or editors, change the text size, their prompt, shell aliases, herdr, Neovim or command line tools, or set a shell variable or an API key, asks whether this machine is up to date or the same as the others, or wants a dotfile synced, on all machines or only on some.
 ---
 
 # one
@@ -33,6 +33,9 @@ description: Change this machine's terminal settings and run `one`, the command 
 | `one prompt`, `one prompt --json` | the looks of the prompt, and the one in use. Changes nothing |
 | `one prompt <prompt>` | switches to it, on this machine only. Open windows have it from their next prompt. Read "Prompt" in [settings.md](settings.md) first |
 | `one prompt shared` | goes back to the prompt of all machines |
+| `one editor`, `one editor --json` | the editors to choose from, and the one in use. Changes nothing |
+| `one editor <editor>` | switches to it, on this machine only: what `n` opens, and `EDITOR` for git and the like. Installs it first if it isn't here. Read [editors.md](editors.md) first |
+| `one editor shared` | goes back to the editor of all machines |
 | `one init` | sets a new machine up: installs what is missing, starts the settings, puts one section into `~/.zshrc`. It shows it all and asks, so only the person can run it, in a terminal. Safe to run again |
 | `one init <repo>` | the same, and ties the machine to the person's private setup repo: their GitHub name, for `one-terminal-live` there, or any git address |
 | `one init --ssh <name>` | the same with a GitHub name, over SSH |
@@ -47,7 +50,7 @@ To change a setting, read [settings.md](settings.md) first: it says which file h
 `one status --json` prints one line like this:
 
 ```json
-{"theme":"nord","own_theme":"nord","shared_theme":"tokyo-night","font":"jetbrains-mono","own_font":null,"shared_font":null,"font_size":null,"own_font_size":null,"shared_font_size":null,"prompt":"two-lines","own_prompt":null,"shared_prompt":null,"missing_tools":[],"old_defaults":false,"syncs":true,"changed":["tools"],"server":"reached","version":"compared","to_get":0,"to_send":1}
+{"theme":"nord","own_theme":"nord","shared_theme":"tokyo-night","font":"jetbrains-mono","own_font":null,"shared_font":null,"font_size":null,"own_font_size":null,"shared_font_size":null,"prompt":"two-lines","own_prompt":null,"shared_prompt":null,"editor":"lazyvim","own_editor":null,"shared_editor":null,"missing_tools":[],"old_defaults":false,"syncs":true,"changed":["tools"],"server":"reached","version":"compared","to_get":0,"to_send":1}
 ```
 
 It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and `to_send` are 0, and `changed` and `missing_tools` are empty.
@@ -58,11 +61,11 @@ It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and
 - `missing_tools`: `one pull` installs them, or `one init` if `syncs` is false. co-herdr always comes with `one init`.
 - `old_defaults`: `one` was updated, and the settings that come with it weren't yet. `one pull` does that, or `one init` if `syncs` is false.
 - `changed`: files that were changed here and not sent. `to_send` is how many.
-- `own_theme`, `own_font`, `own_font_size`, `own_prompt`: a choice for this machine only. That is no fault.
+- `own_theme`, `own_font`, `own_font_size`, `own_prompt`, `own_editor`: a choice for this machine only. That is no fault.
 
-## Undo what `one init` did
+## Undo what `one init` and `one editor` did
 
-`~/.local/state/one/undo` says what it did on this machine, and how to undo each part. Show it to the person, and do only what they pick.
+`~/.local/state/one/undo` says what they did on this machine, and how to undo each part. Show it to the person, and do only what they pick.
 
 ## Rules
 
