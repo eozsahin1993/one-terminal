@@ -29,6 +29,9 @@ pub struct Prompt {
     pub name: &'static str,
     /// What it looks like.
     pub about: &'static str,
+    /// What starship makes of it, in the folder `site` with a new file, after a command that took 6
+    /// seconds. tests/tools.rs compares the two.
+    pub sample: &'static str,
     /// Its starship.toml.
     pub text: &'static str,
 }
@@ -37,21 +40,25 @@ const PROMPTS: [Prompt; 4] = [
     Prompt {
         name: "blocks",
         about: "as two-lines, each part in a block of its color",
+        sample: "\x1b[34m\u{e0b6}\x1b[7msite\x1b[0m\x1b[34m\u{e0b4}\x1b[0m \x1b[35m\u{e0b6}\x1b[7m\u{e725} main\x1b[0m\x1b[35m\u{e0b4}\x1b[0m \x1b[33m\u{e0b6}\x1b[7m?\x1b[0m\x1b[33m\u{e0b4}\x1b[0m \x1b[36m\u{e0b6}\x1b[7m6s\x1b[0m\x1b[36m\u{e0b4}\x1b[0m \n\x1b[1;32m❯\x1b[0m ",
         text: include_str!("../../prompts/blocks.toml"),
     },
     Prompt {
         name: "omarchy",
         about: "folder, branch and changes on one line, all in cyan, as Omarchy has it",
+        sample: "\x1b[1;36msite\x1b[0m \x1b[3;36mmain\x1b[0m \x1b[36m? \x1b[1m❯\x1b[0m ",
         text: include_str!("../../prompts/omarchy.toml"),
     },
     Prompt {
         name: "plain",
         about: "only the folder's name, on one line",
+        sample: "site ❯ ",
         text: include_str!("../../prompts/plain.toml"),
     },
     Prompt {
         name: "two-lines",
         about: "folder, branch, changes and the time of long commands, and a line to type on",
+        sample: "\x1b[1;34msite\x1b[0m \x1b[35m\u{e725} main\x1b[0m \x1b[33m?\x1b[0m \x1b[2;37m6s\x1b[0m\n\x1b[1;32m❯\x1b[0m ",
         text: include_str!("../../defaults/share/starship.toml"),
     },
 ];

@@ -34,7 +34,7 @@ fn every_prompt_in_the_real_starship() {
         let line = format!("cd ~/site; starship prompt {options} 2>&1");
         machine.zsh(&line, false)
     };
-    for Prompt { name, .. } in Prompt::all() {
+    for Prompt { name, sample, .. } in Prompt::all() {
         said(machine.one(&["prompt", name]));
         // A setting that starship doesn't know is a warning.
         assert_eq!(machine.zsh("starship prompt 2>&1 >/dev/null", false), "");
@@ -42,6 +42,9 @@ fn every_prompt_in_the_real_starship() {
         assert!(good.contains("site"), "{name}: {good}");
         assert_eq!(good.contains("main"), name != "plain", "{name}: {good}");
         assert_ne!(good, bad, "{name}");
+        // The menu shows it as it is, after a command that took a while.
+        let slow = shown("--status 0 --cmd-duration 6000");
+        assert_eq!(slow.trim_start_matches('\n'), sample, "{name}: {slow:?}");
         // Only the terminal's 16 colors: others begin with 38 or 48.
         for code in good.split("\u{1b}[").skip(1) {
             let code = code.split('m').next().unwrap();

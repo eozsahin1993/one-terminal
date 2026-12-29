@@ -43,18 +43,27 @@ pub enum Version {
 }
 
 pub fn status(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Status> {
+    look(setup, system, apps, true)
+}
+
+/// The same without asking the server, so at once: that part is as of the last time.
+pub fn last_known(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Status> {
+    look(setup, system, apps, false)
+}
+
+fn look(setup: &Setup, system: &dyn System, apps: &[&dyn App], ask: bool) -> io::Result<Status> {
     let mut missing_tools = setup.tools()?;
     missing_tools.retain(|tool| !system.has(tool));
     let choices = PARTS.map(|part| Ok((part, setup.choice(part)?)));
     Ok(Status {
         choices: choices.into_iter().collect::<io::Result<_>>()?,
         missing_tools,
-        old_defaults: setup.home.join(defaults::FOLDER).is_dir() && !defaults::has_ours(setup),
-        sync: sync(setup, system, apps)?,
+        old_defaults: setup.is_set_up() && !defaults::has_ours(setup),
+        sync: sync(setup, system, apps, ask)?,
     })
 }
 
-fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Sync> {
+fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App], ask: bool) -> io::Result<Sync> {
     if !setup.is_shared() {
         return Ok(Sync::Off);
     }
@@ -62,7 +71,11 @@ fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Syn
         return Err(io::Error::other(how));
     }
     let git = Git::new(&setup.repo);
-    let fetched = git.fetch_for_status(system)?;
+    let fetched = if ask {
+        git.fetch_for_status(system)?
+    } else {
+        Fetched::Before(git.last_fetch())
+    };
     let refs = git.refs()?;
     let version = match (refs.get(BASE), refs.get(SERVER)) {
         (base, Some(server)) if base == Some(server) => Version::Compared { to_get: 0 },
@@ -99,6 +112,7 @@ impl Status {
                     Fetched::WantsLogin => "wants-login",
                     Fetched::NotFound => "not-found",
                     Fetched::NotReached => "not-reached",
+                    Fetched::Before(_) => "not-asked",
                 }),
                 word(match version {
                     Version::Compared { .. } => "compared",
@@ -189,6 +203,9 @@ impl fmt::Display for Sync {
                 write_changed(f, changed)?;
                 match fetched {
                     Fetched::Yes => {}
+                    Fetched::Before(_) => {
+                        writeln!(f, "version  as of the last time that the server was asked")?
+                    }
                     Fetched::WantsLogin => {
                         writeln!(f, "version  couldn't look: the server wants a login")?
                     }

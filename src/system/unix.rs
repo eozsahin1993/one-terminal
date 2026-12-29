@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 
 use crate::core::Access;
 
-const SIGHUP: i32 = 1;
-const SIGINT: i32 = 2;
-const SIGQUIT: i32 = 3;
+pub(super) const SIGHUP: i32 = 1;
+pub(super) const SIGINT: i32 = 2;
+pub(super) const SIGQUIT: i32 = 3;
 const SIGKILL: i32 = 9;
-const SIGTERM: i32 = 15;
+pub(super) const SIGTERM: i32 = 15;
 
 /// What `signal` calls ignoring one, as a job in the background does with Ctrl-C.
 const IGNORED: usize = 1;
@@ -32,8 +32,8 @@ type Mode = u32;
 
 unsafe extern "C" {
     fn kill(pid: i32, signal: i32) -> i32;
-    fn raise(signal: i32) -> i32;
-    fn signal(signal: i32, handler: usize) -> usize;
+    pub(super) fn raise(signal: i32) -> i32;
+    pub(super) fn signal(signal: i32, handler: usize) -> usize;
     fn umask(mask: Mode) -> Mode;
 }
 

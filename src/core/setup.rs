@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use super::part::{Choice, PARTS, Part};
-use super::{Editor, Font};
+use super::{Editor, Font, defaults};
 
 /// The tools that come with `one`, by their plain names, next to those that a choice brings: the font
 /// and the editor. A person's own are in their setup.
@@ -63,6 +63,11 @@ impl Setup {
     /// Does it sync? Only after `one init`.
     pub fn is_shared(&self) -> bool {
         self.repo.exists()
+    }
+
+    /// Has `one init` put the settings that come with `one` on this machine?
+    pub fn is_set_up(&self) -> bool {
+        self.home.join(defaults::FOLDER).is_dir()
     }
 
     /// What is chosen of a part, here and for all machines.
