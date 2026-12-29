@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io;
+use std::sync::LazyLock;
 
 use super::part::THEME;
 
@@ -26,10 +27,15 @@ pub struct Theme {
 
 impl Theme {
     pub fn all() -> impl Iterator<Item = Theme> {
-        THEMES
-            .lines()
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .map(|line| parse(line).unwrap_or_else(|| panic!("not a theme: {line}")))
+        // Read once: the menu asks for them again and again.
+        static ALL: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+            THEMES
+                .lines()
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .map(|line| parse(line).unwrap_or_else(|| panic!("not a theme: {line}")))
+                .collect()
+        });
+        ALL.iter().cloned()
     }
 
     pub fn named(name: &str) -> io::Result<Theme> {

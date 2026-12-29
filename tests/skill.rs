@@ -31,7 +31,7 @@ fn commands(text: &str) -> Vec<String> {
         };
         let ours = code.iter().map(|code| code.trim());
         commands.extend(
-            ours.filter(|code| code.starts_with("one "))
+            ours.filter(|code| *code == "one" || code.starts_with("one "))
                 .map(String::from),
         );
     }
@@ -86,7 +86,7 @@ fn works(command: &str, file: &str) {
     // 2 is for a command that there isn't. `<theme>` is no theme, but `one theme` is there.
     assert_ne!(output.status.code(), Some(2), "{file}: `{command}`");
     // `one theme` takes any word for a theme, and fails with 1 if there is none.
-    if args[0] == "theme" && !command.contains('<') {
+    if args.first() == Some(&"theme") && !command.contains('<') {
         assert!(output.status.success(), "{file}: `{command}`");
     }
 }

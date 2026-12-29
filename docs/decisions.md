@@ -88,6 +88,7 @@ As git's, where git has a word for it.
 
 | | |
 |---|---|
+| `one` | a menu of all parts, in a terminal. Else it prints the help: see [The menu](#the-menu) |
 | `one init` | sets this machine up: tools, settings, theme. Nothing leaves it |
 | `one init <GitHub name or git address>` | the same, and takes the private repo that you made for your setup, and syncs with it from then on. `--ssh` before a GitHub name: over SSH |
 | `one status` | how this machine differs from the others |
@@ -130,6 +131,16 @@ What people can swap: the theme, the font, the text size, the prompt and the edi
 - A choice for one machine never leaves it, unless `one push` asks and the person says yes. `one pull` keeps it.
 - Only what is picked gets installed, after saying so. If that fails, everything stays as it was.
 - Switching one part never changes another.
+
+## The menu
+
+`one` alone, in a terminal, opens a menu of all parts: what each is now, and a way to swap it. Below them is whether this machine is up to date, and how to send and get changes.
+
+- The commands stay, and the menu does what they do: nothing can be done only there. It asks where they ask, such as before something gets installed.
+- A swap is for this machine, as with the commands. The menu says that `one push` makes it that of all.
+- A theme shows its colors, and a prompt what it looks like. A font can't be shown before the terminal has it, so the menu says what gets installed.
+- It opens at once, so it doesn't ask the server: what it says about the other machines is from the last time.
+- Without a terminal, such as in a script or for an agent, `one` prints the help. So does `one help`.
 
 ## Themes
 

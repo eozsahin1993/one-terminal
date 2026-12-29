@@ -33,13 +33,16 @@ use std::time::Duration;
 
 pub use dotfiles::Whom;
 pub use editor::{Editor, list as editors};
+pub use files::visible;
 pub use font::{Font, switch_font};
 pub use git::Fetched;
 pub use look::{App, Look, Switched, Took, switch};
-pub use part::{Choice, EDITOR, FONT, PARTS, PROMPT, Part, SHARED, SIZE, THEME, parts_json};
+pub use part::{
+    About, Choice, EDITOR, FONT, PARTS, PROMPT, Part, SHARED, SIZE, Shows, THEME, parts_json,
+};
 pub use prompt::{Prompt, list_prompts, prompts_json};
 pub use setup::Setup;
-pub use status::{Status, Sync, Version, status};
+pub use status::{Status, Sync, Version, last_known, status};
 pub use sync::{Person, Syncing, Yes};
 pub use theme::{Color, Theme};
 

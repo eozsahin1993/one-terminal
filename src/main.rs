@@ -5,13 +5,14 @@ use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Helix, Herdr, Neovim, Vim};
 use one_terminal::core::{
-    App, EDITOR, FONT, PROMPT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Whom,
-    Yes, editors, first_version, list_prompts, parts_json, prompts_json, status, switch,
-    switch_font,
+    App, EDITOR, FONT, PROMPT, Part, Person, SIZE, Setup, Status, Syncing, THEME, Whom, Yes,
+    editors, list_prompts, parts_json, prompts_json, status,
 };
-use one_terminal::system::{Mac, Terminal};
+use one_terminal::menu;
+use one_terminal::system::{Mac, Terminal, Tty};
 
 const HELP: &str = "\
+one                 opens a menu: your theme, font, prompt and so on, each to look at and to switch
 one init            sets this machine up: tools, settings and theme. It shows it first, and asks
 one init <repo>     the same, with your setup from your private git repo. Your GitHub name will do
 one init --ssh <name>  the same, over SSH
@@ -110,9 +111,7 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         ["files"] => sync(|syncing| syncing.files(&mut Typing))?,
         ["theme"] => print(&THEME.list(&setup()?)?)?,
         ["theme", "--json"] => print(&parts_json(&[&THEME], &setup()?)?)?,
-        ["theme", name] => {
-            return switches(|setup, system, apps| switch(&THEME, setup, system, apps, name));
-        }
+        ["theme", name] => return swap(&THEME, name),
         ["font"] => {
             let setup = setup()?;
             print(&format!(
@@ -123,33 +122,17 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         }
         ["font", "--json"] => print(&parts_json(&[&FONT, &SIZE], &setup()?)?)?,
         ["font", "size"] => print(&SIZE.list(&setup()?)?)?,
-        ["font", "size", number] => {
-            return switches(|setup, system, apps| switch(&SIZE, setup, system, apps, number));
-        }
-        ["font", name] => {
-            return switches(|setup, system, apps| {
-                switch_font(setup, system, apps, &mut Typing, name)
-            });
-        }
+        ["font", "size", number] => return swap(&SIZE, number),
+        ["font", name] => return swap(&FONT, name),
         ["prompt"] => print(&list_prompts(&setup()?)?)?,
         ["prompt", "--json"] => print(&prompts_json(&setup()?)?)?,
-        ["prompt", name] => {
-            return switches(|setup, system, apps| switch(&PROMPT, setup, system, apps, name));
-        }
+        ["prompt", name] => return swap(&PROMPT, name),
         ["editor"] => print(&editors(&setup()?)?)?,
         ["editor", "--json"] => print(&parts_json(&[&EDITOR], &setup()?)?)?,
-        ["editor", name] => {
-            return switches(|setup, system, apps| {
-                let syncing = Syncing {
-                    setup,
-                    system,
-                    apps,
-                };
-                syncing.switch_editor(&mut Typing, name)
-            });
-        }
+        ["editor", name] => return swap(&EDITOR, name),
 
-        [] | ["help" | "-h" | "--help"] => print(HELP)?,
+        [] => open_menu()?,
+        ["help" | "-h" | "--help"] => print(HELP)?,
         ["-V" | "--version"] => print(concat!("one ", env!("CARGO_PKG_VERSION"), "\n"))?,
         _ => {
             eprintln!("one: no command \"{}\". See: one help", args.join(" "));
@@ -181,12 +164,8 @@ fn to_add<'a>(args: &[&'a str]) -> Option<(Vec<&'a str>, Whom<'a>)> {
 }
 
 /// Does it for this machine, and says what came of it in each app.
-fn switches(
-    to: impl FnOnce(&Setup, &dyn System, &[&dyn App]) -> io::Result<Switched>,
-) -> io::Result<ExitCode> {
-    let setup = setup()?;
-    first_version::check_done(&setup)?;
-    let switched = with_apps(&setup, |apps| to(&setup, &Mac::here(), apps))?;
+fn swap(part: &Part, name: &str) -> io::Result<ExitCode> {
+    let switched = sync(|syncing| syncing.swap(part, &mut Typing, name))?;
     print(&switched.to_string())?;
     Ok(if switched.all_well() {
         ExitCode::SUCCESS
@@ -196,11 +175,18 @@ fn switches(
 }
 
 fn state() -> io::Result<Status> {
-    let setup = setup()?;
-    with_apps(&setup, |apps| status(&setup, &Mac::here(), apps))
+    sync(|syncing| status(syncing.setup, syncing.system, syncing.apps))
 }
 
-fn sync(run: impl FnOnce(&Syncing) -> io::Result<()>) -> io::Result<()> {
+/// The menu, if someone sits at a terminal that can show it. Or else the help.
+fn open_menu() -> io::Result<()> {
+    match Tty::here()? {
+        Some(mut tty) => sync(|syncing| menu::open(syncing, &mut tty, &mut Typing)),
+        None => print(HELP),
+    }
+}
+
+fn sync<T>(run: impl FnOnce(&Syncing) -> io::Result<T>) -> io::Result<T> {
     let (setup, system) = (setup()?, Mac::here());
     with_apps(&setup, |apps| {
         run(&Syncing {
