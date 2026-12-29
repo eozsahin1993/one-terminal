@@ -371,6 +371,12 @@ fn vim_and_plain_neovim_have_the_theme() {
             color(&machine, vim, "Normal", "bg#"),
             "one-terminal\n#101010\n"
         );
+        // Code has colors too, which macOS's own vimrc turns off.
+        write(&machine.home("main.rs"), "// hello\n");
+        let line = "cd; TERM=xterm-256color COLORTERM=truecolor /usr/bin/vim \
+                    -c 'call writefile([synIDattr(synIDtrans(synID(1, 1, 1)), \"name\")], \"shown\") | qa!' \
+                    main.rs </dev/null >/dev/null 2>&1; cat shown";
+        assert_eq!(said(machine.shell(line)), "Comment\n");
     }
     if !machine.use_tool("nvim") {
         return;

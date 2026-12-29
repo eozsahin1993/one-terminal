@@ -120,7 +120,7 @@ Who has a Neovim setup of their own keeps it, and `one theme` leaves it alone.
 
 `one editor` has Vim and Helix too, and installs the one that is picked. macOS has Vim.
 
-- **Vim** gets a `~/.vimrc` if there is none: Vim's own `defaults.vim`, which it would load without one, and the theme. It's the same colorscheme as in plain Neovim, `defaults/share/vim/colors/one-terminal.vim`. Without 24-bit color it has the terminal's 16.
+- **Vim** gets a `~/.vimrc` if there is none: Vim's own `defaults.vim`, with the colors for code, which macOS turns off, and the theme. It's the same colorscheme as in plain Neovim, `defaults/share/vim/colors/one-terminal.vim`. Without 24-bit color it has the terminal's 16.
 - **Helix** gets a `~/.config/helix/config.toml` if there is none, with nothing but the theme. An open one takes a new theme with `:config-reload`.
 - Someone's own settings for Vim or Helix stay as they are. `one editor` says which line gives them the theme.
 

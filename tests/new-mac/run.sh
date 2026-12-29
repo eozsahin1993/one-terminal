@@ -313,7 +313,7 @@ check "tmux has its usual keys, though EDITOR is Neovim" is \
   "$(/bin/zsh -ic 'tmux new -d "sleep 9" \; show -gv status-keys; tmux kill-server' 2>&1 | tail -1)" emacs
 # shellcheck disable=SC2016 # it's for the shell in that window
 person editor 180 type 'one editor #picture' 'echo "[$EDITOR]"' 'one editor vim #picture' 'exec zsh' \
-  'echo "[$EDITOR]"' 'zsh' 'bindkey -lL main' 'exit' 'one theme nord #picture'
+  'echo "[$EDITOR]"' 'zsh' 'bindkey -lL main' 'exit' 'one theme rose-pine' 'one theme nord #picture'
 check "EDITOR is Neovim before anyone chooses" shows editor "[nvim]"
 check "then it's Vim" shows editor "[vim]"
 check "a shell inside has the usual keys" shows editor "bindkey -A emacs main"
@@ -330,13 +330,14 @@ check "it says nothing of an error" vim_quiet
 picture editor-neovim
 "$one" theme rose-pine >>"$out/editors.txt" 2>&1
 sleep 2
+check "an open one follows the theme" is "$(vim "synIDattr(hlID('Normal'),'bg#','gui')")" "#191724"
 picture editor-neovim-theme
 vim 'execute("qa!")' >/dev/null 2>&1
 wait_window editor-neovim 20
 "$one" editor lazyvim >>"$out/editors.txt" 2>&1
 nvims >"$out/nvim-after.txt"
 check "all of LazyVim is still there" cmp "$out/nvim-before.txt" "$out/nvim-after.txt"
-person editor-helix 300 type 'one editor helix #picture'
+person editor-helix 300 type 'one theme rose-pine' 'one editor helix #picture'
 check "one editor says that it installs it" shows editor-helix "Helix isn't here yet. Homebrew installs it now: helix"
 n_opens editor-helix-open hx
 check "Helix finds nothing wrong with its settings" bash -c "! grep -iE 'config|theme' ~/.cache/helix/helix.log"
