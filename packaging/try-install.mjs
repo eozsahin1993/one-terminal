@@ -177,6 +177,8 @@ try {
     // As the README says it: install, the same line again to update, and remove.
     const mac = machine();
     const before = mac.has();
+    // `one init` stops before it needs them. If it ever doesn't, these aren't the real ones, which don't go by HOME.
+    for (const name of ["defaults", "open", "osascript"]) write(join(mac.root, "bin", name), "#!/bin/sh\nexit 9\n", 0o755);
     const line = command(/^curl .*install\.sh/);
     latest = "0.0.1";
     const { code, said } = await mac.type(line);
