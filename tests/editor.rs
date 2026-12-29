@@ -245,6 +245,8 @@ fn tmux_keeps_its_keys() {
     assert_eq!(keys("EDITOR=nvim _ONE_EDITOR='emacs nvim'"), "emacs\n");
     // Theirs
     assert_eq!(keys("EDITOR=nvim"), "vi\n");
+    // Also if they set it after ours
+    assert_eq!(keys("EDITOR=vim _ONE_EDITOR='emacs nvim'"), "vi\n");
     assert_eq!(
         keys("VISUAL=vi EDITOR=nvim _ONE_EDITOR='emacs nvim'"),
         "vi\n"
