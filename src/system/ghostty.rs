@@ -199,11 +199,13 @@ impl App for Ghostty<'_> {
     }
 
     fn undo_theme(&self) -> Option<String> {
-        let theme = self.setup.home.join(THEME_FILE);
+        // One that `one` started goes as a whole: that is among the new files.
+        if self.config == self.setup.home.join(GHOSTTY) && put_last(self.setup, GHOSTTY).is_some() {
+            return Some(format!("rm ~/{THEME_FILE}"));
+        }
         Some(format!(
-            "Ghostty's: take out the line \"theme = {NAME}\" from {}, and delete {}",
-            self.config.display(),
-            theme.display()
+            "Ghostty's: take out the line \"theme = {NAME}\" from {}, then: rm ~/{THEME_FILE}",
+            self.config.display()
         ))
     }
 

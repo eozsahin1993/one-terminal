@@ -322,10 +322,7 @@ fn init_does_it_too_and_says_how_to_undo_it() {
         undo.contains("\nrm ~/.config/ghostty/config.ghostty\n"),
         "{undo}"
     );
-    assert!(
-        undo.contains(machine.home(THEME).to_str().unwrap()),
-        "{undo}"
-    );
+    assert!(undo.contains(&format!("\nrm ~/{THEME}\n")), "{undo}");
     let shown = typed(&machine, &["init"], "n\n");
     assert!(shown.contains("set up already"), "{shown}");
 }
@@ -346,9 +343,8 @@ fn init_says_that_a_config_of_ones_own_stays() {
     assert!(read(&machine, &own).ends_with(LINE));
     let undo = read(&machine, ".local/state/one/undo");
     let way = format!(
-        "Ghostty's: take out the line \"theme = one-terminal\" from {}, and delete {}",
-        machine.home(&own).display(),
-        machine.home(THEME).display()
+        "Ghostty's: take out the line \"theme = one-terminal\" from {}, then: rm ~/{THEME}",
+        machine.home(&own).display()
     );
     assert!(undo.contains(&way), "{undo}");
 }

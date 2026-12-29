@@ -56,6 +56,22 @@ start_window() {
   rm -f "${out:?}/${name:?}.code"
   open -a Terminal "$file"
 }
+# The same in Ghostty, <columns>x<rows> at a place on the screen, and as one more of it: it takes
+# what to run from its command line only when it starts, and asks before it opens a file.
+start_ghostty() {
+  local name=$1 size=$2 place=$3 file=$out/$1.command
+  shift 3
+  {
+    echo '#!/bin/bash'
+    printf 'export PATH=%q\n' "$HOME/.local/bin:$PATH"
+    printf '%q ' "$@"
+    printf '\necho $? >%q\n' "$out/$name.code"
+  } >"$file"
+  chmod +x "$file"
+  rm -f "${out:?}/${name:?}.code"
+  open -na Ghostty --args "--initial-command=$file" "--window-width=${size%x*}" \
+    "--window-height=${size#*x}" "--window-position-x=${place%x*}" "--window-position-y=${place#*x}"
+}
 # wait_window <name> <seconds>: for its end. Takes the pictures that person.exp wants.
 wait_window() {
   local name=$1 end=$((SECONDS + $2)) wanted number
@@ -87,6 +103,7 @@ plain() {
 }
 shows() { plain "$1" | grep -F -- "$2" || { plain "$1" | tail -25 && false; }; }
 shows_no() { ! plain "$1" | grep -F -- "$2"; }
+shows_no_in() { ! grep -F -- "$2" "$1"; }
 # All before the first prompt. zsh itself starts with a % and spaces, which it then writes over.
 starts_quietly() { is "$(plain "$1" | sed '/❯/,$d' | grep -vE '^%? *$|^~ *$')" ""; }
 
@@ -102,6 +119,9 @@ until_true() {
     sleep 1
   done
 }
+# The background that an open window has by now. ghostty-colors.sh asks for it.
+ghostty_is() { is "$(tail -1 "$out/ghostty-colors.txt")" "$1"; }
+ghostty_is_off() { ! pgrep -x ghostty; }
 # What Terminal says of a new window. Its settings alone don't tell: it reads them when it starts.
 window_has() {
   start_window profile - osascript -e \
@@ -239,6 +259,61 @@ herdr server stop
 wait_window herdr 20
 restart_terminal
 check "Terminal has the theme from its next start, as one theme says in herdr" window_has "One Catppuccin"
+
+flow "Ghostty"
+person ghostty 300 type 'one terminal' 'one terminal ghostty #picture' 'one status #picture'
+check "it is installed" test -d /Applications/Ghostty.app
+check "it has the theme" shows ghostty "Ghostty      switched, from its next start"
+cp "$HOME/.config/ghostty/themes/one-terminal" "$out/ghostty-theme.txt"
+ghostty=/Applications/Ghostty.app/Contents/MacOS/ghostty
+check "its config is fine" "$ghostty" +validate-config
+"$ghostty" +show-config >"$out/ghostty-config.txt" 2>&1
+say "Ghostty $(defaults read /Applications/Ghostty.app/Contents/Info CFBundleShortVersionString)"
+# What macOS asks at the first start of what comes from the internet. Nobody can say yes here.
+open -a Ghostty
+sleep 8
+picture ghostty-first
+killall CoreServicesUIAgent ghostty 2>/dev/null
+xattr -dr com.apple.quarantine /Applications/Ghostty.app
+open -a Ghostty
+sleep 6
+picture ghostty-new-window
+check "it started no config of its own" \
+  test ! -e "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"
+killall ghostty
+check "Ghostty quits" until_true 20 ghostty_is_off
+rm -f "$out/ghostty-colors.txt"
+start_ghostty ghostty-colors 60x12 60x700 "$here/ghostty-colors.sh" "$out/ghostty-colors.txt"
+check "its window has the background of the theme" until_true 20 ghostty_is 1e1e/1e1e/2e2e
+start_ghostty ghostty-herdr 110x40 60x60 herdr
+sleep 6
+check "herdr runs in it" until_true 20 herdr workspace list
+pane=$(herdrs_pane)
+herdr pane run "$pane" 'cd ~/code/hello && ll && nvim main.rs'
+sleep 6
+picture ghostty-herdr
+herdr pane split "$pane" --direction down >"$out/herdr-split.txt" 2>&1
+sleep 2
+other=$(herdr pane list | grep -oE '"pane_id": ?"[^"]+"' | cut -d'"' -f4 | grep -vxF "$pane" | head -1)
+herdr pane run "$other" 'one theme nord'
+sleep 8
+herdr pane read "$other" --source recent-unwrapped --lines 80 >"$out/ghostty-pane.txt"
+picture ghostty-herdr-nord
+check "one theme in herdr reaches the open windows" \
+  grep -E '^Ghostty +switched, open windows too' "$out/ghostty-pane.txt"
+check "they have the new background" until_true 5 ghostty_is 2e2e/3434/4040
+check "one theme leaves Terminal alone, as Ghostty is the choice" \
+  shows_no_in "$out/ghostty-pane.txt" Terminal
+start_window beside 30x80 bash -c 'one theme nord; sleep 6'
+sleep 5
+picture ghostty-beside-terminal
+wait_window beside 20
+herdr server stop
+sleep 2
+killall ghostty
+check "Ghostty quits again" until_true 20 ghostty_is_off
+person apple 30 type 'one terminal apple' 'one theme catppuccin' 'one status #picture'
+check "back to Apple's Terminal" shows apple "apple, on this machine only"
 
 flow "a setting of one's own, and one init again"
 echo "alias hi='echo hello from me'" >>"$HOME/.config/one/shell.zsh"
