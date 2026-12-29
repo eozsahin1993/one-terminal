@@ -1189,9 +1189,13 @@ fn a_second_machine_can_go_back_and_is_done() {
     let Some(first) = first() else { return };
     let mut second = lived_in().unwrap();
     second.share_github(&first);
-    init(&second, &["me"], "y\ny\ny\n");
+    let shown = init(&second, &["me"], "y\ny\ny\n");
     let undo = read(&second, ".local/state/one/undo");
+    // Whoever put that copy back would lose the lines that they have added since.
+    let kept = "~/.zshrc as it was here is kept: ";
+    assert!(shown.contains(kept) && !undo.contains(kept), "{undo}");
     for how in [
+        "Take out the section between the two lines with \"one-terminal\" in ~/.zshrc",
         "New: ~/.config/one/shell.zsh",
         "~/.config/herdr/config.toml as it was here is kept: ",
         "rm ~/.config/ghostty/themes/one-terminal",

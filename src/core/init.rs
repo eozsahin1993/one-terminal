@@ -852,9 +852,13 @@ impl Syncing<'_> {
                 copies: Vec::new(),
             };
             let taken = self.take_setup(&mut person, found, &started);
-            // Also if it failed: there may be copies already.
+            // Also if it failed: there may be copies already. Not the one of ~/.zshrc: the section goes
+            // out of that by hand, or else what they have added since would be lost.
+            let zshrcs = format!("{} as it was here ", self.short(zshrc));
             for copy in person.copies.drain(..) {
-                self.undo(SHARED_FILES, &copy)?;
+                if !copy.starts_with(&zshrcs) {
+                    self.undo(SHARED_FILES, &copy)?;
+                }
             }
             taken?;
             if let Some(said) = person.theme {
