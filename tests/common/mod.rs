@@ -94,7 +94,12 @@ mv "$ROOT/brew" "$ROOT/homebrew/bin/brew"
 END"#,
     ),
     ("uname", "echo arm64"),
-    ("osascript", "[ ! -e \"$ROOT/osascript-fails\" ]"),
+    (
+        "osascript",
+        r#"[ ! -e "$ROOT/osascript-fails" ] || exit 1
+        for profile; do :; done
+        case $* in *"set default settings"*) echo "$profile" >"$ROOT/terminal-has" ;; esac"#,
+    ),
     (
         "defaults",
         r#"[ "$2" = com.apple.Terminal ] || exit 9
@@ -110,7 +115,12 @@ END"#,
         "open",
         r#"[ "$1 $2" = "-a Terminal" ] || exit 9
         profile=":Window Settings:$(plutil -extract name raw "$3")"
-        /usr/libexec/PlistBuddy -c "Add '$profile' dict" -c "Merge '$3' '$profile'" "$ROOT/terminal.plist""#,
+        /usr/libexec/PlistBuddy -c "Add '$profile' dict" -c "Merge '$3' '$profile'" "$ROOT/terminal.plist"
+        # One that runs writes its own choice too, whatever it is in the settings by then.
+        [ -e "$ROOT/terminal-has" ] || exit 0
+        for key in Default Startup; do
+          plutil -replace "$key Window Settings" -string "$(cat "$ROOT/terminal-has")" "$ROOT/terminal.plist"
+        done"#,
     ),
 ];
 

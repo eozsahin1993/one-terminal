@@ -43,3 +43,37 @@ fn neovim_starts_without_a_network() {
     let lock = fs::read_to_string(machine.home(".config/nvim/lazy-lock.json")).unwrap();
     assert!(lock.contains("LazyVim"));
 }
+
+#[test]
+fn neovim_gets_the_versions_that_come_with_one() {
+    let machine = Machine::new().with_defaults();
+    if !machine.use_tool("nvim") {
+        return;
+    }
+    // In place of git: each clone is a lazy.nvim that says which plugins are there before it
+    // gets any itself. It keeps to our versions only if LazyVim, which names them, is.
+    machine.program(
+        "git",
+        r#"case "$1" in
+  clone) for to; do :; done
+    mkdir -p "$to/lua/lazy"
+    echo 'return { setup = function()
+      local all = vim.fn.stdpath("data") .. "/lazy/"
+      for _, name in ipairs({ "lazy.nvim", "LazyVim" }) do
+        print(name .. " " .. vim.fn.readfile(all .. name .. "/version")[1])
+      end
+    end }' >"$to/lua/lazy/init.lua" ;;
+  -C) echo "$5" >"$2/version" ;;
+esac"#,
+    );
+    let said = machine.zsh("nvim --headless +qa 2>&1", false);
+    let lock = fs::read_to_string(machine.home(".config/nvim/lazy-lock.json")).unwrap();
+    for name in ["lazy.nvim", "LazyVim"] {
+        let line = lock
+            .lines()
+            .find(|line| line.contains(&format!("\"{name}\"")))
+            .unwrap();
+        let version = line.split('"').nth(9).unwrap();
+        assert!(said.contains(&format!("{name} {version}")), "{said}");
+    }
+}

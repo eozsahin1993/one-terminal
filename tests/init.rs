@@ -149,6 +149,27 @@ fn a_new_machine() {
     assert_eq!(installs.count(), 1, "{calls:?}");
     assert_eq!(machine.zsh("whence -w ll", true), "ll: function\n");
 
+    // What Neovim makes by itself too, but nothing that was there before.
+    let removes = |machine: &Machine| {
+        let undo = read(machine, ".local/state/one/undo");
+        let line = undo
+            .lines()
+            .find_map(|line| line.split_once("that file: rm -rf "));
+        line.map(|(_, paths)| paths.to_string())
+    };
+    assert_eq!(
+        removes(&machine).unwrap(),
+        "~/.local/share/nvim ~/.local/state/nvim ~/.cache/nvim ~/.config/nvim/lazy-lock.json"
+    );
+    let other = Machine::blank().unwrap();
+    write(&other.home(".local/state/nvim/undo/mine"), "");
+    write(&other.home(".cache/nvim/mine"), "");
+    init(&other, &[], "y\ny\n");
+    assert_eq!(
+        removes(&other).unwrap(),
+        "~/.local/share/nvim ~/.config/nvim/lazy-lock.json"
+    );
+
     // Again: Claude Code is there by now, and has no link to the skill yet.
     let before = all(&machine);
     let shown = init(&machine, &[], "n\n");
@@ -274,7 +295,7 @@ fn first() -> Option<Machine> {
     let text = fs::read_to_string(&herdr).unwrap();
     write(
         &herdr,
-        &text.replace("sidebar_width = 28", "sidebar_width = 30"),
+        &text.replace("sidebar_width = 32", "sidebar_width = 30"),
     );
     for (file, line) in [
         (".config/nvim/init.lua", "-- changed\n"),
@@ -685,6 +706,7 @@ fn a_mac_with_nothing_on_it() {
     let shown = init(&machine, &["me"], "y\ny\ny\ny\n");
     assert!(shown.contains("asks for your Mac's password"), "{shown}");
     assert!(shown.contains("Homebrew's own question"), "{shown}");
+    assert!(shown.contains("skip Homebrew's next steps"), "{shown}");
     assert!(
         shown.contains("Done. A new terminal window has it all"),
         "{shown}"
@@ -1178,7 +1200,7 @@ fn an_update_where_one_file_was_changed() {
     init(&first, &["me"], "y\ny\ny\n");
     as_an_older_version(&first);
     let herdr = ".config/herdr/config.toml";
-    let mine = read(&first, herdr).replace("sidebar_width = 28", "sidebar_width = 50");
+    let mine = read(&first, herdr).replace("sidebar_width = 32", "sidebar_width = 50");
     write(&first.home(herdr), &mine);
     let (shown, code) = first.typed(&["pull"], "");
     assert_eq!(code, 0, "{shown}");
@@ -1222,7 +1244,7 @@ fn an_update_where_one_file_was_changed() {
     assert_eq!(code, 0, "{shown}");
     let now = read(&second, herdr);
     assert!(
-        now.contains("sidebar_width = 28") && now.contains("tokyo-night"),
+        now.contains("sidebar_width = 32") && now.contains("tokyo-night"),
         "{now}"
     );
     assert!(

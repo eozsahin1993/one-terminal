@@ -126,7 +126,7 @@ The core knows nothing about the operating system, so another one can be added w
 
 ## Learned from the bash model
 
-- Terminal lets only its own windows change a profile that it already has, or an open window: not a process inside herdr.
+- Terminal lets only its own windows change a profile that it already has, an open window, or which profile new windows get: not a process inside herdr.
 - macOS needs a few seconds to see a font that was just installed.
 - Background jobs can't read `~/Documents`.
 - A push to another machine's checked out folder needs `receive.denyCurrentBranch=updateInstead` there, and fails while that one has changes of its own.

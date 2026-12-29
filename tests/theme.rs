@@ -50,14 +50,22 @@ fn lists_the_themes() {
     assert!(list.contains("\ntokyo-night\n"), "{list}");
     assert!(list.ends_with("\nnow: none chosen. To switch: one theme <theme>\n"));
 
+    // Someone with one Mac has no others.
     write(&machine.setup.folder.join("theme"), "nord\n");
     let list = said(machine.one(&["theme"]));
-    assert!(list.ends_with("\nnow: nord, as on the other machines\n"));
-
+    assert!(list.ends_with("\n\nnow: nord\n"));
     write(&machine.setup.state.join("theme"), "vesper\n");
     let list = said(machine.one(&["theme"]));
-    assert!(list.ends_with("\nnow: vesper, on this machine only. Shared: nord\n"));
+    assert!(list.ends_with("\n\nnow: vesper\n"));
+    assert!(machine.status().starts_with("theme    vesper\n"));
     assert_eq!(machine.calls(), [""; 0]);
+
+    let machine = Machine::synced();
+    let list = said(machine.one(&["theme"]));
+    assert!(list.ends_with("\nnow: tokyo-night, as on the other machines\n"));
+    write(&machine.setup.state.join("theme"), "vesper\n");
+    let list = said(machine.one(&["theme"]));
+    assert!(list.ends_with("\nnow: vesper, on this machine only. Shared: tokyo-night\n"));
 }
 
 #[test]
@@ -81,13 +89,14 @@ fn switches_every_app() {
         "\
 tokyo-night, on this machine only
 herdr        switched, open windows too
-Terminal     switched, for new windows
+Terminal     switched, from its next start
              It has a new profile, One Tokyo Night, and opened a window with it.
              New windows had a profile of your own. To go back to it:
                defaults write com.apple.Terminal 'Default Window Settings' -string 'Basic'
                defaults write com.apple.Terminal 'Startup Window Settings' -string 'Basic'
+             Then quit Terminal and open it again.
              Also kept in {before}
-             For a window that was open: Cmd-I in it, then Profile > One Tokyo Night
+             Until then, in each window: Cmd-I, then Profile > One Tokyo Night
 Neovim       left as it is: it doesn't load the setup that comes with `one`
 Claude Code  your messages follow herdr, through co-herdr
              Open chats too, within a minute, while co-herdr's report is open.
@@ -429,6 +438,27 @@ fn a_profile_is_valid_and_keeps_what_is_no_theme() {
     );
 }
 
+/// It writes its own choice over ours when it takes a profile in.
+#[test]
+fn a_terminal_that_runs_keeps_the_choice() {
+    let machine = Machine::new();
+    write(&machine.path("terminal-has"), "Basic");
+    let switch = |theme: &str| {
+        let mut command = machine.command(&["theme", theme]);
+        said(
+            command
+                .env("TERM_PROGRAM", "Apple_Terminal")
+                .output()
+                .unwrap(),
+        )
+    };
+    assert!(switch("nord").contains("a profile of your own"));
+    let outcome = switch("vesper");
+    assert!(outcome.contains("a new profile, One Vesper"), "{outcome}");
+    assert!(!outcome.contains("a profile of your own"), "{outcome}");
+    assert_eq!(terminal(&machine, "Default Window Settings"), "One Vesper");
+}
+
 #[test]
 fn open_windows_change_only_from_terminal_itself() {
     let machine = Machine::new();
@@ -443,12 +473,13 @@ fn open_windows_change_only_from_terminal_itself() {
         "{outcome}"
     );
     assert!(!outcome.contains("Cmd-I"), "{outcome}");
-    assert!(
-        machine
-            .calls()
-            .iter()
-            .any(|call| call.starts_with("osascript"))
-    );
+    // Also which profile new windows get: a Terminal that runs doesn't read its settings again.
+    let calls = machine.calls().join("\n");
+    assert!(calls.contains("osascript"), "{calls}");
+    for choice in ["default", "startup"] {
+        let set = format!("set {choice} settings to settings set profile");
+        assert!(calls.contains(&set), "{calls}");
+    }
 
     let outcome = switch("vesper", &[in_terminal, ("HERDR_ENV", "1")]);
     assert!(outcome.contains("Cmd-I"), "{outcome}");

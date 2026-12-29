@@ -73,7 +73,7 @@ Nothing runs in the background: things happen when you ask for them.
   <img src="docs/pictures/themes.webp" width="100%" alt="The same code in Neovim in six themes: tokyo-night, catppuccin, gruvbox, nord, rose-pine and everforest.">
 </p>
 
-`one theme gruvbox` changes herdr, Terminal, Neovim and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim follow at once, and those of Terminal too if you run it outside herdr.
+`one theme gruvbox` changes herdr, Terminal, Neovim and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim follow at once, and those of Terminal too if you run it outside herdr. In herdr, Terminal has it from its next start.
 
 All 49 are dark. They are the work of [their authors](themes/LICENSES.md), and only those with an open license are in here.
 

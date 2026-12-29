@@ -9,29 +9,33 @@ if not vim.uv.fs_stat(lock) then
   vim.uv.fs_copyfile(here .. "/lazy-lock.json", lock)
 end
 
-local lazy = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not vim.uv.fs_stat(lazy) then
-  local ok, versions = pcall(function()
-    return vim.json.decode(table.concat(vim.fn.readfile(lock), "\n"))
-  end)
-  local version = ok and versions["lazy.nvim"] and versions["lazy.nvim"].commit or "stable"
-  -- In a folder beside it first: one that is only half there would never be mended.
-  local new = lazy .. ".new"
-  vim.fn.delete(new, "rf")
-  local said = vim.fn.system({
-    "git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", "https://github.com/folke/lazy.nvim.git", new,
-  })
-  if vim.v.shell_error == 0 then
-    said = vim.fn.system({ "git", "-C", new, "checkout", "--quiet", version })
-  end
-  if vim.v.shell_error ~= 0 then
+-- lazy.nvim, and LazyVim too: it names most of the plugins. lazy.nvim forgets the versions of those
+-- that it doesn't know of yet when it gets LazyVim itself.
+local plugins = vim.fn.stdpath("data") .. "/lazy/"
+local ok, versions = pcall(function()
+  return vim.json.decode(table.concat(vim.fn.readfile(lock), "\n"))
+end)
+for name, fallback in pairs({ ["lazy.nvim"] = "stable", LazyVim = "origin/HEAD" }) do
+  local folder = plugins .. name
+  if not vim.uv.fs_stat(folder) then
+    local version = ok and versions[name] and versions[name].commit or fallback
+    local repo = "https://github.com/" .. (name == "LazyVim" and "LazyVim/" or "folke/") .. name .. ".git"
+    -- In a folder beside it first: one that is only half there would never be mended.
+    local new = folder .. ".new"
     vim.fn.delete(new, "rf")
-    vim.notify("Couldn't get Neovim's plugins, so this is plain Neovim. The next start tries again.\n" .. said, vim.log.levels.WARN)
-    return
+    local said = vim.fn.system({ "git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", repo, new })
+    if vim.v.shell_error == 0 then
+      said = vim.fn.system({ "git", "-C", new, "checkout", "--quiet", version })
+    end
+    if vim.v.shell_error ~= 0 then
+      vim.fn.delete(new, "rf")
+      vim.notify("Couldn't get Neovim's plugins, so this is plain Neovim. The next start tries again.\n" .. said, vim.log.levels.WARN)
+      return
+    end
+    vim.uv.fs_rename(new, folder)
   end
-  vim.uv.fs_rename(new, lazy)
 end
-vim.opt.rtp:prepend(lazy)
+vim.opt.rtp:prepend(plugins .. "lazy.nvim")
 
 local spec = {
   { "LazyVim/LazyVim", import = "lazyvim.plugins" },

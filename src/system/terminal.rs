@@ -2,6 +2,8 @@
 //!
 //! Only Terminal itself can change a profile that it has, or an open window. So a theme's profile
 //! is made once, as a file that Terminal takes in, and then only the choice of profile is changed.
+//! It reads that choice only when it starts, and writes its own over it when it takes a profile in:
+//! so if it runs, it has to be told as well.
 //! They have names of their own, starting with "One": the person's profiles stay as they are.
 
 use std::env;
@@ -44,9 +46,12 @@ const WITHOUT_PATH: &str = "/usr/bin:/bin";
 /// How long Terminal may take, to take a profile in or to change its windows.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// For new windows, and those that are open.
 const CHANGE_WINDOWS: &str = r#"
 on run {profile}
   tell application "Terminal"
+    set default settings to settings set profile
+    set startup settings to settings set profile
     repeat with aWindow in windows
       repeat with aTab in tabs of aWindow
         set current settings of aTab to settings set profile
@@ -89,7 +94,7 @@ impl App for Terminal {
              case $(defaults read {DOMAIN} '{}' 2>/dev/null) in\n    \
              'One '*)\n      \
              sh '{before}'\n      \
-             echo 'Terminal: new windows have your own profile again. For an open one: Cmd-I, then Profile.'\n      \
+             echo 'Terminal: quit it and open it again, and it has your own profile.'\n      \
              ;;\n  \
              esac\n\
              fi",
@@ -157,8 +162,8 @@ impl App for Terminal {
         };
         let mut took = Took::new(match (windows_too, switched) {
             (true, _) => "switched, open windows too",
-            (false, true) => "switched, for new windows",
-            (false, false) => "has it already, for new windows",
+            (false, true) => "switched, from its next start",
+            (false, false) => "has it already, from its next start",
         });
         if is_new {
             took = took.note(format!(
@@ -170,11 +175,12 @@ impl App for Terminal {
             for command in back {
                 took = took.note(format!("  {command}"));
             }
+            took = took.note("Then quit Terminal and open it again.");
             took = took.note(format!("Also kept in {}", kept.display()));
         }
         if !windows_too {
             took = took.note(format!(
-                "For a window that was open: Cmd-I in it, then Profile > {profile}"
+                "Until then, in each window: Cmd-I, then Profile > {profile}"
             ));
         }
         if !system.has(FONT_TOOL) {

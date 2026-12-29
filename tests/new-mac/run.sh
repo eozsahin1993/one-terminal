@@ -1,0 +1,279 @@
+#!/bin/bash
+# What someone with a new Mac goes through, for real: Homebrew, Terminal, herdr, Neovim, and all of
+# it taken away again. Only for a machine that is thrown away: .github/workflows/new-mac.yml.
+#
+#   run.sh <one> <folder>    the program, and where the texts and pictures go
+#
+# It goes on after something that fails, so that one run says as much as it can. The pictures are
+# worth a look also if all is well: nothing here can tell if something looks odd.
+set -uo pipefail
+if [[ ${RUNNER_ENVIRONMENT-} != github-hosted && ! -e ${HOME:?}/.thrown-away ]]; then
+  echo "run.sh changes Terminal's settings, installs with Homebrew and deletes files: not here" >&2
+  exit 2
+fi
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+one=$HOME/.local/bin/one
+mkdir -p "$HOME/.local/bin"
+cp "$1" "$one"
+failed=0
+
+# --- What it says
+
+say() { printf '%s\n' "$*" | tee -a "$out/report.txt"; }
+flow() { say "" "== $*"; }
+# check <what should be> <command>...
+check() {
+  local what=$1 said
+  shift
+  if said=$("$@" 2>&1); then
+    say "ok      $what"
+  else
+    say "FAILED  $what"
+    [[ -z $said ]] || say "        ${said//$'\n'/$'\n        '}"
+    failed=$((failed + 1))
+  fi
+}
+picture() { screencapture -x "$out/$1.png" || say "no picture: $1"; }
+
+# --- Windows of Terminal
+
+# start_window <name> <rows>x<columns>, or - for a new one's <command>...: as someone's own shell
+# there would run it.
+start_window() {
+  local name=$1 size=$2 file=$out/$1.command
+  shift 2
+  {
+    echo '#!/bin/bash'
+    [[ $size == - ]] || printf "printf '\\\\e[8;%s;%st'; sleep 1\n" "${size%x*}" "${size#*x}"
+    echo clear
+    printf '%q ' "$@"
+    [[ $name != profile ]] || printf '>%q 2>&1' "$out/$name.said"
+    printf '\necho $? >%q\n' "$out/$name.code"
+  } >"$file"
+  chmod +x "$file"
+  rm -f "${out:?}/${name:?}.code"
+  open -a Terminal "$file"
+}
+# wait_window <name> <seconds>: for its end. Takes the pictures that person.exp wants.
+wait_window() {
+  local name=$1 end=$((SECONDS + $2)) wanted number
+  while [[ ! -e $out/$name.code ]] && ((SECONDS < end)); do
+    for wanted in "$out/$name.log."*.wanted; do
+      [[ -e $wanted ]] || continue
+      number=${wanted%.wanted}
+      sleep 0.5
+      picture "$name-${number##*.}"
+      rm "${wanted:?}"
+    done
+    sleep 0.2
+  done
+  sleep 0.5
+  picture "$name-end"
+  check "$name is done in time" test -e "$out/$name.code"
+}
+# person <name> <seconds> answer|type <what>...: in a window of its own, with someone at its keys.
+# <seconds> is how long nothing may happen in it.
+person() {
+  local name=$1 seconds=$2
+  shift 2
+  start_window "$name" - "$here/person.exp" "$out/$name.log" "$seconds" "$@"
+  wait_window "$name" 1500
+}
+# What was on the screen, without the codes for colors and the cursor
+plain() {
+  perl -pe 's/\e\][^\a\e]*(\a|\e\\)//g; s/\e[\[(][0-9;?<>=]*[a-zA-Z]//g; s/\e[=>78]//g; s/.\x08//g; s/\r//g' "$out/$1.log"
+}
+shows() { plain "$1" | grep -F -- "$2" || { plain "$1" | tail -25 && false; }; }
+shows_no() { ! plain "$1" | grep -F -- "$2"; }
+# All before the first prompt. zsh itself starts with a % and spaces, which it then writes over.
+starts_quietly() { is "$(plain "$1" | sed '/❯/,$d' | grep -vE '^%? *$|^~ *$')" ""; }
+
+# --- What it looks at
+
+is() { [[ $1 == "$2" ]] || { echo "it is: $1, and not: $2" && false; }; }
+# until_true <seconds> <command>...
+until_true() {
+  local end=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    ((SECONDS < end)) || return 1
+    sleep 1
+  done
+}
+# What Terminal says of a new window. Its settings alone don't tell: it reads them when it starts.
+window_has() {
+  start_window profile - osascript -e \
+    'tell application "Terminal" to get name of current settings of selected tab of front window'
+  until_true 15 test -e "$out/profile.code"
+  is "$(cat "$out/profile.said")" "$1"
+}
+# From one of its own windows: nothing else may tell it to without a question.
+restart_terminal() {
+  start_window quit - perl -MPOSIX -e \
+    'exit if fork; setsid; sleep 3; exec "osascript", "-e", "quit application \"Terminal\""'
+  sleep 4
+  check "Terminal quits" until_true 20 terminal_is_off
+  open -a Terminal
+  sleep 4
+}
+terminal_is_off() { ! pgrep -x Terminal; }
+profile() { defaults read com.apple.Terminal 'Default Window Settings' 2>/dev/null || echo "none chosen"; }
+has_profile() { is "$(profile)" "$1"; }
+has_all_tools() { "$one" status --json | grep -F '"missing_tools":[]' || { "$one" status && false; }; }
+# What this could have made in the home folder
+listing() {
+  (cd "$HOME" && find . -maxdepth 5 \( -path ./Library -o -path ./work -o -path ./actions-runner -o \
+    -path './.local/share/nvim/*' \) -prune -o -print | sort)
+}
+# Asks the open Neovim. Not for long: one that waits for a key doesn't answer.
+vim() { perl -e 'alarm 10; exec @ARGV' nvim --server "$out/nvim.sock" --remote-expr "$1"; }
+vim_quiet() { ! vim 'execute("messages")' | tee "$out/nvim-messages.txt" | grep -iE 'error|E[0-9]+:|fail'; }
+vim_colors() { is "$(vim g:colors_name)" "$1"; }
+vim_has_plugins() { [[ $(vim "luaeval('_G.one_ready and _G.one_ready() or 0')" 2>/dev/null) == 1 ]]; }
+herdrs_pane() { herdr pane list | grep -oE '"pane_id": ?"[^"]+"' | head -1 | cut -d'"' -f4; }
+# herdr's config without the part with the theme, which `one` writes at its end
+herdrs_own() {
+  is "$(sed '/^# From `one theme`/,$d' "$HOME/.config/herdr/config.toml")" \
+    "$(cat "$HOME/.local/state/one/defaults/.config/herdr/config.toml")"
+}
+
+flow "before"
+listing >"$out/home-before.txt"
+open -a Terminal
+sleep 5
+picture before
+before=$(profile)
+defaults export com.apple.Terminal - >"$out/terminal-before.plist"
+say "macOS $(sw_vers -productVersion), Terminal's profile: $before"
+
+flow "one init, on a Mac without Homebrew"
+start=$SECONDS
+person init 600 answer "$one" init
+say "it took $((SECONDS - start)) seconds"
+check "one init gets to its end" shows init "Done. A new terminal window has it all."
+PATH=${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH
+check "Terminal's settings have the theme" has_profile "One Tokyo Night"
+check "nothing is missing" has_all_tools
+check "co-herdr is there" test -x "$HOME/.local/bin/coh"
+defaults export com.apple.Terminal - >"$out/terminal-after.plist"
+cp "$HOME/.local/state/one/undo" "$out/undo.txt"
+
+flow "a new window"
+open -a Terminal "$HOME"
+sleep 5
+picture new-window
+check "it has the theme" window_has "One Tokyo Night"
+person day 40 type 'one status #picture' \
+  'mkdir -p ~/code/hello && cd ~/code/hello && git init -q' \
+  "printf '// says hello\\nfn main() {\\n    println!(\"hello\");\\n}\\n' >main.rs" \
+  'll' 'bat main.rs #picture' 'one theme' 'one theme nord #picture' 'cd' 'z hello' 'pwd' \
+  'one status #picture'
+check "the shell starts without a word" starts_quietly day
+check "one status is all well" shows day "tools    all installed"
+check "one theme switches" shows day "nord, on this machine only"
+check "open windows too" shows day "switched, open windows too"
+check "nothing failed" shows_no day "failed"
+check "no command is missing" shows_no day "command not found"
+check "z finds the folder" shows day "$HOME/code/hello"
+check "new windows have nord" window_has "One Nord"
+check "nobody is told again to go back to a profile of their own" shows_no day "a profile of your own"
+
+flow "Neovim"
+start=$SECONDS
+ready='lua _G.one_ready = function() for _, p in pairs(require("lazy.core.config").plugins) do if not p._.installed then return 0 end end return 1 end'
+start_window nvim 40x130 bash -c "cd ~/code/hello && nvim --listen '$out/nvim.sock' -c '$ready' main.rs"
+sleep 5
+picture nvim-first
+check "it gets its plugins" until_true 120 vim_has_plugins
+say "after $((SECONDS - start)) seconds"
+sleep 40
+picture nvim-ready
+check "it says nothing of an error" vim_quiet
+check "it has the theme" vim_colors aether
+"$one" theme tokyo-night >"$out/theme-with-nvim.txt" 2>&1
+sleep 3
+check "an open window follows the theme" vim_colors tokyonight-night
+vim 'feedkeys("q")' >/dev/null 2>&1 # closes the list of plugins
+sleep 1
+picture nvim-theme
+vim 'execute("qa!")' >/dev/null 2>&1
+wait_window nvim 20
+check "the versions of the plugins are still ours" \
+  cmp "$HOME/.config/nvim/lazy-lock.json" "$HOME/.local/share/one/defaults/nvim/lazy-lock.json"
+start_window nvim-again 40x130 bash -c "cd ~/code/hello && nvim --listen '$out/nvim.sock' main.rs"
+sleep 6
+picture nvim-again
+check "the second start says nothing of an error" vim_quiet
+vim 'execute("qa!")' >/dev/null 2>&1
+wait_window nvim-again 20
+
+flow "herdr"
+start_window herdr-small - herdr
+sleep 6
+picture herdr-small
+start_window herdr 45x150 herdr
+sleep 5
+check "it runs" until_true 20 herdr workspace list
+pane=$(herdrs_pane)
+herdr pane run "$pane" 'cd ~/code/hello && ll && one theme nord'
+sleep 6
+picture herdr-theme
+herdr pane run "$pane" 'clear; nvim main.rs'
+sleep 6
+picture herdr-nvim
+herdr pane send-keys "$pane" Escape
+herdr pane send-text "$pane" ':qa!'
+herdr pane send-keys "$pane" Enter
+sleep 2
+# A theme that is new to Terminal, which opens a window for it.
+herdr pane run "$pane" 'one theme catppuccin'
+sleep 8
+herdr pane read "$pane" --source recent-unwrapped --lines 80 >"$out/herdr-pane.txt"
+check "one theme works in it" grep -F "catppuccin, on this machine only" "$out/herdr-pane.txt"
+check "herdr takes the theme" grep -E '^herdr +switched' "$out/herdr-pane.txt"
+check "its config is fine" herdr config check
+check "only the theme is changed in its config" herdrs_own
+herdr server stop
+wait_window herdr 20
+restart_terminal
+check "Terminal has the theme from its next start, as one theme says in herdr" window_has "One Catppuccin"
+
+flow "a setting of one's own, and one init again"
+echo "alias hi='echo hello from me'" >>"$HOME/.config/one/shell.zsh"
+sed -i '' 's/^sidebar_width = .*/sidebar_width = 40/' "$HOME/.config/herdr/config.toml"
+person again 120 answer "$one" init
+check "it is set up already" shows again "this machine is set up already"
+person own 30 type 'hi' 'one diff' 'one theme shared' 'one status #picture'
+check "one's own short command works" shows own "hello from me"
+check "herdr's own setting stays" grep -x 'sidebar_width = 40' "$HOME/.config/herdr/config.toml"
+check "back to the theme of the setup" window_has "One Tokyo Night"
+
+flow "taking it away, as ~/.local/state/one/undo says"
+cp "$HOME/.local/state/one/undo" "$out/undo.txt"
+sed -i '' '/^# >>> one-terminal/,/^# <<< one-terminal/d' "$HOME/.zshrc"
+# The commands in it, in its order. The one at its top is for the end, as it says there.
+sed '1,/^## /d' "$out/undo.txt" | grep -oE '(^ *|: )(rm|defaults|brew uninstall) .*' |
+  sed 's/^[: ]*//' >"$out/undo-commands.txt"
+sed -n 's/^Last of all, .*: \(rm .*\)/\1/p' "$out/undo.txt" >>"$out/undo-commands.txt"
+while IFS= read -r command; do
+  check "$command" /bin/zsh -c "$command"
+done <"$out/undo-commands.txt"
+restart_terminal
+check "Terminal is as before" window_has "$before"
+open -a Terminal "$HOME"
+sleep 4
+picture gone-window
+person gone 20 type 'printenv PATH' 'which nvim herdr starship #picture'
+check "the shell has nothing to complain about" shows_no gone "no such file"
+listing >"$out/home-after.txt"
+diff "$out/home-before.txt" "$out/home-after.txt" | grep '^[<>]' >"$out/home-left.txt"
+say "still in the home folder: see home-left.txt, $(grep -c '' "$out/home-left.txt") lines"
+
+for log in "$out"/*.log; do
+  name=$(basename "$log" .log)
+  plain "$name" >"$out/$name.txt"
+done
+say "" "$failed failed"
+((failed == 0))

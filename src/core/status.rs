@@ -137,7 +137,8 @@ impl Status {
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match (&self.own_theme, &self.shared_theme) {
-            (Some(own), Some(shared)) if own != shared => {
+            // Without syncing there are no others.
+            (Some(own), Some(shared)) if own != shared && self.sync != Sync::Off => {
                 writeln!(f, "theme    {own} on this machine, {shared} on the others")?
             }
             (Some(theme), _) | (None, Some(theme)) => writeln!(f, "theme    {theme}")?,

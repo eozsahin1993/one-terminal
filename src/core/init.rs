@@ -42,6 +42,14 @@ const SKILL_LINK: &str = ".claude/skills/one";
 
 /// In the state folder: what `one init` did, and how to undo it.
 const UNDO: &str = "undo";
+const NEOVIMS: &str = ".config/nvim/init.lua";
+/// What Neovim makes with that file, by itself: its plugins, above all.
+const NEOVIMS_OWN: [&str; 4] = [
+    ".local/share/nvim",
+    ".local/state/nvim",
+    ".cache/nvim",
+    ".config/nvim/lazy-lock.json",
+];
 pub(super) const COLORS: &str = "## Colors";
 pub(super) const NEW_FILES: &str = "## New files, with what you have added since";
 const SHARED_FILES: &str = "## Files from your shared setup. Delete the new ones, and put the copies back: of each file the first, which is the oldest";
@@ -727,6 +735,9 @@ impl Syncing<'_> {
             }
             // Before it's done, here and below: or else a stop in between would leave it unsaid.
             self.undo(NEW_FILES, &format!("rm ~/{path}"))?;
+            if path == NEOVIMS {
+                self.undo_neovims_own()?;
+            }
             match defaults::put_start(self.setup, start) {
                 Ok(true) => started.push(path),
                 Ok(false) => {}
@@ -1066,6 +1077,23 @@ impl Syncing<'_> {
             Err(error) if error.kind() != ErrorKind::NotFound => Err(at(&file, error)),
             _ => Ok(()),
         }
+    }
+
+    /// Only what isn't there yet: the rest is of someone who had Neovim before.
+    fn undo_neovims_own(&self) -> io::Result<()> {
+        let new: Vec<String> = NEOVIMS_OWN
+            .iter()
+            .filter(|path| self.setup.home.join(path).symlink_metadata().is_err())
+            .map(|path| format!(" ~/{path}"))
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let how = format!(
+            "What Neovim gets by itself with that file: rm -rf{}",
+            new.concat()
+        );
+        self.undo(NEW_FILES, &how)
     }
 
     /// Notes which of the tools came that were being installed.

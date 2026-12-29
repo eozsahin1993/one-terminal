@@ -179,6 +179,8 @@ pub fn list(setup: &Setup) -> io::Result<String> {
         .collect();
     list += "\n";
     list += &match (setup.own_theme()?, setup.shared_theme()?) {
+        // Without syncing there are no other machines.
+        (Some(theme), _) | (None, Some(theme)) if !setup.is_shared() => format!("now: {theme}\n"),
         (Some(own), Some(shared)) => {
             format!("now: {own}, on this machine only. Shared: {shared}\n")
         }

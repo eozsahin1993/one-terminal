@@ -39,7 +39,7 @@ Each file has one owner. `one` writes files of its own and has the app load them
 
 | App | What `one` changes |
 |---|---|
-| Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
+| Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get: in Terminal's settings, which it reads when it starts, and by telling a Terminal that runs, or else that writes its own choice over it. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
 | herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
 | Neovim | nothing of the person's: it writes a file of its own, which the setup that comes with `one` loads and watches |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
@@ -107,6 +107,8 @@ The first version was a model in bash: a clone of the person's repo, with links 
 ## To try `one` by hand
 
 **A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
+
+**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, Neovim, herdr and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
 
 `one` leaves Terminal alone if `HOME` isn't the account's own home folder and one of the first three is macOS's own (`reaches_past_home` in `terminal.rs`). That is for the time when someone forgets, not instead of the stand-ins.
 
