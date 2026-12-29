@@ -39,7 +39,7 @@ Each file has one owner. `one` writes files of its own and has the app load them
 
 | App | What `one` changes |
 |---|---|
-| Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
+| Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get: in Terminal's settings, which it reads when it starts, and by telling a Terminal that runs, or else that writes its own choice over it. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
 | herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
 | Neovim | nothing of the person's: it writes a file of its own, which the setup that comes with `one` loads and watches |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
