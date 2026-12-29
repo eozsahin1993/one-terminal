@@ -2075,6 +2075,24 @@ fn heel_counts_by_its_old_name_too() {
 }
 
 #[test]
+fn heels_clone_has_only_main() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let half = machine.setup.state.join("co-herdr.new");
+    write(&half.join("install.sh"), "");
+    init(&machine, &[], "y\ny\nn\n");
+    let branches = "git -C ~/.local/share/heel branch --all --format='%(refname)'";
+    let output = machine.shell(branches);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "refs/heads/main\nrefs/remotes/origin/main\n",
+        "{output:?}"
+    );
+    assert!(!half.exists());
+}
+
+#[test]
 fn a_clone_from_when_heel_was_co_herdr_stays_where_it_is() {
     let Some(machine) = Machine::blank() else {
         return;

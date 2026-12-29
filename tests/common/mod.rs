@@ -291,6 +291,8 @@ impl Machine {
         self.git(&folder, &["init", "-q", "-b", "main"]);
         self.git(&folder, &["add", "-A"]);
         self.git(&folder, &["commit", "-q", "-m", "x"]);
+        // What a clone gets that doesn't ask for main
+        self.git(&folder, &["checkout", "-q", "-b", "unmerged"]);
     }
 
     /// A Mac out of the box: no Homebrew, and no git but the one that opens a window.

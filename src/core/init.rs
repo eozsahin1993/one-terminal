@@ -1124,8 +1124,12 @@ impl Syncing<'_> {
             // Beside its place first: half a clone would be in the way the next time.
             let new = self.setup.state.join("heel.new");
             remove(&new)?;
+            remove(&self.setup.state.join("co-herdr.new"))?; // from when it was called that
+            // As its get.sh does. A branch that GitHub no longer has would keep `heel uninstall` from
+            // taking the folder away.
             let mut clone = Command::new("git");
-            clone.args(["clone", "--quiet", HEELS_CODE]).arg(&new);
+            clone.args(["clone", "--quiet", "--single-branch", "--branch", "main"]);
+            clone.arg(HEELS_CODE).arg(&new);
             run(&mut clone, "getting Heel")?;
             if let Some(parent) = folder.parent() {
                 fs::create_dir_all(parent)?;
