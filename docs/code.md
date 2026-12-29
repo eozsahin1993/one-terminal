@@ -5,7 +5,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | Where | What |
 |---|---|
 | `src/main.rs` | the commands: one line in `run` and one in `HELP` for each |
-| `src/core/` | the setup, and one file per command or topic. `init.rs` and `zshrc.rs` set a machine up. `System` is all it asks of an operating system |
+| `src/core/` | the setup, and one file per command or topic. `init.rs` and `zshrc.rs` set a machine up, and `first_version.rs` replaces the bash model. `System` is all it asks of an operating system |
 | `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
 | `src/system/` | one file per operating system |
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
@@ -24,6 +24,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.local/state/one/nvim.lua` | the theme for Neovim |
 | `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
 | `~/.local/state/one/defaults/` | the files that `one` started here, as it put them there last, to tell whether the person has changed them |
+| `~/.local/state/one/switch-back` | only on a machine that had the first version: puts that back. `switch-begun` is there while `one init` replaces it, and `switch-back-begun` while the script puts it back |
 | `~/.local/state/one/undo` | what `one init` did here, and how to undo it, each part noted right before it's done |
 | `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
@@ -75,25 +76,32 @@ Tests with files put in place need the real chezmoi: on the `PATH`, or `ONE_TEST
 - **Installing** (`src/system/mac.rs`): one call of `brew install` for the tools of `one`, then one for each of the person's own, as a wrong name stops a whole call. Homebrew is told not to upgrade what is there, but may upgrade a library that a new tool needs.
 - **A Mac with nothing on it** (`get_basics` in `init.rs`, `offer` and `get` in `mac.rs`): asked and done before all else, as the plan needs git. Homebrew's installer is loaded whole before any of it runs, and gets the terminal for its questions. Its folder is on `one`'s own `PATH` from the start, for both chips, so no new shell is needed. Without Homebrew or git, what needs them goes to `later` in the plan.
 - **The font**: macOS needs a few seconds to see it, so this asks macOS for it until it's there.
-- **`~/.zshrc`** (`zshrc.rs`): or the one in `$ZDOTDIR`, if that is in the home folder.
+- **`~/.zshrc`** (`zshrc.rs`): or the one in `$ZDOTDIR`. If that is outside of the home folder, `one` leaves it alone and shows the lines.
 
 `one pull` installs too, with the same code.
 
-### On a Mac with the bash model
+### On a Mac with the first version
 
-`one init` stops there, as `~/.zshrc` loads that model's `shell/one.zsh`. To take its place (found by looking, 2026-12-28):
+The first version was a model in bash: a clone of the person's repo, with links that lead into it. `one init` takes its place. All of that is in `src/core/first_version.rs`, with the script `switch-back.sh` and `tests/first_version.rs`. It can go, with what uses it, once nobody has that version any more.
 
-| There | What it means |
+| There | What `one init` does with it |
 |---|---|
-| the last line of `~/.zshrc` loads `shell/one.zsh` from the clone, and ends with `# one-terminal` | it has to go when our section comes: it puts `~/.local/bin` first on the `PATH`, and sets starship's config, fzf's options and the short commands |
-| `~/.local/bin/one` is a link into the clone | the same name as ours, and it comes first on the `PATH` |
-| `~/.config/herdr/config.toml` is a link to `my/herdr.toml` | `one theme` would write through it, into a file that the clone has under git |
-| `~/.config/nvim` is a link to `my/nvim` | counts as the person's own, so ours isn't started, and `one theme` doesn't reach it. As links, neither this nor herdr's config syncs, but `one init` can put copies in their place |
-| `~/.claude/co-herdr/settings.md` is a link to `my/co-herdr.md` | stays |
-| `my/shell.zsh`, `my/starship.toml`, `my/Brewfile` | become `~/.config/one/shell.zsh`, `starship.toml` and `tools` |
-| the theme is in a comment in `my/herdr.toml`: as committed the shared one, and in the file this machine's own | become `~/.local/state/one/theme` and `~/.config/one/theme`. Some of its themes aren't in ours |
-| Terminal's profiles are named after the theme alone | ours start with `One `, so both can be there |
-| `<name>.before-setup` beside each link | what was there before the model |
+| the clone | only reads it. It stays as it is, for the way back |
+| the line in `~/.zshrc` that loads `shell/one.zsh` | our section takes its place. **This comes last**: until then, each new window is as before. If that line does more than `source` or `.` that file, or another line names the file too, `one init` shows the lines and changes nothing: what is around them might not work without them, and the way back knows of one line only |
+| `~/.local/bin/one`, a link | becomes this program, noted as `install.sh` does, so that it can update it. If `one` is somewhere else on the `PATH`, the link just goes |
+| `~/.config/herdr/config.toml`, a link to `my/herdr.toml` | a file with the same in it. The theme part is written as `one theme` does, if that gives the same colors. Any other stays as it is |
+| `~/.config/nvim`, a link to `my/nvim` | ours, if nothing was changed in it. Or else a copy |
+| `~/.claude/co-herdr/settings.md`, a link | a file with the same in it. It doesn't sync, as `one` didn't start it |
+| `my/shell.zsh`, `my/starship.toml`, `my/Brewfile` | only what the person added goes to `~/.config/one/`. The rest comes with `one` |
+| the theme's name, in a comment in `my/herdr.toml` | as committed it's the shared one, and in the file this machine's own |
+| Terminal | nothing, now or at a later `one init`. Which profile new windows have was the person's choice: `App::own_choice` |
+| `git pull` | does what it did: `~/.config/git/config` starts without our lines for it (`PULL`), so it counts as changed, and syncs |
+
+- **The way back** is `~/.local/state/one/switch-back`, written before anything else changes, with all that it needs in it. It runs without `one`, also after a switch that was stopped halfway, and can be stopped itself. It deletes nothing: what is in the way goes to the next folder in `kept/`. With it, `one`'s own records go there too, or else a second switch would take all that for deleted. If it can't write to `~/.zshrc`, it says so and stops before anything is changed.
+- **The switch, stopped halfway**: `switch-begun` is there until its end. `one init` goes on, and other commands that change something say so and stop.
+- **The way back, stopped halfway**: `switch-back-begun` is there until its end. All commands that change something stop, `one init` too, and say to run the script again: a link that is gone and not back yet looks like one that never was, and only the script knows of it.
+- **The repo**: a Mac with the first version can't use the new form, and breaks at its next `one pull`. So `one init` first replaces the first version on each machine without the repo, and `one init <repo>` asks if that is done. A repo of the first version counts as a setup with nothing in it (`Git::files`): the first `one push` takes its files out, on top of its history.
+- **Before the clone is deleted**, restart the Mac once. What was started from an old window, as herdr, still hands on where the first version's prompt is.
 
 ## To try `one` by hand
 

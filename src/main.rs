@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Herdr, Neovim};
 use one_terminal::core::{
-    App, Person, Setup, Status, Syncing, Yes, list, status, switch, themes_json,
+    App, Person, Setup, Status, Syncing, Yes, first_version, list, status, switch, themes_json,
 };
 use one_terminal::system::{Mac, Terminal};
 
@@ -94,6 +94,7 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
 
 fn switch_theme(name: &str) -> io::Result<ExitCode> {
     let setup = setup()?;
+    first_version::check_done(&setup)?;
     let switched = with_apps(&setup, |apps| switch(&setup, &Mac::here(), apps, name))?;
     print(&switched.to_string())?;
     Ok(if switched.all_well() {

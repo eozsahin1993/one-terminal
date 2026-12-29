@@ -131,6 +131,16 @@ The core knows nothing about the operating system, so another one can be added w
 - Background jobs can't read `~/Documents`.
 - A push to another machine's checked out folder needs `receive.denyCurrentBranch=updateInstead` there, and fails while that one has changes of its own.
 
+## From the bash model
+
+How it works: [code.md](code.md).
+
+- It looks the same after the switch as before, and one command goes back: `sh ~/.local/state/one/switch-back`. That also works if the switch was stopped halfway, and what was changed since is kept.
+- **Decided by the coordinator, from the plan in #11:** first `one init` on each Mac, without the repo. Only once all have it, `one init <GitHub name>` on each, which puts the new form into the repo as one more commit. In between, they don't sync with each other: a Mac on the bash model can't use the new form, and the repo can't hold both.
+- What the person never changed there isn't taken along, as it comes with `one`.
+- Terminal isn't touched until the person chooses a theme.
+- co-herdr's settings stay on each Mac.
+
 ## Later
 
 - Once sync works, `one` should be able to replace a dotfiles repo as well, and take over someone's own chezmoi repo. That needs settings that go to some machines only, and templates and scripts, which `one pull` refuses for now.
@@ -139,4 +149,4 @@ The core knows nothing about the operating system, so another one can be added w
 
 - A server that `one push` can't ask without a login, such as one that is only reached over SSH: it can't tell if the repo is public there. For now it says so, and asks as always. For all others it asks for the repo as a stranger would, and refuses if it gets it.
 - Whether `one pull` shows what is new before it runs: the proposal under Sync.
-- How the bash model is replaced without a gap. What `one init` would meet there: [code.md](code.md).
+- On a Mac that comes from the bash model, whether `git pull` rebases as on any other. Until the user says so, it does what it did there.

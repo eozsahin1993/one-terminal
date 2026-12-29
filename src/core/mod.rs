@@ -4,6 +4,7 @@ mod chezmoi;
 pub mod defaults;
 mod diff;
 mod files;
+pub mod first_version;
 mod git;
 mod init;
 mod json;

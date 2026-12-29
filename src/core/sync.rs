@@ -27,7 +27,7 @@ use super::git::{Git, Public, SERVER};
 use super::merge::{Merged, merge};
 use super::setup::{entries, is_base, tools_with};
 use super::theme::{SHARED, Theme, switch};
-use super::{App, Setup, System, chezmoi, defaults, keys, place, plain};
+use super::{App, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
@@ -35,7 +35,7 @@ const UNFINISHED: &str = "refs/one/unfinished";
 const SENDING: &str = "refs/one/sending";
 
 pub(super) const THEME: &str = ".config/one/theme";
-const TOOLS: &str = ".config/one/tools";
+pub(super) const TOOLS: &str = ".config/one/tools";
 
 /// The one tool with an installer of its own.
 pub(super) const CO_HERDR: &str = "co-herdr";
@@ -667,6 +667,12 @@ impl Syncing<'_> {
         let refs = self.settle(person)?;
         let server = refs.get(SERVER);
         match (refs.get(BASE), server) {
+            // Of the first version it takes nothing over, but the history goes on.
+            (None, Some(server)) if git.has_first_version(server)? => {
+                person.say(
+                    "The first version's files go from your setup repo. Its history stays\n",
+                )?;
+            }
             (None, Some(_)) => {
                 return Err(io::Error::other(
                     "this machine doesn't have your shared setup yet. First: one pull",
@@ -971,6 +977,7 @@ impl Syncing<'_> {
     /// Before anything that changes something. Only one `one` at a time, until the lock is dropped.
     pub(super) fn start(&self, person: &mut dyn Person) -> io::Result<fs::File> {
         self.has_repo()?;
+        first_version::check_done(self.setup)?;
         let lock = self.lock()?;
         self.mend(person)?;
         Ok(lock)

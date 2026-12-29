@@ -5,7 +5,7 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use super::sync::at;
-use super::{System, chezmoi};
+use super::{System, chezmoi, first_version};
 
 const START: &str = "# >>> one-terminal";
 const END: &str = "# <<< one-terminal";
@@ -37,7 +37,13 @@ pub fn look(file: &Path, home: &Path, system: &dyn System) -> io::Result<Zshrc> 
         Err(_) if why.is_some() => Vec::new(),
         Err(error) => return Err(at(file, error)),
     };
-    let new = with_section(&text);
+    let new = match first_version::without_line(&text) {
+        Some(text) => match with_section(&text) {
+            Zshrc::Has => Zshrc::Write(text),
+            new => new,
+        },
+        None => with_section(&text),
+    };
     Ok(match why {
         Some(why) if new != Zshrc::Has => Zshrc::Leave(why.to_string()),
         _ => new,
@@ -46,6 +52,11 @@ pub fn look(file: &Path, home: &Path, system: &dyn System) -> io::Result<Zshrc> 
 
 /// Why it may not be only the person's to change, if so.
 fn whose(file: &Path, home: &Path, system: &dyn System) -> io::Result<Option<&'static str>> {
+    if !file.starts_with(home) {
+        return Ok(Some(
+            "ZDOTDIR has zsh read this one, and it's outside of your home folder",
+        ));
+    }
     let mut folders = file
         .ancestors()
         .skip(1)
@@ -139,13 +150,6 @@ pub fn starts_too(text: &[u8]) -> Vec<(usize, &'static str)> {
             Some((number + 1, *tool))
         })
         .collect()
-}
-
-/// Does it load the bash model that came before this program?
-pub fn has_bash_model(text: &[u8]) -> bool {
-    String::from_utf8_lossy(text)
-        .lines()
-        .any(|line| !line.trim_start().starts_with('#') && line.contains("/shell/one.zsh"))
 }
 
 #[cfg(test)]

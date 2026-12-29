@@ -77,6 +77,26 @@ impl App for Terminal {
         "Terminal"
     }
 
+    /// Only if a profile of ours is the choice by then.
+    fn own_choice(&self) -> Option<String> {
+        let before = self
+            .files
+            .join("before")
+            .to_string_lossy()
+            .replace('\'', r"'\''");
+        Some(format!(
+            "if [ -f '{before}' ]; then\n  \
+             case $(defaults read {DOMAIN} '{}' 2>/dev/null) in\n    \
+             'One '*)\n      \
+             sh '{before}'\n      \
+             echo 'Terminal: new windows have your own profile again. For an open one: Cmd-I, then Profile.'\n      \
+             ;;\n  \
+             esac\n\
+             fi",
+            CHOICES[0]
+        ))
+    }
+
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
         if reaches_past_home() {
             return Ok(Took::new(

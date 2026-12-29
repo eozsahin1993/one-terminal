@@ -73,6 +73,12 @@ pub trait App {
         true
     }
 
+    /// If a theme takes the place of something here that the person has chosen, such as a profile
+    /// for new windows: the lines for a shell that put the last such choice back.
+    fn own_choice(&self) -> Option<String> {
+        None
+    }
+
     /// Has the app take what is new in that file, if it's running.
     fn reload(&self, _system: &dyn System) -> bool {
         false
