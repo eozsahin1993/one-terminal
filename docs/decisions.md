@@ -175,7 +175,7 @@ What people can swap: the theme, the font, the text size, the prompt, the editor
 **Decided by the user: a new Mac gets [Ghostty](https://ghostty.org), and Apple's Terminal stays a choice.** In their words: "using ghostty would be great, i think omarchy uses as well".
 
 - `one init` says so in its list, and its one question takes a third answer for it: `a`, for all but Ghostty. Nothing more is asked.
-- New is a Mac where no theme and no terminal app is chosen yet, and whose setup repo, if there is one, is still empty. All others stay with what they have until someone picks Ghostty. A new Mac that joins a setup gets what that has.
+- New is a Mac where no theme and no terminal app is chosen yet, and whose setup repo, if there is one, is still empty. All others stay with what they have until someone picks Ghostty. A new Mac that joins a setup gets what that has, also if the setup has to wait as git or Homebrew isn't there yet: then it's Apple's Terminal until it has joined.
 - The choice is a file in the setup, `~/.config/one/terminal-app`, so the Macs that join later have it too. Without that file it's Apple's Terminal.
 - If Ghostty can't be installed, Apple's Terminal is set up, and `one init` says how to go on with either.
 - At its end, `one init` says where to go on: which app to open, or that a new window has it all if they are in that app.

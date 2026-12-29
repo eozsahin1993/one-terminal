@@ -151,6 +151,8 @@ impl Syncing<'_> {
         got: bool,
         lock: fs::File,
     ) -> io::Result<()> {
+        // What a setup has that they are to join later isn't known yet, so nothing is picked for it.
+        let mut picks = true;
         if address.is_some()
             && !self.setup.is_shared()
             && let Some(what) = self.cant_share()
@@ -160,6 +162,7 @@ impl Syncing<'_> {
                  have {what}: the same `one init` again\n\n"
             ))?;
             address = None;
+            picks = false;
         }
 
         let new = self.setup.repo.with_extension("new");
@@ -179,7 +182,14 @@ impl Syncing<'_> {
                 )));
             }
         }
-        let done = self.plan_and_do(person, &new, connects && address.is_some(), zshrc, got);
+        let done = self.plan_and_do(
+            person,
+            &new,
+            connects && address.is_some(),
+            zshrc,
+            got,
+            picks,
+        );
         remove(&new)?;
         let sends = done?;
         // `push` takes the lock itself.
@@ -202,6 +212,7 @@ impl Syncing<'_> {
         connects: bool,
         zshrc: &Path,
         got: bool,
+        picks: bool,
     ) -> io::Result<Option<&'static str>> {
         let setup = Setup {
             repo: if connects { new } else { &self.setup.repo }.to_path_buf(),
@@ -225,7 +236,7 @@ impl Syncing<'_> {
             person.say("nothing was changed. On each of the others first: one init\n")?;
             return Ok(None);
         }
-        let mut plan = self.plan(&repo, zshrc, true)?;
+        let mut plan = self.plan(&repo, zshrc, picks)?;
         let (shown, public) = match &repo {
             Repo::Setup(found, public) => (there.shown(found)?, *public),
             Repo::Empty(public) | Repo::First(public) => (String::new(), *public),

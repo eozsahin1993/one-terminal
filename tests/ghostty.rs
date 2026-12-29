@@ -718,6 +718,24 @@ fn whoever_runs_one_already_stays_with_what_they_have() {
     }
 }
 
+/// Without Homebrew, the setup that it is to join has to wait. Nobody knows yet what that has.
+#[test]
+fn a_machine_that_joins_later_doesnt_choose_for_the_others() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    write(&first.home(".config/one/theme"), "nord\n");
+    first.github_repo("me");
+    typed(&first, &["init", "me"], "y\nn\ny\n");
+    let mut second = Machine::bare().unwrap();
+    second.share_github(&first);
+    let shown = typed(&second, &["init", "me"], "n\nn\ny\n");
+    assert!(shown.contains("Your setup repo has to wait"), "{shown}");
+    assert!(shown.contains("Do all this? [y/n] y"), "{shown}");
+    assert!(!shown.contains("Ghostty"), "{shown}");
+    assert!(!second.home(PICK).exists());
+}
+
 /// The repo of the first new machine has it for all that come after it.
 #[test]
 fn the_choice_of_init_is_for_all_machines() {
