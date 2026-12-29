@@ -2,7 +2,7 @@
 
 | Setting | File |
 |---|---|
-| prompt | starship's: the file that `$STARSHIP_CONFIG` names, or else `~/.config/starship.toml`. If it names one in `~/.local/share/one/defaults/`, copy that to `~/.config/one/starship.toml` and change the copy: new windows take it |
+| prompt | one of the looks that come with `one`: `one prompt <prompt>`. Anything else, in the person's own `~/.config/one/starship.toml`: see "Prompt" below |
 | aliases, functions, variables without a secret | `~/.config/one/shell.zsh`, below the line that loads `defaults/shell.zsh`, if `~/.zshrc` loads it, or else `~/.zshrc` |
 | keys, tokens, passwords | `~/.zshrc`, never `~/.config/one/`: see below |
 | herdr: keys, sidebar and so on | `~/.config/herdr/config.toml`, but not its `[theme]` tables |
@@ -34,7 +34,7 @@ To see whether it's there, look for the name only: `grep -nEo '^ *export OPENAI_
 - the line or section in `~/.zshrc` that names `one` or one-terminal
 - the `[theme]` tables in herdr's `config.toml`
 - everything in `~/.local/share/one/`. What comes with `one` is in `defaults/` there, and each update replaces it: change the person's file from the table instead, which wins
-- `theme`, `font` and `font-size` in `~/.config/one/`, and everything in `~/.local/state/one/`
+- `theme`, `font`, `font-size` and `prompt` in `~/.config/one/`, and everything in `~/.local/state/one/`
 - `~/.claude/themes/co-herdr-theme.json`, which is co-herdr's
 - Terminal's profiles that begin with `One `
 
@@ -43,7 +43,8 @@ To see whether it's there, look for the name only: `grep -nEo '^ *export OPENAI_
 - **Before:** look at what is there, and change only what was asked. Copy the file with `cp -p` to `~/.local/state/one-before/` first (`mkdir -p -m 700`), under a new name with the time in it. Never beside the file: what is in `~/.config/one/` gets synced.
 - **After:** show the difference with `diff -U0`, as the lines around a change may have keys in them, and tell the person where the copy is. Put a new line beside similar ones, not at the end: a last line without a line break would show up as changed too.
 - **Search shell files for names, don't print them:** `grep -nEo '^ *(alias|export) [^=]*' ~/.zshrc` leaves the values out, which may have keys in them.
-- **Prompt:** a `format` with only the parts to keep makes it short, for example `format = "$directory$git_branch$git_status$character"`. Say what you took out. Check it with `starship prompt`, if it is installed.
+- **Prompt:** first see whether one of the looks is what they want: `one prompt` says what each has. If `prompt_file` in `one prompt --json` isn't null, that file is the person's own and wins, so no look shows until it's moved away: ask before you do that.
+- **A prompt of their own:** change the file in `prompt_file`. If that is null, copy `~/.local/share/one/defaults/starship.toml`, the look in use, to `~/.config/one/starship.toml` and change the copy: new windows take it. A `format` with only the parts to keep makes it short, for example `format = "$directory$git_branch$git_status$character"`. Say what you took out. Check it with `STARSHIP_CONFIG=<file> starship prompt`, if starship is installed.
 - **Shell files:** check with `zsh -n <file>`. New windows have the change; an open one needs `exec zsh`.
 - **herdr:** `herdr server reload-config` has the open windows take it.
 - **Tools:** `one status --json` then has a new one in `missing_tools`. `one pull` installs it, after it has asked: see [sync.md](sync.md). Without syncing, `one init` does.
