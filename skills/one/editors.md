@@ -29,6 +29,6 @@ Between `lazyvim` and `neovim` nothing in `~/.config/nvim` changes, and LazyVim'
 
 ## If another editor opens
 
-An `EDITOR` or `VISUAL` that the person has set wins, and `one editor` says so. To find the line, search for the name only: `grep -nE '^ *export (EDITOR|VISUAL)=' ~/.zshrc ~/.zprofile ~/.zshenv ~/.config/one/shell.zsh`. Git also has `core.editor`. Take such a line out only if they want that.
+An `EDITOR` or `VISUAL` that the person has set wins, and `one editor` says so. Only `n` stays with the one from `one editor`. To find the line, search for the name only: `grep -nE '^ *export (EDITOR|VISUAL)=' ~/.zshrc ~/.zprofile ~/.zshenv ~/.config/one/shell.zsh`. Git also has `core.editor`. Take such a line out only if they want that.
 
 For an editor that isn't in the list, `export EDITOR='…'` goes into `~/.config/one/shell.zsh`, below the line that loads ours. If there is a "vi" in its name, zsh takes vi's keys in the next shell: `bindkey -e` on the same line keeps the usual ones.

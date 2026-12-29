@@ -115,7 +115,7 @@ To make your own, start from the one in use: `cp ~/.local/share/one/defaults/sta
 | `vim` | the one that macOS has |
 | `helix` | [Helix](https://helix-editor.com) |
 
-All of them run inside the terminal, and have the colors of `one theme`. A setup of your own is never overwritten, and between LazyVim and plain Neovim your files and plugins stay where they are. For another editor, set `EDITOR` yourself: that wins.
+All of them run inside the terminal, and have the colors of `one theme`. A setup of your own is never overwritten, and between LazyVim and plain Neovim your files and plugins stay where they are. For another editor, set `EDITOR` yourself: that wins, and only `n` stays with the one from here.
 
 ## What is synced, and what never leaves your Mac
 

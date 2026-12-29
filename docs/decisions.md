@@ -148,7 +148,7 @@ What people can swap: the theme, the font, the text size, the prompt and the edi
 ## Editors
 
 - LazyVim comes with `one`. **Decided by the user:** beside it plain Neovim, plain Vim, and the person's own setup, which is never overwritten.
-- **Decided by the user:** only editors that run inside the terminal, as `one` is for the terminal. So not VS Code, Zed or Cursor, which Omarchy has too. Whoever wants another one sets `EDITOR`, which wins.
+- **Decided by the user:** only editors that run inside the terminal, as `one` is for the terminal. So not VS Code, Zed or Cursor, which Omarchy has too. Whoever wants another one sets `EDITOR`, which wins. Only `n` stays with the one from `one editor`.
 - So `one editor` has `lazyvim`, `neovim`, `vim` and `helix`. `neovim` is without plugins, or with the person's own setup if `~/.config/nvim` is theirs. LazyVim would need that folder: there `one editor lazyvim` says so and changes nothing.
 - Between LazyVim and plain Neovim no file changes: ours looks at the choice when Neovim starts.
 - The choice is what `n` opens, and `EDITOR`, by which git, herdr, Claude Code and others open one. An `EDITOR` or `VISUAL` that the person has set wins.
