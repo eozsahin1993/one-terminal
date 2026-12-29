@@ -10,7 +10,7 @@ use std::{env, fs, process};
 
 use super::Key::{Backspace, Down, End, Enter, Esc, Home, Left, Letter, PageDown, Resized, Up};
 use super::*;
-use crate::core::{App, FONT, Look, Setup, System, THEME, Took, defaults};
+use crate::core::{App, FONT, Look, Setup, System, TERMINAL, THEME, Took, defaults};
 
 /// A home folder, with nothing in it.
 struct Throwaway(PathBuf);
@@ -438,6 +438,32 @@ fn asks_before_it_installs() {
         screen.last().contains("back to the menu"),
         "{}",
         screen.last()
+    );
+}
+
+#[test]
+fn a_terminal_app_says_what_it_is() {
+    let home = Throwaway::new();
+    let system = Pretend::without(&["ghostty"]);
+    let at = PARTS.iter().position(|part| **part == TERMINAL).unwrap();
+    let mut screen = Typed::new(&[&vec![Down; at][..], &[Enter, Down]].concat());
+    run(&home, &system, &mut screen);
+    let has = |frame: &str, words: &[&str]| {
+        for text in words {
+            assert!(frame.contains(text), "no {text:?}: {frame}");
+        }
+    };
+    // The first is from before git has said anything.
+    let frames = &screen.frames[1..];
+    let row = "Terminal      apple";
+    has(&frames[at], &[row, "The app that your windows are in."]);
+    has(
+        &frames[at + 1],
+        &["● apple", "Apple's Terminal", "In use", "not here"],
+    );
+    has(
+        &frames[at + 2],
+        &["Ghostty", "installs: ghostty", "A free app."],
     );
 }
 

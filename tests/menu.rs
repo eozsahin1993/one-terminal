@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use common::{Machine, said, wait_for};
-use one_terminal::core::{FONT, THEME};
+use common::{Machine, said, wait_for, write};
+use one_terminal::core::{FONT, TERMINAL, THEME};
 
 /// Leaves the menu's screen: colors, long lines, the cursor, and then what was there before.
 const LEAVE: &str = "\u{1b}[0m\u{1b}[?7h\u{1b}[?25h\u{1b}[?1049l";
@@ -137,6 +137,32 @@ fn comes_back_after_an_install_that_took_the_terminal() {
     let (shown, before, after) = use_menu(&machine, &steps);
     assert_eq!(before, after);
     assert!(shown.contains("code 0\n"), "{shown}");
+}
+
+#[test]
+fn a_terminal_app_gets_installed_and_the_look() {
+    let machine = Machine::synced().with_defaults();
+    write(&machine.setup.folder.join("theme"), "nord\n");
+    let steps = [
+        ("Send changes", "jjjjj\r"),
+        ("not here", "j\r"),
+        ("leave all as it is", "\r"),
+        ("Any key: back to the menu", " "),
+        ("back to the menu", "\r"),
+        ("Send changes", "q"),
+    ];
+    let (shown, before, after) = use_menu(&machine, &steps);
+    assert_eq!(before, after);
+    let choice = machine.setup.choice(&TERMINAL).unwrap();
+    assert_eq!(choice.own.as_deref(), Some("ghostty"));
+    for said in [
+        "one terminal ghostty\nGhostty isn't here yet. Homebrew installs it now",
+        "To open Ghostty: open -a Ghostty",
+    ] {
+        assert!(shown.contains(said), "no {said:?}: {shown}");
+    }
+    let theme = machine.home(".config/ghostty/themes/one-terminal");
+    assert!(fs::read_to_string(theme).unwrap().contains("#2e3440"));
 }
 
 #[test]

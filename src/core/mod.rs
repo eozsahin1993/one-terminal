@@ -20,6 +20,7 @@ mod prompt;
 mod setup;
 mod status;
 mod sync;
+mod terminal;
 mod theme;
 mod zshrc;
 
@@ -35,7 +36,8 @@ pub use font::{Font, switch_font};
 pub use git::Fetched;
 pub use look::{App, Look, Switched, Took, switch};
 pub use part::{
-    About, Choice, EDITOR, FONT, PARTS, PROMPT, Part, SHARED, SIZE, Shows, THEME, parts_json,
+    About, Choice, EDITOR, FONT, PARTS, PROMPT, Part, SHARED, SIZE, Shows, TERMINAL, THEME,
+    parts_json,
 };
 pub use prompt::{Prompt, list_prompts, prompts_json};
 pub use setup::Setup;

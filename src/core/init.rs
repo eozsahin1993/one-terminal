@@ -40,7 +40,7 @@ const CO_HERDR_CODE: &str = "https://github.com/eozsahin1993/herdr-heel";
 const SKILL_LINK: &str = ".claude/skills/one";
 
 /// In the state folder: what `one init` did, and how to undo it.
-const UNDO: &str = "undo";
+pub(super) const UNDO: &str = "undo";
 const NEOVIMS: &str = ".config/nvim/init.lua";
 /// What Neovim makes with that file, by itself: its plugins, above all.
 const NEOVIMS_OWN: [&str; 4] = [
@@ -501,6 +501,13 @@ impl Syncing<'_> {
             {
                 continue;
             }
+            let comes_now = |tool| missing.tools.iter().any(|other| other == tool);
+            if start
+                .needs
+                .is_some_and(|tool| !self.system.has(tool) && !comes_now(tool))
+            {
+                continue;
+            }
             let place = setup.home.join(defaults::place(&setup.home, start));
             // One of ours from before, changed or not.
             if place.is_file() && defaults::put_last(setup, path).is_some() {
@@ -538,8 +545,11 @@ impl Syncing<'_> {
                 chosen.shared.or(start).map(|theme| (theme, false))
             }
         };
-        // An editor whose settings start now has no colors yet.
+        // A file that `one` starts may name the theme, and an editor whose settings start now has no
+        // colors yet.
+        let starts_one = |app: &&dyn App| starts.iter().any(|start| app.reads(start.file.path));
         let again = !missing.tools.is_empty()
+            || self.apps.iter().any(starts_one)
             || starts.iter().any(|start| !start.editors.is_empty())
             || !self.undo_has(COLORS)?
             || setup.state.join(THEME_BEGUN).exists();
@@ -638,7 +648,12 @@ impl Syncing<'_> {
             );
         }
         if let Some((theme, _)) = plan.theme.as_ref().filter(|_| plan.first.is_none()) {
-            let apps: Vec<&str> = self.apps_to_color().iter().map(|app| app.name()).collect();
+            let apps = self.apps_to_color();
+            let apps = apps.iter().filter(|app| {
+                let comes = |start: &&Start| app.reads(start.file.path);
+                app.is_here(self.system) || plan.starts.iter().any(comes)
+            });
+            let apps: Vec<&str> = apps.map(|app| app.name()).collect();
             line(
                 "colors",
                 &format!(
@@ -1155,7 +1170,7 @@ impl Syncing<'_> {
         fs::rename(&new, &file).map_err(|error| at(&file, error))
     }
 
-    fn undo_has(&self, title: &str) -> io::Result<bool> {
+    pub(super) fn undo_has(&self, title: &str) -> io::Result<bool> {
         match fs::read_to_string(self.setup.state.join(UNDO)) {
             Ok(text) => Ok(text.contains(&format!("\n{title}\n"))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),

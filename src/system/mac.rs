@@ -6,6 +6,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::ghostty;
 use super::unix;
 use crate::core::{Access, Font, Need, System};
 
@@ -177,7 +178,11 @@ impl System for Mac {
             // Homebrew doesn't know if someone has deleted the file. But it can be told to put its
             // fonts elsewhere.
             Some(font) => has_file(&font) || (self.has_folder(tool) && sees(&font)),
-            None => self.has_folder(tool) || has_program(tool),
+            None => {
+                self.has_folder(tool)
+                    || has_program(tool)
+                    || (tool == ghostty::TOOL && ghostty::app().is_some())
+            }
         }
     }
 

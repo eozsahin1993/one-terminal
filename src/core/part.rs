@@ -1,5 +1,5 @@
 //! What a person can swap, each by itself: the theme, the font, the size of its letters, the prompt,
-//! the editor.
+//! the editor, the terminal app.
 //! All of them go by the same rules, and those are here and in `look`:
 //! - One choice is for all machines, a file in the setup that syncs. Another is for one machine only,
 //!   the same file in the state folder, which never leaves it unless `one push` asks. That one wins.
@@ -107,7 +107,49 @@ pub static EDITOR: Part = Part {
     tools: |name| Editor::chosen(name).tools.to_vec(),
 };
 
-pub static PARTS: [&Part; 5] = [&THEME, &FONT, &SIZE, &PROMPT, &EDITOR];
+/// The app that the windows are in. `terminal` is a folder in the state folder already.
+pub static TERMINAL: Part = Part {
+    file: "terminal-app",
+    path: ".config/one/terminal-app",
+    key: "terminal",
+    word: "terminal",
+    about: "The app that your windows are in. Your shell, herdr and your editor are the same in each.",
+    command: "one terminal",
+    default: Some("apple"),
+    choices: Choices::Names(|| vec!["apple", GHOSTTY]),
+    choice: |name| {
+        let (title, text) = if name == GHOSTTY {
+            (
+                "Ghostty",
+                "A free app. All its open windows show a new theme, font or size at once, also in \
+                 herdr. Switching to it doesn't open it: that is up to you.",
+            )
+        } else {
+            (
+                "Apple's Terminal",
+                "The one that your computer came with. In herdr, it shows a new theme, font or size \
+                 only once you have quit it and opened it again.",
+            )
+        };
+        About {
+            title,
+            text,
+            ..About::default()
+        }
+    },
+    tools: |name| {
+        if name == Some(GHOSTTY) {
+            vec![GHOSTTY]
+        } else {
+            vec![]
+        }
+    },
+};
+
+/// Its choice and its tool have the same name.
+const GHOSTTY: &str = "ghostty";
+
+pub static PARTS: [&Part; 6] = [&THEME, &FONT, &SIZE, &PROMPT, &EDITOR, &TERMINAL];
 
 #[derive(Debug)]
 pub struct Part {
@@ -325,6 +367,7 @@ mod tests {
             (&SIZE, "12", "12.5"),
             (&SIZE, "13", "+13"),
             (&EDITOR, "vim", "vi"),
+            (&TERMINAL, "ghostty", "iterm"),
         ] {
             assert!(part.check(good).is_ok(), "{good}");
             assert!(part.check(bad).is_err(), "{bad}");
@@ -344,6 +387,8 @@ mod tests {
             assert!(part.names().iter().all(|name| part.check(name).is_ok()));
             assert!(part.check(SHARED).is_err());
         }
+        assert_eq!(TERMINAL.tools(Some("ghostty")), ["ghostty"]);
+        assert!(TERMINAL.tools(None).is_empty());
         // `one font size` is a command.
         assert!(FONT.check("size").is_err());
     }

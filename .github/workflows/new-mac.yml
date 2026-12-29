@@ -29,7 +29,8 @@ jobs:
       - run: cargo build --release --locked
       - run: tests/new-mac/prepare.sh ${{ inputs.bare && 'bare' || '' }}
       # With nothing of the runner's own around it: Terminal gets it from here.
-      - run: >-
+      - timeout-minutes: 30
+        run: >-
           env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh
           LANG=en_US.UTF-8 PATH=/usr/bin:/bin:/usr/sbin:/sbin RUNNER_ENVIRONMENT=github-hosted
           tests/new-mac/run.sh target/release/one shown

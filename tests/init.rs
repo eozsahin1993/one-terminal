@@ -30,10 +30,12 @@ export SOME_API_KEY=abc
 [[ ! -x ~/no ]] || eval \"$(starship init zsh)\"
 ";
 
-/// The files that `one` starts on a machine where nobody has picked another editor.
+/// The files that `one` starts on a machine where nobody has picked another editor, or Ghostty.
 fn started() -> impl Iterator<Item = &'static Start> {
     let editor = Editor::chosen(None);
-    STARTS.iter().filter(|start| start.is_for(editor))
+    STARTS
+        .iter()
+        .filter(|start| start.is_for(editor) && start.needs.is_none())
 }
 
 /// Every file in the home folder, with its content. A link has where it leads.

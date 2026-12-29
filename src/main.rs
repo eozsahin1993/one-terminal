@@ -5,11 +5,11 @@ use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Helix, Herdr, Neovim, Vim};
 use one_terminal::core::{
-    App, EDITOR, FONT, PROMPT, Part, Person, SIZE, Setup, Status, Syncing, THEME, Yes, editors,
-    list_prompts, parts_json, prompts_json, status,
+    App, EDITOR, FONT, PROMPT, Part, Person, SIZE, Setup, Status, Syncing, TERMINAL, THEME, Yes,
+    editors, list_prompts, parts_json, prompts_json, status,
 };
 use one_terminal::menu;
-use one_terminal::system::{Mac, Terminal, Tty};
+use one_terminal::system::{Ghostty, Mac, Terminal, Tty};
 
 const HELP: &str = "\
 one                 opens a menu: your theme, font, prompt and so on, each to look at and to switch
@@ -39,11 +39,15 @@ one prompt shared   goes back to the prompt of all your machines
 one editor          lists the editors: LazyVim, plain Neovim, Vim and others
 one editor <editor>  switches to it, on this machine only. Installs it first if it isn't here
 one editor shared   goes back to the editor of all your machines
+one terminal        lists the apps that your windows can be in: Apple's Terminal or Ghostty
+one terminal <terminal>  switches to it, on this machine only. Installs it first if it isn't here
+one terminal shared  goes back to the one of all your machines
 one status --json   the same as one status, for scripts and agents
 one theme --json    the same as one theme, for scripts and agents
 one font --json     the same as one font, with the size
 one prompt --json   the same as one prompt, for scripts and agents
 one editor --json   the same as one editor
+one terminal --json  the same as one terminal, for scripts and agents
 one --version       which version of one this is
 ";
 
@@ -115,6 +119,9 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         ["editor"] => print(&editors(&setup()?)?)?,
         ["editor", "--json"] => print(&parts_json(&[&EDITOR], &setup()?)?)?,
         ["editor", name] => return swap(&EDITOR, name),
+        ["terminal"] => print(&TERMINAL.list(&setup()?)?)?,
+        ["terminal", "--json"] => print(&parts_json(&[&TERMINAL], &setup()?)?)?,
+        ["terminal", name] => return swap(&TERMINAL, name),
 
         [] => open_menu()?,
         ["help" | "-h" | "--help"] => print(HELP)?,
@@ -166,8 +173,9 @@ fn with_apps<T>(setup: &Setup, run: impl FnOnce(&[&dyn App]) -> T) -> T {
     let terminal = Terminal::here(setup);
     let (herdr, claude) = (Herdr::in_home(&setup.home), Claude::in_home(&setup.home));
     let neovim = Neovim::in_home(&setup.home, setup);
+    let ghostty = Ghostty::here(setup);
     let (vim, helix) = (Vim::here(setup), Helix::here(setup));
-    run(&[&herdr, &terminal, &neovim, &vim, &helix, &claude])
+    run(&[&herdr, &terminal, &ghostty, &neovim, &vim, &helix, &claude])
 }
 
 /// The person at the terminal.

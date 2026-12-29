@@ -18,7 +18,7 @@ The files stay where they are in the home folder. `one push` sends what changed 
 
 If it stops at a key or a token, or at a public repo, don't work around it: tell the person. If what it found is no key, they run `one push` in a terminal themselves, and say so there. It is remembered, so then start again at 1. If it says that it can't find out who can read the repo, tell them that before you ask.
 
-If this machine has a theme, font, text size or prompt of its own, only the person can send that: they run `one push` in a terminal, which asks. The same goes for a file that was deleted on one machine and changed on another.
+If this machine has a theme, font, text size, prompt or terminal app of its own, only the person can send that: they run `one push` in a terminal, which asks. The same goes for a file that was deleted on one machine and changed on another.
 
 ## Get
 
