@@ -49,6 +49,8 @@ const NOT_KEYS: &str = "not-keys";
 
 /// In the state folder: what this machine is called in the list of who has which file.
 pub(super) const NAME: &str = "name";
+/// In the state folder: the list of which machines have which files, as it was written here last.
+pub(super) const SAID: &str = "files";
 
 /// Larger files than this don't belong in a setup.
 pub(super) const MOST_BYTES: u64 = 5_000_000;
@@ -806,9 +808,20 @@ impl Syncing<'_> {
                 return Err(io::Error::other(cant_go(path, &why)));
             }
         }
+        // Of what is for others, or is taken out, only the names.
+        let unread = |files: &Files| -> Files {
+            let shown = files.iter().map(|(path, file)| {
+                let file = match alone.is_for_me(path) {
+                    true => file.clone(),
+                    false => File::default(),
+                };
+                (path.clone(), file)
+            });
+            shown.collect()
+        };
         person.say(&format!(
             "To send to all your machines:\n\n{}\n",
-            diff(&theirs, &merged.files)
+            diff(&unread(&theirs), &unread(&merged.files))
         ))?;
         person.say(&for_some(&to_send, &list))?;
         if public == Public::CantTell {
@@ -862,13 +875,15 @@ impl Syncing<'_> {
             ));
         };
         let now = refs.get(BACK).unwrap_or(base);
-        let was = self.began_with(&refs)?;
+        let mut was = self.began_with(&refs)?;
         let shared_now = git.files(base)?;
         let list_now = List::of(&shared_now)?;
         let list = self.list_here(&list_now)?;
         let mut alone = self.left_alone(&[&was, &shared_now], vec![list.clone()])?;
         let mut here = self.here(&[&was, &shared_now], &alone)?;
         self.leave_ours(&mut here.files, &mut was.clone(), &Files::new());
+        // What was said here and isn't sent yet holds too, if it says less than all.
+        let mut stays_for = no_wider(&mut was, &list.only_limits(), &here.files)?;
         let mut keep = changed(&was, &here.files);
         // What Neovim and herdr have here and was never shared is no change to undo: it stays.
         let mut only_here = self.by_itself(&alone)?;
@@ -877,7 +892,6 @@ impl Syncing<'_> {
         });
         keep.retain(|path| !only_here.contains(path));
         let undoes_unsent = !keep.is_empty();
-        let mut stays_for = false;
         let shared = was.clone();
         let (goal, mut to) = if undoes_unsent {
             (now.clone(), was)
@@ -888,7 +902,7 @@ impl Syncing<'_> {
                     return person.say("this is the first version of your setup\n");
                 };
                 let mut files = git.files(&before)?;
-                stays_for |= no_wider(&mut files, &list_now)?;
+                stays_for |= no_wider(&mut files, &list, &was)?;
                 if changed(&files, &was).iter().any(|path| !alone.has(path)) {
                     break (before, files);
                 }
@@ -898,7 +912,7 @@ impl Syncing<'_> {
         self.accept(&to)?;
         if stays_for {
             person.say(
-                "Which machines have which file stays as it is: one add changes that, for all of them\n",
+                "what is only for some machines stays only for them: one add changes that\n",
             )?;
         }
         // It's for whom both say: the version that is here, and the one that comes back.
@@ -1134,23 +1148,45 @@ impl Syncing<'_> {
     fn began_with(&self, refs: &Refs) -> io::Result<Files> {
         let mut files = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
         let base = self.files_at(refs.get(BASE))?;
-        no_wider(&mut files, &List::of(&base)?)?;
+        no_wider(&mut files, &List::of(&base)?, &base)?;
         Ok(files)
     }
 
     /// Which machines have which files, as it is here. `known` is what it was when it was last
     /// shared: that counts if it's gone here, or a line of it, or else all files would go to all
-    /// machines.
+    /// machines. And so does what `one add` wrote here last, which may never have been shared.
     pub(super) fn list_here(&self, known: &List) -> io::Result<List> {
-        if self.link_in(list::PATH).is_some() {
-            return Ok(known.clone());
-        }
-        let Some(file) = self.live(list::PATH, None)? else {
-            return Ok(known.clone());
+        let live = match self.link_in(list::PATH) {
+            Some(_) => None,
+            None => self.live(list::PATH, None)?,
         };
-        let mut list = List::read(&file)?;
+        let mut list = live.map_or(Ok(known.clone()), |file| List::read(&file))?;
         list.keep(known);
+        let said = self.setup.state.join(SAID);
+        match fs::read(&said) {
+            Ok(content) => list.keep(&List::read(&File {
+                content,
+                ..File::default()
+            })?),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(at(&said, error)),
+        }
+        self.spell(&mut list)?;
         Ok(list)
+    }
+
+    /// A Mac's disk finds a file by its name in more than one form: with an accent as a character of
+    /// its own, or not. What is limited by one of them has to be so by the one that is on the disk.
+    fn spell(&self, list: &mut List) -> io::Result<()> {
+        let limits = list.only_limits();
+        for path in limits.paths().filter(|path| !path.is_ascii()) {
+            if let Some(real) = self.spelled(path)?
+                && !list.says(&real)
+            {
+                list.say_too(&real, path);
+            }
+        }
+        Ok(())
     }
 
     /// The same, with what the server has. `start` is what both began with.
@@ -1162,7 +1198,9 @@ impl Syncing<'_> {
             true => List::of(theirs)?,
             false => start.clone(),
         };
-        Ok(list::merge(&start, &here, &theirs))
+        let mut list = list::merge(&start, &here, &theirs);
+        self.spell(&mut list)?;
+        Ok(list)
     }
 
     /// Names what other machines have and this one doesn't get. Only once, or if someone here wants
@@ -2416,10 +2454,21 @@ fn leave(here: &mut Files, to: &Files, alone: &Alone) {
 }
 
 /// Going back must not give a file to a machine that it isn't for any more: whoever goes back may
-/// not even have it. Says if that changed anything.
-fn no_wider(files: &mut Files, now: &List) -> io::Result<bool> {
+/// not even have it. Nor an old version of it to those that it wasn't for then: if they are the only
+/// ones that it's for, it stays as it is in `current`. Says if that changed anything.
+fn no_wider(files: &mut Files, now: &List, current: &Files) -> io::Result<bool> {
     let then = List::of(files)?;
     let (list, is_other) = then.no_wider(now);
+    let paths: Vec<String> = files.keys().cloned().collect();
+    for path in paths {
+        if !then.who(&path).is_apart(now.who(&path)) {
+            continue;
+        }
+        match current.get(&path) {
+            Some(file) => files.insert(path, file.clone()),
+            None => files.remove(&path),
+        };
+    }
     if list != then {
         files.insert(list::PATH.to_string(), list.file());
     }

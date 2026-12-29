@@ -20,7 +20,7 @@ If the person says that a file isn't for all their machines, such as "not on my 
 
 The names in `one files` have four characters of their own at the end, such as `air-x7kd`. Take them as they are there. In a folder that all have, a file that is renamed or copied is a new file, for all: limit it again before the next `one push`.
 
-`one back` doesn't change who has a file, once that was sent: these commands do. `one files` lists who has what. Say that such a file is still in their private repo, and in the copy of it on each machine: the others only don't put it in place. A machine that had the file before keeps it as it is, so if it must not be there, the person deletes it there. An older version of `one` doesn't know this and gets every file, so all machines need the new one first.
+`one back` never has a file go to more machines: these commands do. `one files` lists who has what. Say that such a file is still in their private repo, and in the copy of it on each machine: the others only don't put it in place. A machine that had the file before keeps it as it is, so if it must not be there, the person deletes it there. An older version of `one` doesn't know this and gets every file, so all machines need the new one first.
 
 ## Take a file out
 

@@ -13,8 +13,8 @@ use super::files::{FOLDER, File, Files, NEOVIM, folded, forbidden, hides_somethi
 use super::list::{self, List, Who, is_at_or_in, own_name};
 use super::part::Part;
 use super::sync::{
-    Alone, BASE, GIT_REPO, LEFT_ALONE, MOST_BYTES, NAME, ONLY_YOU, TOOLS, UNFINISHED, at, cant_go,
-    is_in, places, write_whole,
+    Alone, BASE, GIT_REPO, LEFT_ALONE, MOST_BYTES, NAME, ONLY_YOU, SAID, TOOLS, UNFINISHED, at,
+    cant_go, is_in, places, write_whole,
 };
 use super::{Person, Syncing, chezmoi};
 
@@ -142,6 +142,9 @@ impl Syncing<'_> {
             let mut inside = BTreeMap::new();
             if is_folder {
                 let mut paths = BTreeSet::new();
+                // A link is left alone, but this one is to be a plain folder.
+                let mut alone = alone.clone();
+                alone.parts.remove(path);
                 self.look_in(&real, &key, &mut paths, &mut left_out, &alone)?;
                 if paths.len() > MOST_FILES {
                     return cant(&format!(
@@ -156,6 +159,30 @@ impl Syncing<'_> {
                 }
             } else {
                 inside.insert(path.to_string(), real.clone());
+            }
+            // A copy of what is only for some is as much theirs.
+            let home = self.setup.home.canonicalize()?;
+            for (path, from) in &inside {
+                let from = from.canonicalize().map_err(|error| at(from, error))?;
+                let from = from.strip_prefix(&home).ok().and_then(Path::to_str);
+                let Some(from) = from.filter(|from| from != path) else {
+                    continue;
+                };
+                let Some(limit) = list.who(from).limit() else {
+                    continue;
+                };
+                if new
+                    .who(path)
+                    .limit()
+                    .is_none_or(|who| !who.is_subset(limit))
+                {
+                    return cant(&format!(
+                        "~/{} is {}, and a copy of it would be for others too. First say who has \
+                         that one",
+                        visible(from),
+                        in_words(list.who(from), alone.me.as_deref())
+                    ));
+                }
             }
             self.may_go(person, &shown, &inside)?;
             if chezmoi::has(&full, self.system) {
@@ -303,11 +330,20 @@ impl Syncing<'_> {
                 "the last command was stopped halfway. To finish it: one pull",
             ));
         }
-        let base = self.files_at(refs.get(BASE))?;
+        let mut base = self.files_at(refs.get(BASE))?;
         let list = self.list_here(&List::of(&base)?)?;
         let alone = self.left_alone(&[&base], vec![list.clone()])?;
         let mut here = self.here(&[&base], &alone)?.files;
         self.leave_ours(&mut here, &mut base.clone(), &Files::new());
+        // What is here and only for others is somebody's own, and it doesn't go along: that has to be
+        // seen somewhere.
+        for path in list.paths().filter(|path| !path.ends_with('/')) {
+            let is_apart = matches!(list.who(path), Who::Only(_)) && !alone.is_for_me(path);
+            if is_apart && self.setup.home.join(path).is_file() && !base.contains_key(path) {
+                base.insert(path.to_string(), File::default());
+                here.insert(path.to_string(), File::default());
+            }
+        }
         let rows = self.rows(&base, &here, &list, &alone);
         if rows.is_empty() {
             return person.say(
@@ -444,6 +480,18 @@ impl Syncing<'_> {
             found.push('/');
         }
         Ok(found.trim_end_matches('/').to_string())
+    }
+
+    /// This place as the disk has it, if there is something.
+    pub(super) fn spelled(&self, path: &str) -> io::Result<Option<String>> {
+        let mut found = String::new();
+        for name in path.split('/').filter(|name| !name.is_empty()) {
+            let Some(name) = self.on_disk(&found, name)? else {
+                return Ok(None);
+            };
+            found += &format!("{name}/");
+        }
+        Ok(Some(found.trim_end_matches('/').to_string()))
     }
 
     /// What the disk calls what this name finds in a folder, if there is something.
@@ -591,8 +639,14 @@ impl Syncing<'_> {
                 visible(&link)
             )));
         }
+        let said = self.setup.state.join(SAID);
+        write_whole(&said, &self.setup.state, &list.file().content)?;
         if !list.is_empty() || base.contains_key(list::PATH) {
-            if self.list_here(&List::default())? == *list && file.exists() {
+            // It may have the person's own notes in it.
+            let live = self.live(list::PATH, None)?;
+            if let Some(live) = live.map(|live| List::read(&live)).transpose()?
+                && live == *list
+            {
                 return Ok(());
             }
             return write_whole(&file, &self.setup.state, &list.file().content);

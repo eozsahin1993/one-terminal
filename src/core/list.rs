@@ -60,14 +60,10 @@ impl Who {
         Who::Out(self.limit().cloned())
     }
 
-    /// The same for no machine that isn't among these.
-    fn within(&self, names: &Names) -> Who {
-        let fits = self.limit().is_some_and(|limit| limit.is_subset(names));
-        match self {
-            who if fits => who.clone(),
-            Who::Out(_) => Who::Out(Some(names.clone())),
-            _ => Who::Only(names.clone()),
-        }
+    /// Is it only for others than that one is?
+    pub fn is_apart(&self, other: &Who) -> bool {
+        let limits = self.limit().zip(other.limit());
+        limits.is_some_and(|(ours, theirs)| ours.is_disjoint(theirs))
     }
 
     fn read(text: &str) -> Option<Who> {
@@ -230,6 +226,13 @@ impl List {
         }
     }
 
+    /// Has the same said of another place as of this one.
+    pub fn say_too(&mut self, path: &str, of: &str) {
+        let who = self.who(of).clone();
+        let end = if of.ends_with('/') { "/" } else { "" };
+        self.put(&format!("{path}{end}"), who);
+    }
+
     /// Takes back in what another version of it limits and this one says nothing about.
     pub fn keep(&mut self, other: &List) {
         for (key, line) in &other.0 {
@@ -237,6 +240,16 @@ impl List {
                 self.0.insert(key.clone(), line.clone());
             }
         }
+    }
+
+    /// Only its lines that say less than all.
+    pub fn only_limits(&self) -> List {
+        let lines = self.0.iter().filter(|(_, line)| line.who.limit().is_some());
+        List(
+            lines
+                .map(|(key, line)| (key.clone(), line.clone()))
+                .collect(),
+        )
     }
 
     /// This older list, but with nothing for more machines than `now` has it for. And if that
@@ -249,8 +262,15 @@ impl List {
             if *now == Who::All {
                 continue;
             }
-            // What was for all and is taken out since may come back as it was.
-            let who = now.limit().map_or(then.clone(), |names| then.within(names));
+            let who = match (now.limit(), then) {
+                // What was for all and is taken out since may come back as it was.
+                (None, then) => then.clone(),
+                (Some(_), then) if then.is_apart(now) => now.clone(),
+                (Some(now), Who::Only(then)) => Who::Only(then & now),
+                (Some(now), Who::Out(Some(then))) => Who::Out(Some(then & now)),
+                (Some(now), Who::Out(None)) => Who::Out(Some(now.clone())),
+                (Some(now), Who::All) => Who::Only(now.clone()),
+            };
             is_other |= who != *then;
             let path = self.0.get(key).unwrap_or(line).path.clone();
             list.0.insert(key.clone(), Line { path, who });
@@ -509,9 +529,13 @@ mod tests {
     #[test]
     fn an_older_list_gives_nothing_to_more() {
         let now = list("air: ~/x\nair: ~/y\nall: ~/n/\nair: ~/n/x\nnobody, was air: ~/z\n");
-        let then = list("air, mini: ~/x\nmini: ~/z\nall: ~/m/\n");
+        let then = list("air, mini: ~/x\nair, b: ~/z\nall: ~/m/\n");
         let list_then = "air: ~/x\nair: ~/y\nair: ~/n/x\nair: ~/z\nall: ~/m/\n";
         assert_eq!(then.no_wider(&now), (list(list_then), true));
+        // Then only for some, and now only for others.
+        let (then, now) = (list("mini: ~/x\n"), list("air: ~/x\n"));
+        assert_eq!(then.no_wider(&now), (now.clone(), true));
+        assert!(then.who("x").is_apart(now.who("x")));
         assert_eq!(now.no_wider(&now), (now.clone(), false));
         // It comes back, which has to be said now.
         let now = list("nobody: ~/x\n");

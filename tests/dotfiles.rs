@@ -692,6 +692,21 @@ fn in_other_capitals() {
     assert!(!shown.contains("of mini"), "{shown}");
     assert!(!air.home("notes/own.md").exists());
 
+    // One name in two forms, each with another way to write what is over a letter.
+    let (one, other) = (
+        "notes/\u{be44}\u{439}",
+        "notes/\u{1107}\u{1175}\u{438}\u{306}",
+    );
+    write(&air.home(one), "secret\n");
+    add(&air, one, &["--only", "here"]);
+    push(&air);
+    fs::remove_file(air.home(one)).unwrap();
+    write(&air.home(other), "secret too\n");
+    push(&air);
+    let shown = pull(&mini);
+    assert!(!shown.contains("secret"), "{shown}");
+    assert!(!mini.home(other).exists());
+
     let shown = remove(&air, "NOTES/Fine.md");
     assert!(shown.contains("~/notes/fine.md isn't part"), "{shown}");
     push(&air);
@@ -771,6 +786,169 @@ fn a_folder_for_all_with_a_file_that_isnt() {
     pull(&mini);
     assert_eq!(read(&mini, "notes/y"), "y\n");
     assert!(!mini.home("notes/x").exists());
+}
+
+/// `one back` undoes that a file is for more machines, and never that it's for fewer.
+#[test]
+fn back_leaves_what_is_only_for_some() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    // In a folder that is for all, and in one that goes along by itself.
+    let files = ["notes/x", ".config/nvim/lua/x.lua"];
+    write(&air.home("notes/y"), "one\n");
+    add(&air, "notes", &[]);
+    push(&air);
+    pull(&mini);
+    for file in files {
+        write(&air.home(file), "-- secret\n");
+        add(&air, file, &["--only", "here"]);
+    }
+    write(&air.home(".inputrc"), "secret\n");
+    add(&air, ".inputrc", &["--only", "here"]);
+    write(&air.home("notes/y"), "a mistake\n");
+    let shown = typed(&air, &["back"], "y\n");
+    assert!(shown.contains("stays only for them"), "{shown}");
+    assert_eq!(read(&air, "notes/y"), "one\n");
+    write(&air.home("notes/y"), "two\n");
+    push(&air);
+    let shown = pull(&mini);
+    assert!(!shown.contains("secret"), "{shown}");
+    assert_eq!(read(&mini, "notes/y"), "two\n");
+    assert!(files.iter().all(|file| !mini.home(file).exists()));
+    assert!(!mini.home(".inputrc").exists());
+}
+
+/// A version of a file from when only others had it isn't for whoever has it now.
+#[test]
+fn back_to_when_it_was_for_others() {
+    let Some([air, mini, work]) = machines(["air", "mini", "work"]) else {
+        return;
+    };
+    // So that each of them has a name.
+    for (machine, file) in [(&air, ".air"), (&work, ".work")] {
+        write(&machine.home(file), "x\n");
+        add(machine, file, &["--only", "here"]);
+        push(machine);
+        pull(&mini);
+    }
+    for (file, now) in [(".inputrc", vec![&air]), (".other", vec![&air, &work])] {
+        write(&mini.home(file), "secret of mini\nfine\n");
+        let mut then = "here".to_string();
+        if now.len() > 1 {
+            then += &format!(",{}", name(&air));
+        }
+        add(&mini, file, &["--only", &then]);
+        push(&mini);
+        write(&mini.home(file), "fine\n");
+        push(&mini);
+        let now: Vec<String> = now.into_iter().map(name).collect();
+        add(&mini, file, &["--only", &now.join(",")]);
+        push(&mini);
+    }
+    for (machine, had_it) in [(&work, None), (&air, Some(".other"))] {
+        pull(machine);
+        assert_eq!(read(machine, ".other"), "fine\n");
+        let mut has_been_back = false;
+        for _ in 0..6 {
+            let (shown, _) = machine.typed(&["back"], "y\n");
+            let shown = shown + &typed(machine, &["diff"], "");
+            for file in [".inputrc", ".other"] {
+                let now = fs::read_to_string(machine.home(file)).unwrap_or_default();
+                if had_it == Some(file) {
+                    has_been_back |= now.contains("secret");
+                } else {
+                    assert!(!now.contains("secret"), "{file}");
+                }
+            }
+            assert!(had_it.is_some() || !shown.contains("secret"), "{shown}");
+        }
+        assert_eq!(has_been_back, had_it.is_some());
+    }
+}
+
+/// What `one push` shows of a file that is only for others is its name.
+#[test]
+fn taking_out_what_is_for_others() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home("notes/x"), "secret\n");
+    write(&air.home("notes/y"), "one\n");
+    add(&air, "notes", &[]);
+    add(&air, "notes/x", &["--only", "here"]);
+    push(&air);
+    pull(&mini);
+    remove(&mini, "notes");
+    let shown = typed(&mini, &["diff"], "") + &push(&mini);
+    assert!(shown.contains("~/notes/x"), "{shown}");
+    assert!(!shown.contains("secret"), "{shown}");
+}
+
+/// One in a folder that is for all, at a place that is only for another machine.
+#[test]
+fn a_file_of_its_own_at_the_place_of_another() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home("notes/x"), "secret\n");
+    write(&air.home("notes/y"), "y\n");
+    add(&air, "notes", &[]);
+    add(&air, "notes/x", &["--only", "here"]);
+    push(&air);
+    fs::remove_file(air.home("notes/x")).unwrap();
+    push(&air);
+    pull(&mini);
+    let its = format!("~/notes/x            only for {}\n", name(&air));
+    assert!(!typed(&mini, &["files"], "").contains(&its));
+    write(&mini.home("notes/x"), "of mini\n");
+    let shown = typed(&mini, &["files"], "");
+    assert!(shown.contains(&its), "{shown}");
+}
+
+/// Of all that this machine has said, not only what others know of.
+#[test]
+fn a_list_that_was_never_sent_is_gone() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "secret\n");
+    add(&air, ".inputrc", &["--only", "here"]);
+    fs::remove_file(air.home(LIST)).unwrap();
+    push(&air);
+    let shown = pull(&mini);
+    assert!(!shown.contains("secret"), "{shown}");
+    assert!(!mini.home(".inputrc").exists());
+}
+
+/// A link can lead to files that are only for some, by another name.
+#[test]
+fn a_link_to_what_is_only_for_some() {
+    let Some([air]) = machines(["air"]) else {
+        return;
+    };
+    write(&air.home("dot/x"), "secret\n");
+    write(&air.home("dot/y"), "y\n");
+    add(&air, "dot", &[]);
+    add(&air, "dot/x", &["--only", "here"]);
+    symlink(air.home("dot"), air.home(".tool")).unwrap();
+    symlink(air.home("dot/x"), air.home(".x")).unwrap();
+    for file in [".tool", ".x"] {
+        let shown = cant_add(&air, file, &[]);
+        assert!(
+            shown.contains(&format!("~/dot/x is only for {}", name(&air))),
+            "{shown}"
+        );
+        assert!(air.home(file).is_symlink());
+    }
+    // The same checks as for a plain folder.
+    let key = format!("token = ghp_{}\n", "a1B2".repeat(9));
+    write(&air.home("dot/z"), &key);
+    let shown = cant_add(&air, ".tool", &["--only", "here"]);
+    assert!(shown.contains("~/.tool/z, line 1"), "{shown}");
+    fs::remove_file(air.home("dot/z")).unwrap();
+    add(&air, ".tool", &["--only", "here"]);
+    assert!(!air.home(".tool").is_symlink());
 }
 
 /// Killed after the link went, and before the copy came.
