@@ -244,12 +244,9 @@ impl List {
 
     /// Only its lines that say less than all.
     pub fn only_limits(&self) -> List {
-        let lines = self.0.iter().filter(|(_, line)| line.who.limit().is_some());
-        List(
-            lines
-                .map(|(key, line)| (key.clone(), line.clone()))
-                .collect(),
-        )
+        let mut limits = self.clone();
+        limits.0.retain(|_, line| line.who.limit().is_some());
+        limits
     }
 
     /// This older list, but with nothing for more machines than `now` has it for. And if that
@@ -257,25 +254,41 @@ impl List {
     pub fn no_wider(&self, now: &List) -> (List, bool) {
         let mut list = self.clone();
         let mut is_other = false;
-        for (key, line) in now.0.iter().chain(&self.0) {
-            let (now, then) = (now.who_at(key), self.who_at(key));
-            if *now == Who::All {
-                continue;
-            }
-            let who = match (now.limit(), then) {
+        // A folder comes before what is in it.
+        let keys: BTreeSet<&String> = now.0.keys().chain(self.0.keys()).collect();
+        for key in keys {
+            let (whose, then) = (now.who_at(key), self.who_at(key));
+            let who = match (whose.limit(), then) {
                 // What was for all and is taken out since may come back as it was.
                 (None, then) => then.clone(),
-                (Some(_), then) if then.is_apart(now) => now.clone(),
+                (Some(_), then) if then.is_apart(whose) => whose.clone(),
                 (Some(now), Who::Only(then)) => Who::Only(then & now),
                 (Some(now), Who::Out(Some(then))) => Who::Out(Some(then & now)),
                 (Some(now), Who::Out(None)) => Who::Out(Some(now.clone())),
                 (Some(now), Who::All) => Who::Only(now.clone()),
             };
             is_other |= who != *then;
-            let path = self.0.get(key).unwrap_or(line).path.clone();
-            list.0.insert(key.clone(), Line { path, who });
+            let (line, line_now) = (self.0.get(key), now.0.get(key));
+            // Only what has to be said: else it would be another list than it was.
+            let is_said = line.is_some() || line_now.is_some() && whose.limit().is_some();
+            if let Some(Line { path, .. }) = line.or(line_now)
+                && (is_said || *list.who_at(key) != who)
+            {
+                let path = path.clone();
+                list.0.insert(key.clone(), Line { path, who });
+            }
         }
         (list, is_other)
+    }
+
+    /// Says of what `now` has as taken out that it's there again, or `keep` would take it out again.
+    pub fn say_again(&mut self, now: &List) {
+        for (key, line) in &now.0 {
+            if line.who.is_out() && !self.0.contains_key(key) {
+                let (path, who) = (line.path.clone(), self.who_at(key).clone());
+                self.0.insert(key.clone(), Line { path, who });
+            }
+        }
     }
 
     /// Has no more machines for anything in this folder than for the folder itself. A file in it that
@@ -352,12 +365,15 @@ pub fn merge(was: &List, ours: &List, theirs: &List) -> List {
     for key in keys {
         // Not only by the line itself: one may have said it of the folder.
         let [before, our, their] = [was, &ours, &theirs].map(|list| list.who_at(key));
-        let who = if our == their || our == before {
-            their.clone()
-        } else if their == before {
-            our.clone()
-        } else {
-            both(before, our, their)
+        // And a new line says something, even if the folder said the same already.
+        let is_new = |list: &List| list.0.contains_key(key) && !was.0.contains_key(key);
+        let who = match (is_new(&ours), is_new(&theirs)) {
+            _ if our == their => their.clone(),
+            (false, _) if our == before => their.clone(),
+            (_, false) if their == before => our.clone(),
+            (true, false) => in_folder(before, our, their).unwrap_or_else(|| fewer(their, our)),
+            (false, true) => in_folder(before, their, our).unwrap_or_else(|| fewer(their, our)),
+            _ => both(before, our, their),
         };
         let lines = [was, &ours, &theirs].map(|list| list.0.get(key));
         let [had, our, their] = lines.map(|line| line.is_some());
@@ -384,6 +400,21 @@ fn both(was: &Who, our: &Who, their: &Who) -> Who {
         return fewer(their, our);
     }
     Who::Only(names)
+}
+
+/// One says which machines have this one, and the other changed its folder, maybe without knowing of
+/// that. Then the folder's new machines don't get it, and those that it was taken from lose it.
+/// None if that leaves nobody, or if it isn't about names.
+fn in_folder(was: &Who, said: &Who, folder: &Who) -> Option<Who> {
+    let Who::Only(said) = said else {
+        return None;
+    };
+    if folder.is_out() {
+        return None;
+    }
+    let stays = |name: &&String| !was.has(Some(name)) || folder.has(Some(name));
+    let names: Names = said.iter().filter(stays).cloned().collect();
+    (!names.is_empty()).then_some(Who::Only(names))
 }
 
 /// The one that has fewer machines. If each is only for others than the other one, both can't be:
@@ -533,9 +564,16 @@ mod tests {
         assert_eq!(then.no_wider(&now), (now.clone(), true));
         assert!(then.who("x").is_apart(now.who("x")));
         assert_eq!(now.no_wider(&now), (now.clone(), false));
-        // It comes back, which has to be said now.
+        // For more, in a folder that is for fewer
+        let now = list("air: ~/n/\nall: ~/n/y\n");
+        assert_eq!(now.no_wider(&now), (now.clone(), false));
+        assert_eq!(List::default().no_wider(&now), (now.clone(), true));
+        // It comes back, and the list is as it was, or says so.
         let now = list("nobody: ~/x\n");
-        assert_eq!(List::default().no_wider(&now), (list("all: ~/x\n"), false));
+        let (mut then, is_other) = List::default().no_wider(&now);
+        assert!(then.is_empty() && !is_other);
+        then.say_again(&now);
+        assert_eq!(then, list("all: ~/x\n"));
     }
 
     #[test]
@@ -579,6 +617,37 @@ mod tests {
             ),
             ("", "nobody: ~/x\n", "air: ~/x\n", "nobody, was air: ~/x\n"),
             ("air: ~/x\n", "all: ~/x\n", "air: ~/x\n", "all: ~/x\n"),
+            // One says it of the folder and the other of a file in it, even if that's nothing new.
+            (
+                "air: ~/n/\n",
+                "air, b: ~/n/\n",
+                "air: ~/n/\nair: ~/n/x\n",
+                "air, b: ~/n/\nair: ~/n/x\n",
+            ),
+            (
+                "air: ~/n/\n",
+                "all: ~/n/\n",
+                "air: ~/n/\nair, c: ~/n/x\n",
+                "all: ~/n/\nair, c: ~/n/x\n",
+            ),
+            (
+                "air: ~/n/\n",
+                "air, b: ~/n/\n",
+                "air: ~/n/\nc: ~/n/x\n",
+                "air, b: ~/n/\nc: ~/n/x\n",
+            ),
+            (
+                "air, b: ~/n/\n",
+                "air: ~/n/\n",
+                "air, b: ~/n/\nair, b, c: ~/n/x\n",
+                "air: ~/n/\nair, c: ~/n/x\n",
+            ),
+            (
+                "air: ~/n/\n",
+                "air: ~/n/\nall: ~/n/x\n",
+                "air: ~/n/\nair: ~/n/x\n",
+                "air: ~/n/\nair: ~/n/x\n",
+            ),
             // A line that limits doesn't just go. One that doesn't does.
             ("air: ~/x\n", "", "air: ~/x\n", "air: ~/x\n"),
             ("all: ~/n/\n", "", "all: ~/n/\n", ""),
@@ -586,6 +655,52 @@ mod tests {
             for (ours, theirs) in [(ours, theirs), (theirs, ours)] {
                 let merged = merge(&list(was), &list(ours), &list(theirs));
                 assert_eq!(merged, list(both), "{was}{ours}{theirs}");
+            }
+        }
+    }
+
+    /// A folder and a file in it, with all that two machines can say of both at the same time: who is
+    /// left out of the file by one of them only gets it if the other one says so of the file itself.
+    #[test]
+    fn whoever_is_left_out_stays_so() {
+        let whose = ["", "air", "b", "air, b", "all", "nobody", "nobody, was air"];
+        let line = |who: &str, path: &str| match who {
+            "" => String::new(),
+            _ => format!("{who}: ~/{path}\n"),
+        };
+        let lists: Vec<List> = whose
+            .iter()
+            .flat_map(|folder| whose.map(|file| list(&(line(folder, "n/") + &line(file, "n/x")))))
+            .collect();
+        let may = |list: &List, name: &str| {
+            let limit = list.who("n/x").limit();
+            limit.is_none_or(|limit| limit.contains(name))
+        };
+        for was in &lists {
+            let says = |list: &List| list.says("n/x") && list.0.get("n/x") != was.0.get("n/x");
+            // A line that limits doesn't just go.
+            let mut kept = lists.clone();
+            kept.iter_mut().for_each(|list| list.keep(was));
+            for (ours, theirs) in kept.iter().flat_map(|a| kept.iter().map(move |b| (a, b))) {
+                // Each for itself: see the next one.
+                if ours.who("n/x").is_apart(theirs.who("n/x")) {
+                    continue;
+                }
+                let merged = merge(was, ours, theirs);
+                for name in ["air", "b", "c"] {
+                    let left_out = |one: &List, other: &List| {
+                        (says(one) || may(was, name))
+                            && !may(one, name)
+                            && !(says(other) && may(other, name))
+                    };
+                    let is_out = left_out(ours, theirs)
+                        || left_out(theirs, ours)
+                        || !may(ours, name) && !may(theirs, name);
+                    assert!(
+                        !is_out || !may(&merged, name),
+                        "{name}: {was:?}\n{ours:?}\n{theirs:?}\n{merged:?}"
+                    );
+                }
             }
         }
     }

@@ -277,6 +277,14 @@ impl Syncing<'_> {
         if let Some(first) = &plan.first {
             links.retain(|path| !first.has_link(path));
         }
+        if self.setup.is_shared() {
+            for path in std::mem::take(&mut links) {
+                match self.keeps_link(&path)? {
+                    Some(why) => person.say(&format!("\n~/{path} stays a link: {why}\n"))?,
+                    None => links.push(path),
+                }
+            }
+        }
         if !links.is_empty() && person.ask(&self.about_links(&links)?)? {
             for path in &links {
                 if let Err(error) = self.make_plain(path) {

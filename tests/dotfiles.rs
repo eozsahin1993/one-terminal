@@ -951,6 +951,142 @@ fn a_link_to_what_is_only_for_some() {
     assert!(!air.home(".tool").is_symlink());
 }
 
+/// `one init` offers to put copies in the place of links, and says what stays one.
+#[test]
+fn init_copies_nothing_that_is_only_for_some() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home("dots/nvim/init.lua"), "-- secret\n");
+    add(&air, "dots", &["--only", "here"]);
+    push(&air);
+    _ = fs::remove_dir_all(air.home(".config/nvim"));
+    symlink(air.home("dots/nvim"), air.home(".config/nvim")).unwrap();
+    let shown = typed(&air, &["init"], "y\ny\ny\n");
+    let why = format!("~/dots/nvim/init.lua is only for {}", name(&air));
+    assert!(shown.contains(&why), "{shown}");
+    assert!(air.home(".config/nvim").is_symlink());
+    push(&air);
+    let shown = pull(&mini);
+    assert!(!shown.contains("secret"), "{shown}");
+}
+
+/// Someone says so of a file, while others, who don't know that yet, open its folder.
+#[test]
+fn a_folder_is_opened_while_a_file_in_it_is_limited() {
+    let Some([air, mini, work]) = machines(["air", "mini", "work"]) else {
+        return;
+    };
+    for folder in ["notes", "more"] {
+        write(&air.home(folder).join("x"), "secret\n");
+        write(&air.home(folder).join("y"), "y\n");
+        add(&air, folder, &["--only", "here"]);
+    }
+    push(&air);
+    pull(&mini);
+    pull(&work);
+    add(&air, "notes/x", &["--only", "here"]);
+    add(&air, "more/x", &["--only", "here"]);
+    push(&air);
+    add(&work, "notes", &[]);
+    add(&mini, "more", &["--everywhere"]);
+    let mut shown = String::new();
+    for machine in [&work, &mini, &air, &work, &mini] {
+        shown += &pull(machine);
+        shown += &push(machine);
+    }
+    assert!(!shown.contains("secret"), "{shown}");
+    for (machine, folder) in [(&work, "notes"), (&work, "more"), (&mini, "more")] {
+        assert_eq!(read(machine, &format!("{folder}/y")), "y\n");
+        assert!(!machine.home(folder).join("x").exists());
+    }
+}
+
+/// Then all is as if nobody had taken it out.
+#[test]
+fn back_undoes_taking_it_out() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    write(&air.home("notes/x"), "one\n");
+    write(&air.home(".mine"), "secret\n");
+    add(&air, ".inputrc", &[]);
+    add(&air, "notes", &[]);
+    add(&air, ".mine", &["--only", "here"]);
+    push(&air);
+    pull(&mini);
+    let list = read(&air, LIST);
+    for file in [".inputrc", "notes", ".mine"] {
+        remove(&air, file);
+        typed(&air, &["back"], "y\n");
+        assert_eq!(read(&air, LIST), list, "{file}");
+        let shown = typed(&air, &["files"], "");
+        assert!(!shown.contains("taken out"), "{shown}");
+    }
+    write(&air.home(".inputrc"), "two\n");
+    write(&air.home("notes/x"), "two\n");
+    push(&air);
+    let shown = pull(&mini);
+    assert!(!shown.contains("secret"), "{shown}");
+    for file in [".inputrc", "notes/x"] {
+        assert_eq!(read(&mini, file), "two\n");
+    }
+}
+
+/// A file that is for all, in a folder that isn't.
+#[test]
+fn back_leaves_what_is_for_all() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home("notes/x"), "one\n");
+    write(&air.home("notes/y"), "one\n");
+    add(&air, "notes", &["--only", "here"]);
+    add(&air, "notes/y", &["--everywhere"]);
+    push(&air);
+    pull(&mini);
+    let list = read(&air, LIST);
+    write(&air.home("notes/x"), "a mistake\n");
+    typed(&air, &["back"], "y\n");
+    assert_eq!(read(&air, "notes/x"), "one\n");
+    assert_eq!(read(&air, LIST), list);
+    write(&air.home("notes/y"), "two\n");
+    push(&air);
+    pull(&mini);
+    assert_eq!(read(&mini, "notes/y"), "two\n");
+}
+
+/// Also past a version that took something out: that is no change of this machine.
+#[test]
+fn each_back_goes_one_further() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    for text in ["1\n", "2\n", "3\n"] {
+        write(&air.home(".inputrc"), text);
+        if text == "1\n" {
+            add(&air, ".inputrc", &[]);
+        }
+        push(&air);
+    }
+    write(&air.home(".other"), "x\n");
+    add(&air, ".other", &[]);
+    push(&air);
+    pull(&mini);
+    remove(&air, ".other");
+    push(&air);
+    pull(&mini);
+    let mut texts = Vec::new();
+    for _ in 0..3 {
+        let shown = typed(&mini, &["back"], "y\n");
+        assert!(shown.contains("undid the last change"), "{shown}");
+        texts.push(read(&mini, ".inputrc"));
+    }
+    assert_eq!(texts, ["3\n", "2\n", "1\n"]);
+    assert_eq!(read(&mini, ".other"), "x\n");
+}
+
 /// Killed after the link went, and before the copy came.
 #[test]
 fn stopped_while_a_link_becomes_a_file() {

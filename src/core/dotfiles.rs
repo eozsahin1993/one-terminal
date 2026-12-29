@@ -6,7 +6,7 @@ use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::iter;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::diff::changed;
 use super::files::{FOLDER, File, Files, NEOVIM, folded, forbidden, hides_something, visible};
@@ -160,29 +160,8 @@ impl Syncing<'_> {
             } else {
                 inside.insert(path.to_string(), real.clone());
             }
-            // A copy of what is only for some is as much theirs.
-            let home = self.setup.home.canonicalize()?;
-            for (path, from) in &inside {
-                let from = from.canonicalize().map_err(|error| at(from, error))?;
-                let from = from.strip_prefix(&home).ok().and_then(Path::to_str);
-                let Some(from) = from.filter(|from| from != path) else {
-                    continue;
-                };
-                let Some(limit) = list.who(from).limit() else {
-                    continue;
-                };
-                if new
-                    .who(path)
-                    .limit()
-                    .is_none_or(|who| !who.is_subset(limit))
-                {
-                    return cant(&format!(
-                        "~/{} is {}, and a copy of it would be for others too. First say who has \
-                         that one",
-                        visible(from),
-                        in_words(list.who(from), alone.me.as_deref())
-                    ));
-                }
+            if let Some(why) = self.copy_for_more(&list, &new, &inside)? {
+                return cant(&format!("{why}. First say who has that one"));
             }
             self.may_go(person, &shown, &inside)?;
             if chezmoi::has(&full, self.system) {
@@ -630,6 +609,72 @@ impl Syncing<'_> {
         )))
     }
 
+    /// A copy of what is only for some is as much theirs. `inside` is what would be copied: where to,
+    /// and where from. Says why not, if `new` has it for more machines than `list` has the file.
+    fn copy_for_more(
+        &self,
+        list: &List,
+        new: &List,
+        inside: &BTreeMap<String, PathBuf>,
+    ) -> io::Result<Option<String>> {
+        let home = self.setup.home.canonicalize()?;
+        for (path, from) in inside {
+            let from = from.canonicalize().map_err(|error| at(from, error))?;
+            let from = from.strip_prefix(&home).ok().and_then(Path::to_str);
+            let Some(from) = from.filter(|from| from != path) else {
+                continue;
+            };
+            let Some(limit) = list.who(from).limit() else {
+                continue;
+            };
+            let who = new.who(path).limit();
+            if who.is_none_or(|who| !who.is_subset(limit)) {
+                return Ok(Some(format!(
+                    "~/{} is {}, and a copy of it would be for others too",
+                    visible(from),
+                    in_words(list.who(from), self.me()?.as_deref())
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Why a link in the setup can't become a plain copy, if it leads to what is only for some.
+    pub(super) fn keeps_link(&self, path: &str) -> io::Result<Option<String>> {
+        let base = self.files_at(self.git().refs()?.get(BASE))?;
+        let list = self.list_here(&List::of(&base)?)?;
+        let real = self.leads(path)?;
+        let mut inside = BTreeMap::new();
+        if real.is_dir() {
+            let mut alone = self.looked_after(&[&base], vec![list.clone()])?;
+            alone.parts.remove(path);
+            let mut paths = BTreeSet::new();
+            self.look_in(
+                &real,
+                &format!("{path}/"),
+                &mut paths,
+                &mut Vec::new(),
+                &alone,
+            )?;
+            for file in paths {
+                let from = real.join(&file[path.len() + 1..]);
+                inside.insert(file, from);
+            }
+        } else {
+            inside.insert(path.to_string(), real);
+        }
+        self.copy_for_more(&list, &list, &inside)
+    }
+
+    /// Keeps a copy of the list, in case someone deletes it: see `list_here`.
+    pub(super) fn set_said(&self, list: &List) -> io::Result<()> {
+        let said = self.setup.state.join(SAID);
+        if list.is_empty() && !said.exists() {
+            return Ok(());
+        }
+        write_whole(&said, &self.setup.state, &list.file().content)
+    }
+
     /// Writes the list down, or takes it away if there was never anything in it.
     fn set_files(&self, list: &List, base: &Files) -> io::Result<()> {
         let file = self.setup.home.join(list::PATH);
@@ -639,8 +684,7 @@ impl Syncing<'_> {
                 visible(&link)
             )));
         }
-        let said = self.setup.state.join(SAID);
-        write_whole(&said, &self.setup.state, &list.file().content)?;
+        self.set_said(list)?;
         if !list.is_empty() || base.contains_key(list::PATH) {
             // It may have the person's own notes in it.
             let live = self.live(list::PATH, None)?;

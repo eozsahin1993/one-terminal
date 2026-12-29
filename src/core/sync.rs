@@ -883,7 +883,7 @@ impl Syncing<'_> {
         let mut here = self.here(&[&was, &shared_now], &alone)?;
         self.leave_ours(&mut here.files, &mut was.clone(), &Files::new());
         // What was said here and isn't sent yet holds too, if it says less than all.
-        let mut stays_for = no_wider(&mut was, &list.only_limits(), &here.files)?;
+        let mut stays_for = no_wider(&mut was, &list, &here.files)?;
         let mut keep = changed(&was, &here.files);
         // What Neovim and herdr have here and was never shared is no change to undo: it stays.
         let mut only_here = self.by_itself(&alone)?;
@@ -901,8 +901,8 @@ impl Syncing<'_> {
                 let Some(before) = git.parents(&commit)?.into_iter().next() else {
                     return person.say("this is the first version of your setup\n");
                 };
-                let mut files = git.files(&before)?;
-                stays_for |= no_wider(&mut files, &list, &was)?;
+                let (mut files, is_other) = older(git.files(&before)?, &shared_now)?;
+                stays_for |= is_other | no_wider(&mut files, &list, &was)?;
                 if changed(&files, &was).iter().any(|path| !alone.has(path)) {
                     break (before, files);
                 }
@@ -1018,6 +1018,9 @@ impl Syncing<'_> {
             ))?;
         }
         self.set_added(&added)?;
+        if undoes_unsent {
+            self.leave_no_more(&to)?;
+        }
         if !undone.is_empty() {
             let what = if undoes_unsent {
                 "what wasn't sent yet"
@@ -1146,10 +1149,11 @@ impl Syncing<'_> {
 
     /// The version that this machine started from: the shared one, or an older one after `one back`.
     fn began_with(&self, refs: &Refs) -> io::Result<Files> {
-        let mut files = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
         let base = self.files_at(refs.get(BASE))?;
-        no_wider(&mut files, &List::of(&base)?, &base)?;
-        Ok(files)
+        match refs.get(BACK) {
+            Some(back) => Ok(older(self.git().files(back)?, &base)?.0),
+            None => Ok(base),
+        }
     }
 
     /// Which machines have which files, as it is here. `known` is what it was when it was last
@@ -1627,6 +1631,22 @@ impl Syncing<'_> {
             .map(|end| &path[..end])
             .find(|part| self.setup.home.join(part).is_symlink())
             .map(String::from)
+    }
+
+    /// What was taken out here and is in again. Only if it's as this version has it: anything else has
+    /// to wait for `one pull`.
+    fn leave_no_more(&self, to: &Files) -> io::Result<()> {
+        let mut names = self.list(LEFT_ALONE)?;
+        let before = names.len();
+        let alone = self.looked_after(&[to], vec![List::of(to)?])?;
+        let here = self.here(&[to], &alone)?.files;
+        names.retain(|path| {
+            alone.has(path) || !to.contains_key(path) || here.get(path) != to.get(path)
+        });
+        if names.len() < before {
+            self.set_list(LEFT_ALONE, &names)?;
+        }
+        Ok(())
     }
 
     /// That, and what it was before, until the next `one pull`.
@@ -2200,6 +2220,8 @@ impl Syncing<'_> {
         if added != before {
             self.set_added(&added)?;
         }
+        // All that was said here is in it, or was undone.
+        self.set_said(&List::of(to)?)?;
         git.set_refs(&[
             (BASE, Some(base)),
             (BACK, back),
@@ -2473,6 +2495,20 @@ fn no_wider(files: &mut Files, now: &List, current: &Files) -> io::Result<bool> 
         files.insert(list::PATH.to_string(), list.file());
     }
     Ok(is_other)
+}
+
+/// An older version of the setup, as it is on a machine that goes back to it from the one that is
+/// shared now. And if that changed for whom something is.
+fn older(mut files: Files, base: &Files) -> io::Result<(Files, bool)> {
+    let now = List::of(base)?;
+    let is_other = no_wider(&mut files, &now, base)?;
+    let then = List::of(&files)?;
+    let mut list = then.clone();
+    list.say_again(&now);
+    if list != then {
+        files.insert(list::PATH.to_string(), list.file());
+    }
+    Ok((files, is_other))
 }
 
 /// Two lists aren't put together line by line, but as `list` says. What was taken out of the setup
