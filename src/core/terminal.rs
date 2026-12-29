@@ -5,7 +5,7 @@ use std::io;
 use super::defaults::{self, STARTS};
 use super::init::TOOLS_BEGUN;
 use super::look::{Switched, everyones, switch};
-use super::part::{SHARED, TERMINAL, THEME};
+use super::part::{APPLES, SHARED, TERMINAL, THEME};
 use super::{App, Person, Syncing};
 
 /// In the notes on how to undo things.
@@ -40,6 +40,36 @@ impl Syncing<'_> {
             ));
         }
         Ok(switched)
+    }
+
+    /// After `one init`: where all of it is to be seen. A new window of the app that they are in now
+    /// may have nothing of it.
+    pub(super) fn where_to_go_on(&self) -> io::Result<String> {
+        let chosen = self.setup.choice(&TERMINAL)?;
+        let name = chosen.now().or(TERMINAL.default);
+        let mut apps = self.apps.iter();
+        let app = apps.find(|app| app.terminal() == name && app.is_here(self.system));
+        Ok(match app.and_then(|app| Some((app.name(), app.opens()?))) {
+            Some((name, how)) => format!("Go on in {name}, which has it all.\n{how}\n"),
+            None => "A new terminal window has it all.\n".to_string(),
+        })
+    }
+
+    /// If the terminal app that is chosen is among what couldn't be installed: what they have.
+    pub(super) fn without_terminal(&self, failed: &[String]) -> io::Result<String> {
+        let chosen = self.setup.choice(&TERMINAL)?;
+        let tools = TERMINAL.tools(chosen.now());
+        let app = tools
+            .iter()
+            .find(|tool| failed.iter().any(|other| other == *tool));
+        let Some((_, app)) = app.and_then(|tool| self.app_of(tool)) else {
+            return Ok(String::new());
+        };
+        Ok(format!(
+            "\nUntil {title} is here, {APPLES} has it all. To do without {title}: one terminal {}",
+            TERMINAL.default.unwrap_or_default(),
+            title = app.name()
+        ))
     }
 
     /// The app that this tool brings.

@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Helix, Herdr, Neovim, Vim};
 use one_terminal::core::{
-    App, EDITOR, FONT, PROMPT, Part, Person, SIZE, Setup, Status, Syncing, TERMINAL, THEME, Yes,
-    editors, list_prompts, parts_json, prompts_json, status,
+    Answer, App, EDITOR, FONT, PROMPT, Part, Person, SIZE, Setup, Status, Syncing, TERMINAL, THEME,
+    Yes, editors, list_prompts, parts_json, prompts_json, status,
 };
 use one_terminal::menu;
 use one_terminal::system::{Ghostty, Mac, Terminal, Tty};
@@ -191,6 +191,16 @@ impl Person for Typing {
     }
 
     fn ask(&mut self, question: &str) -> io::Result<bool> {
+        Ok(self.answer(question, "y/n")? == Answer::Yes)
+    }
+
+    fn ask_or(&mut self, question: &str) -> io::Result<Answer> {
+        self.answer(question, "y/n/a")
+    }
+}
+
+impl Typing {
+    fn answer(&self, question: &str, answers: &str) -> io::Result<Answer> {
         // A yes from a script would be to something that nobody has read.
         if !self.is_there() {
             return Err(io::Error::other(format!(
@@ -199,15 +209,16 @@ impl Person for Typing {
             )));
         }
         loop {
-            print(&format!("{question} [y/n] "))?;
+            print(&format!("{question} [{answers}] "))?;
             io::stdout().flush()?;
             let mut answer = String::new();
             if io::stdin().lock().read_line(&mut answer)? == 0 {
                 return Err(io::Error::other("no answer, so nothing more was done"));
             }
             match answer.trim().to_lowercase().as_str() {
-                "y" | "yes" => return Ok(true),
-                "n" | "no" => return Ok(false),
+                "y" | "yes" => return Ok(Answer::Yes),
+                "n" | "no" => return Ok(Answer::No),
+                "a" if answers.ends_with('a') => return Ok(Answer::Other),
                 _ => {}
             }
         }

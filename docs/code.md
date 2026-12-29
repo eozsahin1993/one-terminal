@@ -106,6 +106,7 @@ To add one: a file in `prompts/`, and an entry in `PROMPTS`. Only named colors, 
 - **A theme** may have any setting in it. Ghostty reads it before the configs, so all that the person sets wins, wherever our line is. Only `font-family` is a list, in which theirs would come after ours: so if they set one, ours stays out.
 - **No font** is written until one is chosen: Ghostty has JetBrains Mono in it, and the icons.
 - **Open windows** follow when Ghostty gets the signal `USR2`, which has it read all of its settings again. One that doesn't know that signal ends at it. So `one` only sends it to an app from version 1.3 on that has run for some seconds, wasn't replaced since by an update, and is no command such as `ghostty +list-fonts`. If one of them can't be told, `one` says "from its next start".
+- **On a new Mac** (`plan` in `init.rs`): it is started like a settings file, as `terminal-app` in `STARTS`, but only where nothing is chosen yet. `TERMINAL.default` in `part.rs` is still `apple`: that is what a machine without the file has, so nobody who runs `one` already is moved.
 - **To pick it** (`terminal.rs` in the core): `one terminal ghostty` installs it, notes how to undo that, starts its config, and gives it the look.
 
 ## Sync

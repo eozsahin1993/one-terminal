@@ -150,12 +150,14 @@ fn a_new_machine() {
     assert!(!shown.contains("an older one is here"), "{shown}");
     let status = machine.status();
     assert!(
-        status.contains("theme    tokyo-night\ntools    all installed\n"),
+        status.contains("theme    tokyo-night\nterminal ghostty\ntools    all installed\n"),
         "{status}"
     );
     let calls = machine.calls();
+    // Ghostty apart: if that fails, all others are there.
     let installs = calls.iter().filter(|call| call.starts_with("brew "));
-    assert_eq!(installs.count(), 1, "{calls:?}");
+    let installs: Vec<bool> = installs.map(|call| call.ends_with(" ghostty")).collect();
+    assert_eq!(installs, [false, true], "{calls:?}");
     assert_eq!(machine.zsh("whence -w ll", true), "ll: function\n");
 
     // What Neovim makes by itself too, but nothing that was there before.
@@ -467,6 +469,7 @@ fn a_second_machine_gets_only_the_font_that_is_chosen() {
     let Some(first) = first() else { return };
     write(&first.home(".config/one/font"), "hack\n");
     write(&first.home(".config/one/font-size"), "15\n");
+    write(&first.home(".config/one/terminal-app"), "apple\n");
     assert_eq!(first.typed(&["push"], "y\n").1, 0);
 
     let mut second = Machine::blank().unwrap();
@@ -482,7 +485,7 @@ fn a_second_machine_gets_only_the_font_that_is_chosen() {
     assert_eq!(fonts, ["font-hack-nerd-font"], "{calls:?}");
     let status = second.status();
     assert!(
-        status.contains("font     hack\nsize     15\ntools    all installed\n"),
+        status.contains("font     hack\nsize     15\nterminal apple\ntools    all installed\n"),
         "{status}"
     );
     let profile = common::terminal(&second, "Default Window Settings");
@@ -628,7 +631,7 @@ fn stopped_anywhere_it_goes_on() {
         nothing_lost(&second, &before);
         let status = second.status();
         assert!(
-            status.contains("theme    nord\ntools    all installed"),
+            status.contains("theme    nord\nterminal ghostty\ntools    all installed"),
             "{program} {nth}: {status}"
         );
         assert!(
@@ -738,7 +741,7 @@ fn what_failed_is_done_the_next_time() {
     let defaults = machine.path("bin/defaults");
     fs::rename(&defaults, machine.path("defaults")).unwrap();
     machine.program("defaults", "exit 1");
-    let shown = stopped(&machine, &[], "y\ny\n");
+    let shown = stopped(&machine, &[], "a\ny\n");
     assert!(
         shown.contains("this didn't work: co-herdr, the theme in every app"),
         "{shown}"
@@ -813,7 +816,9 @@ fn a_mac_with_nothing_on_it() {
     assert!(shown.contains("Homebrew's own question"), "{shown}");
     assert!(shown.contains("skip Homebrew's next steps"), "{shown}");
     assert!(
-        shown.contains("Done. A new terminal window has it all"),
+        shown.contains(
+            "Done. Go on in Ghostty, which has it all.\nTo open Ghostty: open -a Ghostty"
+        ),
         "{shown}"
     );
     assert!(machine.path("homebrew/opt/chezmoi").exists());
@@ -1163,7 +1168,7 @@ fn a_second_machine_can_go_back_and_is_done() {
     for how in [
         "New: ~/.config/one/shell.zsh",
         "~/.config/herdr/config.toml as it was here is kept: ",
-        "defaults write com.apple.Terminal",
+        "rm ~/.config/ghostty/themes/one-terminal",
     ] {
         assert!(undo.contains(how), "{how}: {undo}");
     }
@@ -1210,7 +1215,9 @@ fn a_file_in_the_place_of_a_folder() {
 /// The files that stay ours until the person changes them.
 fn owned() -> Vec<String> {
     let starts = started().map(|start| start.file.path.to_string());
-    let mut all: Vec<String> = starts.filter(|path| !path.ends_with("one/theme")).collect();
+    let mut all: Vec<String> = starts
+        .filter(|path| !path.ends_with("one/theme") && !path.ends_with("one/terminal-app"))
+        .collect();
     all.push(".config/nvim/lazy-lock.json".to_string());
     all
 }
@@ -1255,7 +1262,8 @@ fn an_update_where_nothing_was_changed() {
     };
     let repo = machine.github_repo("me");
     init(&machine, &["me"], "y\ny\ny\n");
-    assert_eq!(sent(&repo), ["dot_config/one/theme"], "nothing of ours");
+    let choices = ["dot_config/one/terminal-app", "dot_config/one/theme"];
+    assert_eq!(sent(&repo), choices, "nothing of ours");
     let new = all(&machine);
     as_an_older_version(&machine);
     let status = machine.status();
@@ -1315,7 +1323,11 @@ fn an_update_where_one_file_was_changed() {
     assert_eq!(code, 0, "{shown}");
     assert_eq!(
         sent(&repo),
-        ["dot_config/herdr/config.toml", "dot_config/one/theme"]
+        [
+            "dot_config/herdr/config.toml",
+            "dot_config/one/terminal-app",
+            "dot_config/one/theme"
+        ]
     );
 
     // The others get that one, and have ours for all else. No copy of what nobody wrote is kept.
@@ -1344,7 +1356,8 @@ fn an_update_where_one_file_was_changed() {
     first.one(&["theme", "shared"]);
     let (shown, code) = first.typed(&["push"], "y\n");
     assert_eq!(code, 0, "{shown}");
-    assert_eq!(sent(&repo), ["dot_config/one/theme"]);
+    let choices = ["dot_config/one/terminal-app", "dot_config/one/theme"];
+    assert_eq!(sent(&repo), choices);
     let (shown, code) = second.typed(&["pull"], "y\n");
     assert_eq!(code, 0, "{shown}");
     let now = read(&second, herdr);
@@ -1391,6 +1404,7 @@ fn an_update_where_every_file_was_changed() {
             "dot_config/nvim/init.lua",
             "dot_config/nvim/lazy-lock.json",
             "dot_config/one/shell.zsh",
+            "dot_config/one/terminal-app",
             "dot_config/one/theme",
             "dot_config/tmux/tmux.conf",
         ]
@@ -1565,7 +1579,11 @@ fn an_older_default_that_someone_chose_is_theirs() {
     sync(&machine, &["push"]);
     assert_eq!(
         sent(&repo),
-        ["dot_config/one/shell.zsh", "dot_config/one/theme"]
+        [
+            "dot_config/one/shell.zsh",
+            "dot_config/one/terminal-app",
+            "dot_config/one/theme"
+        ]
     );
 }
 
@@ -1896,7 +1914,11 @@ fn co_herdrs_settings_go_where_it_reads_them() {
     assert!(machine.status().contains("~/.config/heel/settings.md"));
     let (shown, code) = machine.typed(&["push"], "y\n");
     assert_eq!(code, 0, "{shown}");
-    let files = ["dot_config/heel/settings.md", "dot_config/one/theme"];
+    let files = [
+        "dot_config/heel/settings.md",
+        "dot_config/one/terminal-app",
+        "dot_config/one/theme",
+    ];
     assert_eq!(sent(&repo), files);
 
     // The next machine gets it, with either version of co-herdr.

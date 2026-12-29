@@ -13,6 +13,8 @@ Omarchy for macOS. `one` installs what's missing, and keeps every machine the sa
 - No packs of presets: one good default that people tweak.
 - All parts go by the same rules, see [Parts](#parts), so there is only one thing to learn.
 
+**Decided by the user: `one` is for choosing the parts and keeping them the same on all Macs, on top of tools that are there.** In their words: "we interface as the choice selection settings + sync product on top of it". So the terminal is Ghostty, the panes are herdr and the prompt is starship. We don't build those ourselves: `one` picks them, sets them up to fit together, and syncs what is chosen.
+
 ## Name
 
 The project is **one-terminal**, the command is `one`.
@@ -38,7 +40,7 @@ Some people won't want to give their settings away at all, or to let a tool into
 - `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
 - The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: [sync-trial.md](sync-trial.md).
 - **Decided by the user: `one` comes with everything set up, unless you modify it. The setup repo only holds what is yours.** In their words: "one terminal should have everything btw, live only holds the current settings thats all. We wanna ship one-terminal with everything preconfigured for you unless you modify?" So:
-  - In the repo is only what the person changed or added, and small choices such as the names of the theme and the font. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the theme's name in it, and still gets the full look on every machine.
+  - In the repo is only what the person changed or added, and small choices such as the names of the theme and the font. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the names of the theme and the terminal app in it, and still gets the full look on every machine.
   - A file that `one` starts from its defaults stays ours until the person changes it: an update of `one` brings its new version, and it isn't sent. Once they change it, it's theirs: it wins, it syncs, and no update touches it. Made the same as ours again, it is ours again, and goes from the repo.
   - `one` tells them apart by comparing with what it put on that machine last, by whichever version.
 - Files that the person adds with `one add <file>` go along too.
@@ -170,9 +172,14 @@ What people can swap: the theme, the font, the text size, the prompt, the editor
 
 ## Terminal app
 
-Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) can be picked. **Decided by the user:** a new Mac is to get Ghostty, and Apple's Terminal stays a choice. That isn't built yet.
+**Decided by the user: a new Mac gets [Ghostty](https://ghostty.org), and Apple's Terminal stays a choice.** In their words: "using ghostty would be great, i think omarchy uses as well".
 
-- Only who picks Ghostty gets it installed. Who has it already gets the theme there, whichever app is chosen.
+- `one init` says so in its list, and its one question takes a third answer for it: `a`, for all but Ghostty. Nothing more is asked.
+- New is a Mac where no theme and no terminal app is chosen yet, and whose setup repo, if there is one, is still empty. All others stay with what they have until someone picks Ghostty. A new Mac that joins a setup gets what that has.
+- The choice is a file in the setup, `~/.config/one/terminal-app`, so the Macs that join later have it too. Without that file it's Apple's Terminal.
+- If Ghostty can't be installed, Apple's Terminal is set up, and `one init` says how to go on with either.
+- At its end, `one init` says where to go on: which app to open, or that a new window has it all if they are in that app.
+- Who stays with Apple's Terminal doesn't get Ghostty installed. Who has it already gets the theme there, whichever app is chosen.
 - Their config stays theirs. `one` writes a theme of its own, and has their config name it, with one line at its end. Ghostty reads a theme before all else, so what they set themselves wins. If they take the line out, `one` leaves Ghostty alone, on all their machines once that has synced.
 - Whoever has chosen Ghostty doesn't want Terminal's windows to open for a new profile: `one` leaves Terminal alone then, unless it runs in one of its windows.
 - `one` never opens Ghostty, and never closes a window. It says how to open it.

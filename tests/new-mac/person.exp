@@ -34,7 +34,7 @@ proc gone {what} {
 if {$mode eq "answer"} {
   spawn -noecho {*}$rest
   expect {
-    -re {\[y/n\] $} { picture; send "y\r"; exp_continue }
+    -re {\[y/n(/a)?\] $} { picture; send "y\r"; exp_continue }
     -re {any other key to abort:} { picture; send "\r"; exp_continue }
     -re {[Pp]assword[^\n]*: ?$} { gone "asked for a password" }
     timeout { picture; gone "nothing happened for $timeout seconds" }

@@ -42,7 +42,7 @@ pub use part::{
 pub use prompt::{Prompt, list_prompts, prompts_json};
 pub use setup::Setup;
 pub use status::{Status, Sync, Version, last_known, status};
-pub use sync::{Person, Syncing, Yes};
+pub use sync::{Answer, Person, Syncing, Yes};
 pub use theme::{Color, Theme};
 
 /// What has to be there before `one` can get all the rest.

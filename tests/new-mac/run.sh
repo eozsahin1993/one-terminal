@@ -208,15 +208,19 @@ flow "one init, on a Mac without Homebrew"
 start=$SECONDS
 person init 600 answer "$one" init
 say "it took $((SECONDS - start)) seconds"
-check "one init gets to its end" shows init "Done. A new terminal window has it all."
+check "one init gets to its end" shows init "Done. Go on in Ghostty, which has it all."
 PATH=${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH
 check "Terminal's settings have the theme" has_profile "One Tokyo Night"
 check "nothing is missing" has_all_tools
+check "Ghostty is there" test -d /Applications/Ghostty.app
+check "Ghostty is the choice" grep -x ghostty "$HOME/.config/one/terminal-app"
 check "co-herdr is there" test -x "$HOME/.local/bin/coh"
 defaults export com.apple.Terminal - >"$out/terminal-after.plist"
 cp "$HOME/.local/state/one/undo" "$out/undo.txt"
 
 flow "a new window"
+# All up to the flow with Ghostty is for whoever stays with Apple's Terminal.
+"$one" terminal apple
 open -a Terminal "$HOME"
 sleep 5
 picture new-window
@@ -298,8 +302,7 @@ check "Terminal has the theme from its next start, as one theme says in herdr" w
 
 flow "Ghostty"
 person ghostty 300 type 'one terminal' 'one terminal ghostty #picture' 'one status #picture'
-check "it is installed" test -d /Applications/Ghostty.app
-check "it has the theme" shows ghostty "Ghostty      switched, from its next start"
+check "it has the theme" grep -x 'background = #1e1e2e' "$HOME/.config/ghostty/themes/one-terminal"
 cp "$HOME/.config/ghostty/themes/one-terminal" "$out/ghostty-theme.txt"
 check "its config is fine" ghostty +validate-config
 ghostty +show-config >"$out/ghostty-config.txt" 2>&1

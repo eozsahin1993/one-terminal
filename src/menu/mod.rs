@@ -14,7 +14,9 @@ mod tests;
 use std::io;
 use std::time::SystemTime;
 
-use crate::core::{About, Choice, PARTS, Part, Person, SHARED, Syncing, Yes, last_known, status};
+use crate::core::{
+    About, Answer, Choice, PARTS, Part, Person, SHARED, Syncing, Yes, last_known, status,
+};
 use tasks::{Task, tasks};
 
 /// How many colors a terminal shows.
@@ -539,5 +541,10 @@ impl Person for Aside<'_> {
     fn ask(&mut self, question: &str) -> io::Result<bool> {
         self.go_out()?;
         self.person.ask(question)
+    }
+
+    fn ask_or(&mut self, question: &str) -> io::Result<Answer> {
+        self.go_out()?;
+        self.person.ask_or(question)
     }
 }

@@ -146,6 +146,9 @@ pub static TERMINAL: Part = Part {
     },
 };
 
+/// How sentences name the terminal app that every machine has, `TERMINAL.default`.
+pub const APPLES: &str = "Apple's Terminal";
+
 /// Its choice and its tool have the same name.
 const GHOSTTY: &str = "ghostty";
 
