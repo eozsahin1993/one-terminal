@@ -256,12 +256,13 @@ pub fn remember(setup: &Setup, path: &str, text: &str) -> io::Result<()> {
     write_whole(&to, &setup.state, text.as_bytes())
 }
 
-/// A file that a tool would read as well, or in the place of this one.
-pub fn instead(path: &str) -> Option<&'static str> {
+/// The files that a tool would read as well, or in the place of this one, or not at all because of it.
+pub fn instead(path: &str) -> &'static [&'static str] {
     match path {
-        ".config/nvim/init.lua" => Some(".config/nvim/init.vim"),
-        ".config/tmux/tmux.conf" => Some(".tmux.conf"),
-        _ => None,
+        ".config/nvim/init.lua" => &[".config/nvim/init.vim"],
+        ".config/tmux/tmux.conf" => &[".tmux.conf"],
+        ".vimrc" => &[".vim/vimrc", ".config/vim/vimrc"],
+        _ => &[],
     }
 }
 

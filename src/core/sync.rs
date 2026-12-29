@@ -558,12 +558,12 @@ impl Syncing<'_> {
             return Ok(());
         }
         // Another one that came may do the same.
-        let instead = defaults::instead(path).map(|path| self.setup.home.join(path));
+        let mut instead = defaults::instead(path).iter();
         if self.setup.home.join(path).is_dir()
             || self.live(path, None)?.is_some()
             || path == THEME.path
             || !start.is_for(Editor::here(self.setup)?)
-            || instead.is_some_and(|path| path.symlink_metadata().is_ok())
+            || instead.any(|path| self.setup.home.join(path).symlink_metadata().is_ok())
         {
             return Ok(());
         }

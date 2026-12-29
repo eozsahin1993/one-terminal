@@ -349,6 +349,28 @@ fn a_new_machine_with_the_editor_of_the_others() {
     assert!(second.status().contains("tools    all installed\n"));
 }
 
+/// Vim reads `~/.vimrc` first, and then none of the others: ours would hide theirs.
+#[test]
+fn a_vimrc_in_another_place_is_not_hidden_by_ours() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    write(&first.home(".vim/vimrc"), "set number\n");
+    sync(&first, &["editor", "vim"]);
+    assert!(!first.home(".vimrc").exists());
+    sync(&first, &["add", first.home(".vim/vimrc").to_str().unwrap()]);
+    sync(&first, &["push"]);
+
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    init(&second, &["me"], "y\ny\ny\n");
+    assert_eq!(read(&second, ".config/one/editor"), "vim\n");
+    assert_eq!(read(&second, ".vim/vimrc"), "set number\n");
+    assert!(!second.home(".vimrc").exists());
+}
+
 #[test]
 fn a_first_and_a_second_machine() {
     let Some(first) = first() else { return };

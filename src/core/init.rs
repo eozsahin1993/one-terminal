@@ -1243,7 +1243,9 @@ fn comes_with(start: &Start, files: &Files) -> bool {
         return true;
     }
     files.contains_key(start.file.path)
-        || defaults::instead(start.file.path).is_some_and(|path| files.contains_key(path))
+        || defaults::instead(start.file.path)
+            .iter()
+            .any(|path| files.contains_key(*path))
 }
 
 /// Its installer has to come first, and without it the file is of no use.
