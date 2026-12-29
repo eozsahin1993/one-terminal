@@ -34,6 +34,9 @@ const HOMEBREW: &[&str] = &[
     "Caskroom/font-jetbrains-mono-nerd-font",
 ];
 
+/// The file of the font that `one` starts with.
+pub const FONT: &str = "JetBrainsMonoNerdFont-Regular.ttf";
+
 /// Programs that must never be the real ones: each notes its call in the file `calls`.
 /// `defaults` and `open` keep Terminal's settings in a file. All others are looked for only in the
 /// folders of macOS itself.
@@ -51,10 +54,15 @@ const STAND_INS: &[(&str, &str)] = &[
         esac"#,
     ),
     ("coh", "exit 9"),
-    // Puts a folder where the real one would, and the program if there is one in `cellar`.
+    // Puts a folder where the real one would, and the program if there is one in `cellar`. A font's
+    // file only if it has no such folder yet, or with `reinstall`: it wouldn't look if that's gone.
     (
         "brew",
-        r#"[ "$1" = install ] || exit 9
+        r#"case "$1 $2 $3" in
+          "reinstall --cask --force") again=yes; shift 2 ;;
+          install*) again= ;;
+          *) exit 9 ;;
+        esac
         [ ! -e "$ROOT/no-network" ] || { echo "curl: (6) Could not resolve host" >&2; exit 1; }
         shift
         for tool; do
@@ -62,6 +70,11 @@ const STAND_INS: &[(&str, &str)] = &[
         done
         for tool; do
           case $tool in font-*) kind=Caskroom ;; *) kind=opt ;; esac
+          file=$(awk -F ' [|] ' -v tool="${tool#font-}" '$3 == tool { print $5 }' "$ROOT/fonts.txt")
+          if [ -n "$file" ] && { [ "$again" ] || [ ! -e "$ROOT/homebrew/Caskroom/$tool" ]; }; then
+            mkdir -p "$HOME/Library/Fonts"
+            touch "$HOME/Library/Fonts/$file"
+          fi
           mkdir -p "$ROOT/homebrew/$kind/${tool##*/}" "$ROOT/homebrew/bin"
           [ ! -e "$ROOT/cellar/$tool" ] || mv "$ROOT/cellar/$tool" "$ROOT/homebrew/bin/$tool"
         done"#,
@@ -94,9 +107,18 @@ mv "$ROOT/brew" "$ROOT/homebrew/bin/brew"
 END"#,
     ),
     ("uname", "echo arm64"),
+    // Asked if there is no such font, it says so for those whose file isn't there, and for all with
+    // the file `fonts-are-off`.
     (
         "osascript",
         r#"[ ! -e "$ROOT/osascript-fails" ] || exit 1
+        case $* in *fontWithNameSize*)
+          name=${4#*fontWithNameSize(\'}
+          file=$(awk -F ' [|] ' -v name="${name%%\'*}" '$4 == name { print $5 }' "$ROOT/fonts.txt")
+          [ ! -e "$ROOT/fonts-are-off" ] || { echo true; exit; }
+          [ -e "$HOME/Library/Fonts/$file" ] || [ -e "$ROOT/fonts-elsewhere/$file" ] && echo false || echo true
+          exit ;;
+        esac
         for profile; do :; done
         case $* in *"set default settings"*) echo "$profile" >"$ROOT/terminal-has" ;; esac"#,
     ),
@@ -188,6 +210,9 @@ impl Machine {
         )
         .unwrap();
         write(&root.join("terminal.plist"), TERMINAL);
+        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/fonts.txt");
+        symlink(fonts, root.join("fonts.txt")).unwrap();
+        write(&root.join("home/Library/Fonts").join(FONT), "");
         let setup = Setup::in_home(&root.join("home"));
         fs::create_dir_all(root.join("home")).unwrap();
         Machine {
@@ -205,6 +230,7 @@ impl Machine {
             return None;
         }
         fs::remove_dir_all(machine.root.join("homebrew")).unwrap();
+        fs::remove_dir_all(machine.home("Library")).unwrap();
         fs::create_dir(machine.root.join("cellar")).unwrap();
         for tool in ["chezmoi", "herdr"] {
             let (from, to) = (machine.root.join("bin"), machine.root.join("cellar"));
@@ -600,4 +626,29 @@ pub fn ended(mut one: Child) -> (String, i32) {
 pub fn write(file: &Path, text: &str) {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, text).unwrap();
+}
+
+/// What it printed, if all went well.
+pub fn said(output: Output) -> String {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// What it complained about.
+pub fn complaint(output: Output) -> String {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+/// `plutil`, which only reads and writes the files it is given.
+pub fn plutil(args: &[&str]) -> String {
+    let output = Command::new("plutil").args(args).output().unwrap();
+    assert!(output.status.success(), "plutil {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// What is under this key in Terminal's settings.
+pub fn terminal(machine: &Machine, key: &str) -> String {
+    let file = machine.path("terminal.plist");
+    plutil(&["-extract", key, "raw", file.to_str().unwrap()])
 }
