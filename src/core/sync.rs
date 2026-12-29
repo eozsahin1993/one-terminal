@@ -26,9 +26,9 @@ use super::files::{
 use super::git::{Git, Public, SERVER};
 use super::look::{Look, everyones, show};
 use super::merge::{Merged, merge};
-use super::part::{FONT, PARTS, Part, THEME};
-use super::setup::{entries, is_base, tools_with};
-use super::{App, Font, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
+use super::part::{EDITOR, PARTS, Part, THEME};
+use super::setup::{entries, is_base};
+use super::{App, Editor, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
@@ -192,11 +192,6 @@ impl Incoming {
             entries(&String::from_utf8_lossy(&file.content))
         })
     }
-
-    /// The font for all machines.
-    pub(super) fn font(&self) -> Option<String> {
-        FONT.chosen_in(&self.merged.files)
-    }
 }
 
 impl Syncing<'_> {
@@ -295,13 +290,13 @@ impl Syncing<'_> {
             chezmoi::check()?;
             person.say(&format!("New from your other machines:\n\n{shown}"))?;
         }
-        let missing = self.missing(found.tools(), found.font())?;
+        let missing = self.missing(found.tools(), Some(&found.merged.files))?;
         let can_install = self.system.no_installer().is_none();
         let install = !missing.tools.is_empty() && can_install;
         let tools = visible(&missing.tools.join(", "));
         let with = self.system.installer();
         let agreed = if yes == Yes::Ask {
-            // The name of a theme or a font runs nothing.
+            // The name of a theme or a font runs nothing. What it takes is asked for below.
             let question = "It can hold commands that will run. Take it over?";
             let only_a_choice = |path: &String| {
                 Part::at(path).is_some_and(|part| part.is_only_a_choice(&found.merged.files))
@@ -366,15 +361,18 @@ impl Syncing<'_> {
         }
         let left = self.install(person, &missing.tools)?;
         // Until now, the apps have done without it.
-        if let Some(font) = self
-            .setup
-            .choice(&FONT)?
-            .now()
-            .map(|name| Font::chosen(Some(name)))
-            && missing.tools.iter().any(|tool| tool == font.tool)
-            && self.system.has(font.tool)
-        {
-            person.say(&self.show(&[&FONT]))?;
+        let mut came = Vec::new();
+        for part in PARTS {
+            let choice = self.setup.choice(part)?;
+            let tools = choice.now().map(|name| part.tools(Some(name)));
+            let tools = tools.unwrap_or_default();
+            let is_new = |tool: &&str| missing.tools.iter().any(|other| other == tool);
+            if tools.iter().any(is_new) && tools.iter().all(|tool| self.system.has(tool)) {
+                came.push(part);
+            }
+        }
+        if !came.is_empty() {
+            person.say(&self.show(&came))?;
         }
         if left.is_empty() {
             return Ok(());
@@ -560,11 +558,12 @@ impl Syncing<'_> {
             return Ok(());
         }
         // Another one that came may do the same.
-        let instead = defaults::instead(path).map(|path| self.setup.home.join(path));
+        let mut instead = defaults::instead(path).iter();
         if self.setup.home.join(path).is_dir()
             || self.live(path, None)?.is_some()
             || path == THEME.path
-            || instead.is_some_and(|path| path.symlink_metadata().is_ok())
+            || !start.is_for(Editor::here(self.setup)?)
+            || instead.any(|path| self.setup.home.join(path).symlink_metadata().is_ok())
         {
             return Ok(());
         }
@@ -576,6 +575,27 @@ impl Syncing<'_> {
             app.reload(self.system);
         }
         Ok(())
+    }
+
+    /// The other way round: our `~/.vimrc` goes when another one comes, which Vim wouldn't read then.
+    /// Only as `one` put it there: what the person has changed, or made a link, stays.
+    fn make_way(&self, came: &str, to: &Files, kept: &mut Option<PathBuf>) -> io::Result<()> {
+        let path = defaults::VIMRC;
+        let ours = |content: &[u8]| self.is_ours(path, content);
+        if to.contains_key(path)
+            || !defaults::instead(path).contains(&came)
+            || !matches!(self.live(path, None), Ok(Some(live)) if ours(&live.content))
+        {
+            return Ok(());
+        }
+        let full = self.setup.home.join(path);
+        let mut taken = |was: &Path| {
+            if !ours(&fs::read(was)?) {
+                self.keep(path, was, kept)?;
+            }
+            Ok(())
+        };
+        place::take_away(&full, &mut taken).map_err(|error| at(&full, error))
     }
 
     /// All that would change, in words and lines. Fails if it can't be put in place.
@@ -649,12 +669,15 @@ impl Syncing<'_> {
         self.set_list(LEFT_ALONE, &self.looked_after(&[])?.into_keys().collect())
     }
 
-    /// Which tools aren't here? `own` are those that the person has added, and `font` is the one for
-    /// all machines.
-    pub(super) fn missing(&self, own: Vec<String>, font: Option<String>) -> io::Result<Missing> {
+    /// Which tools aren't here? `own` are those that the person has added, and `comes` is the setup of
+    /// all machines, if it isn't here yet.
+    pub(super) fn missing(&self, own: Vec<String>, comes: Option<&Files>) -> io::Result<Missing> {
         let mut missing = Missing::default();
-        let font = self.setup.choice(&FONT)?.own.or(font);
-        for tool in tools_with(Font::chosen(font.as_deref()), own) {
+        let shared = |part: &Part| match comes {
+            Some(files) => Ok(part.chosen_in(files)),
+            None => Ok(self.setup.choice(part)?.shared),
+        };
+        for tool in self.setup.tools_with(shared, own)? {
             if self.system.has(&tool) {
                 continue;
             } else if tool == CO_HERDR {
@@ -1314,8 +1337,13 @@ impl Syncing<'_> {
             if shared.as_deref().or(part.default) == Some(&own) {
                 continue;
             }
+            let a = if part.word.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            };
             let question = format!(
-                "This machine has a {word} of its own, {}. Make it the {word} of all your machines?",
+                "This machine has {a} {word} of its own, {}. Make it the {word} of all your machines?",
                 visible(&own),
                 word = part.word
             );
@@ -1859,8 +1887,11 @@ impl Syncing<'_> {
             };
             done.map_err(|error| at(&full, error))?;
         }
-        for path in paths.iter().filter(|path| !to.contains_key(*path)) {
-            self.start_again(path)?;
+        for path in &paths {
+            match to.contains_key(path) {
+                true => self.make_way(path, &to, &mut kept)?,
+                false => self.start_again(path)?,
+            }
         }
         chezmoi::clean(self.setup)?;
         let is_new = |part: &&Part| {
@@ -1959,7 +1990,11 @@ impl Syncing<'_> {
             let name = everyones(part, self.setup)?.unwrap_or_default();
             if let Err(error) = part.check(&name) {
                 report += &format!("the {word} stays as it was: {error}\n");
-            } else if **part == FONT && !self.system.has(Font::chosen(Some(&name)).tool) {
+            } else if !part
+                .tools(Some(&name))
+                .iter()
+                .all(|tool| self.system.has(tool))
+            {
                 report += &format!("{word}: {name}, once it's installed here\n");
             } else {
                 new.push(*part);
@@ -1991,7 +2026,12 @@ impl Syncing<'_> {
     /// Has the apps take what is chosen of these parts, and says what came of it. The files are what
     /// matters: it can be switched again.
     fn show(&self, parts: &[&Part]) -> String {
-        show(parts, self.setup, self.system, self.apps).map_or_else(
+        let start = || match parts.contains(&&EDITOR) {
+            true => self.start_settings(Editor::here(self.setup)?),
+            false => Ok(()),
+        };
+        let shown = start().and_then(|()| show(parts, self.setup, self.system, self.apps));
+        shown.map_or_else(
             |error| {
                 let words: Vec<&str> = parts.iter().map(|part| part.word).collect();
                 let stay = if words.len() == 1 {

@@ -4,9 +4,9 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use super::part::{FONT, PROMPT, Part, SHARED, SIZE, THEME};
+use super::part::{EDITOR, FONT, PROMPT, Part, SHARED, SIZE, THEME};
 use super::sync::not_as_root;
-use super::{Font, Setup, System, Theme, plain, prompt};
+use super::{Editor, Font, Setup, System, Theme, editor, plain, prompt};
 
 /// What an app is to look like.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +85,16 @@ pub trait App {
     }
 
     fn name(&self) -> &'static str;
+
+    /// Is it on this machine, and in use? If not, it's left alone, and nothing is said about it.
+    fn is_here(&self, _system: &dyn System) -> bool {
+        true
+    }
+
+    /// Which editors it is, if it's one: then a switch to one of those gives it its colors.
+    fn editors(&self) -> &'static [&'static str] {
+        &[]
+    }
 
     /// Makes the look this app's. Changes nothing that is the person's own without keeping it.
     fn take(&self, look: &Look, system: &dyn System) -> io::Result<Took>;
@@ -165,6 +175,8 @@ pub struct Switched {
     /// To what, and for whom.
     to: String,
     apps: Vec<(&'static str, io::Result<Took>)>,
+    /// What else there is to say, a line each.
+    more: Vec<String>,
 }
 
 impl Switched {
@@ -235,23 +247,44 @@ fn give(
     apps: &[&dyn App],
     mut to: String,
 ) -> io::Result<Switched> {
-    // The prompt is starship's, with or without a theme. Everything else is for the apps.
+    // The prompt is starship's, with or without a theme. The editor is the shell's, and has the
+    // colors of a theme. Everything else is for the apps.
     let mut done = Vec::new();
     if parts.contains(&&PROMPT) {
         done.push(("starship", prompt::take(setup, system)));
     }
-    if parts.iter().all(|part| **part == PROMPT) {
-        return Ok(Switched { to, apps: done });
+    let mut editor = None;
+    let mut more = Vec::new();
+    if parts.contains(&&EDITOR) {
+        editor = Some(Editor::here(setup)?.name);
+        more = editor::notes(setup)?;
     }
-    let shows = |app: &&&dyn App| parts.contains(&&THEME) || app.has_font();
+    let has_font = parts.contains(&&FONT) || parts.contains(&&SIZE);
+    let has_all = |app: &dyn App| parts.contains(&&THEME) || (has_font && app.has_font());
+    let is_editor = |app: &dyn App| editor.is_some_and(|name| app.editors().contains(&name));
+    let shows = |app: &&&dyn App| app.is_here(system) && (has_all(**app) || is_editor(**app));
     let apps: Vec<&&dyn App> = apps.iter().filter(shows).collect();
+    if apps.is_empty() {
+        return Ok(Switched {
+            to,
+            apps: done,
+            more,
+        });
+    }
     let Some(look) = Look::here(setup, system)? else {
-        let names: Vec<&str> = apps.iter().map(|app| app.name()).collect();
-        to += &format!(
-            "\n{} gets it once you choose a theme: one theme <theme>",
-            names.join(", ")
-        );
-        return Ok(Switched { to, apps: done });
+        let names = apps.iter().filter(|app| has_all(***app));
+        let names: Vec<&str> = names.map(|app| app.name()).collect();
+        if !names.is_empty() {
+            to += &format!(
+                "\n{} gets it once you choose a theme: one theme <theme>",
+                names.join(", ")
+            );
+        }
+        return Ok(Switched {
+            to,
+            apps: done,
+            more,
+        });
     };
     let take = |app: &&&dyn App| {
         let mut took = app.take(&look, system);
@@ -260,8 +293,18 @@ fn give(
         }
         (app.name(), took)
     };
-    done.extend(apps.iter().map(take));
-    Ok(Switched { to, apps: done })
+    // It's the editor that is new, not its colors. So only what went wrong with those, or is left to do.
+    let is_news = |app: &dyn App, took: &io::Result<Took>| {
+        has_all(app) || took.as_ref().map_or(true, |took| !took.notes.is_empty())
+    };
+    let taken = apps.iter().map(|app| (app, take(app)));
+    let taken = taken.filter(|(app, (_, took))| is_news(***app, took));
+    done.extend(taken.map(|(_, took)| took));
+    Ok(Switched {
+        to,
+        apps: done,
+        more,
+    })
 }
 
 impl fmt::Display for Switched {
@@ -277,6 +320,9 @@ impl fmt::Display for Switched {
                 }
                 Err(error) => writeln!(f, "{app:<12} failed: {error}")?,
             }
+        }
+        for line in &self.more {
+            writeln!(f, "{line}")?;
         }
         Ok(())
     }

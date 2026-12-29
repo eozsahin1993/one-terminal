@@ -1,4 +1,5 @@
-//! What a person can swap, each by itself: the theme, the font, the size of its letters, the prompt.
+//! What a person can swap, each by itself: the theme, the font, the size of its letters, the prompt,
+//! the editor.
 //! All of them go by the same rules, and those are here and in `look`:
 //! - One choice is for all machines, a file in the setup that syncs. Another is for one machine only,
 //!   the same file in the state folder, which never leaves it unless `one push` asks. That one wins.
@@ -13,7 +14,7 @@ use std::ops::RangeInclusive;
 
 use super::files::{Files, visible};
 use super::setup::entries;
-use super::{Font, Prompt, Setup, Theme, json};
+use super::{Editor, Font, Prompt, Setup, Theme, json};
 
 /// What each part takes for "the one that all machines have".
 pub const SHARED: &str = "shared";
@@ -26,6 +27,7 @@ pub static THEME: Part = Part {
     command: "one theme",
     default: None,
     choices: Choices::Names(|| Theme::all().map(|theme| theme.name).collect()),
+    tools: |_| vec![],
 };
 
 pub static FONT: Part = Part {
@@ -36,6 +38,7 @@ pub static FONT: Part = Part {
     command: "one font",
     default: Some("jetbrains-mono"),
     choices: Choices::Names(|| Font::all().map(|font| font.name).collect()),
+    tools: |name| vec![Font::chosen(name).tool],
 };
 
 /// Without a choice, the letters are as large as the person has them in the app.
@@ -47,6 +50,7 @@ pub static SIZE: Part = Part {
     command: "one font size",
     default: None,
     choices: Choices::Numbers(8..=40),
+    tools: |_| vec![],
 };
 
 pub static PROMPT: Part = Part {
@@ -57,9 +61,21 @@ pub static PROMPT: Part = Part {
     command: "one prompt",
     default: Some("two-lines"),
     choices: Choices::Names(|| Prompt::all().map(|prompt| prompt.name).collect()),
+    tools: |_| vec![],
 };
 
-pub static PARTS: [&Part; 4] = [&THEME, &FONT, &SIZE, &PROMPT];
+pub static EDITOR: Part = Part {
+    file: "editor",
+    path: ".config/one/editor",
+    key: "editor",
+    word: "editor",
+    command: "one editor",
+    default: Some("lazyvim"),
+    choices: Choices::Names(|| Editor::all().map(|editor| editor.name).collect()),
+    tools: |name| Editor::chosen(name).tools.to_vec(),
+};
+
+pub static PARTS: [&Part; 5] = [&THEME, &FONT, &SIZE, &PROMPT, &EDITOR];
 
 #[derive(Debug)]
 pub struct Part {
@@ -75,6 +91,8 @@ pub struct Part {
     /// What it is before anyone has chosen.
     pub default: Option<&'static str>,
     choices: Choices,
+    /// The tools that have to be there for this choice, or for none.
+    tools: fn(Option<&str>) -> Vec<&'static str>,
 }
 
 #[derive(Debug)]
@@ -132,6 +150,11 @@ impl Part {
             return Ok(());
         }
         Err(io::Error::other(format!("no {word} \"{shown}\". {help}")))
+    }
+
+    /// The tools that have to be there for this choice, or for none. Only those get installed.
+    pub fn tools(&self, name: Option<&str>) -> Vec<&'static str> {
+        (self.tools)(name)
     }
 
     /// Is its file in these nothing but a choice that `one` knows? Then there is nothing in it that
@@ -231,6 +254,7 @@ mod tests {
             (&SIZE, "40", "41"),
             (&SIZE, "12", "12.5"),
             (&SIZE, "13", "+13"),
+            (&EDITOR, "vim", "vi"),
         ] {
             assert!(part.check(good).is_ok(), "{good}");
             assert!(part.check(bad).is_err(), "{bad}");

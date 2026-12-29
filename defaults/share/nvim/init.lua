@@ -1,6 +1,28 @@
--- LazyVim with its defaults, in the colors of `one theme`. `one` replaces this file when it
--- updates: yours is ~/.config/nvim/init.lua, which loads this one.
+-- LazyVim with its defaults, in the colors of `one theme`, or with `one editor neovim` only those
+-- colors. `one` replaces this file when it updates: yours is ~/.config/nvim/init.lua, which loads
+-- this one.
 local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
+
+-- What `one editor` has: for this machine, or for all
+local function editor()
+  for _, folder in ipairs({ "/.local/state/one", "/.config/one" }) do
+    local ok, lines = pcall(vim.fn.readfile, vim.env.HOME .. folder .. "/editor")
+    for _, line in ipairs(ok and lines or {}) do
+      local name = vim.trim((line:gsub("#.*", "")))
+      if name ~= "" then
+        return name
+      end
+    end
+  end
+end
+if editor() == "neovim" then
+  -- Neovim as it is. LazyVim's plugins and their versions stay where they are.
+  vim.opt.rtp:append(here)
+  vim.opt.rtp:append(vim.fn.fnamemodify(here, ":h") .. "/vim")
+  require("one.theme").load()
+  return
+end
+
 local config = vim.fn.stdpath("config")
 
 -- The versions that `one` was tested with, until there are some of one's own
