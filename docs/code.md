@@ -108,6 +108,8 @@ The first version was a model in bash: a clone of the person's repo, with links 
 
 **A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
 
+**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, Neovim, herdr and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
+
 `one` leaves Terminal alone if `HOME` isn't the account's own home folder and one of the first three is macOS's own (`reaches_past_home` in `terminal.rs`). That is for the time when someone forgets, not instead of the stand-ins.
 
 ## `--json`

@@ -1,0 +1,68 @@
+#!/usr/bin/expect -f
+# Someone at the terminal, for run.sh: answers what a command asks, or types lines into a new shell.
+#
+#   person.exp <log> <seconds> answer <command> [<argument>...]
+#   person.exp <log> <seconds> type <line>...
+#
+# The log gets all that is on the screen. Before each answer, and after each line that ends in
+# " #picture", it waits for run.sh to take a picture. <seconds> is how long nothing may happen.
+set log [lindex $argv 0]
+set timeout [lindex $argv 1]
+set mode [lindex $argv 2]
+set rest [lrange $argv 3 end]
+set pictures 0
+set shows 0
+
+# Neovim, herdr and the like go by the size of the window.
+if {![catch {exec stty size <@stdin} size]} {
+  set stty_init "rows [lindex $size 0] cols [lindex $size 1]"
+}
+log_file -noappend $log
+
+proc picture {} {
+  global log pictures
+  incr pictures
+  close [open "$log.$pictures.wanted" w]
+  for {set i 0} {$i < 100 && [file exists "$log.$pictures.wanted"]} {incr i} { after 100 }
+}
+
+proc gone {what} {
+  puts "\nperson.exp: $what"
+  exit 99
+}
+
+if {$mode eq "answer"} {
+  spawn -noecho {*}$rest
+  expect {
+    -re {\[y/n\] $} { picture; send "y\r"; exp_continue }
+    -re {any other key to abort:} { picture; send "\r"; exp_continue }
+    -re {[Pp]assword[^\n]*: ?$} { gone "asked for a password" }
+    timeout { picture; gone "nothing happened for $timeout seconds" }
+    eof {}
+  }
+  exit [lindex [wait] 3]
+}
+
+# zsh says with this that it takes keys, whatever the prompt is.
+set ready "\x1b\\\[\\?2004h"
+spawn -noecho /bin/zsh -l
+foreach line $rest {
+  expect {
+    -re $ready {}
+    timeout { picture; gone "no prompt for $timeout seconds" }
+    eof { gone "the shell ended" }
+  }
+  if {$shows} { after 700; picture }
+  after 300
+  set shows [regsub { #picture$} $line {} line]
+  send -- "$line\r"
+}
+expect {
+  -re $ready {}
+  timeout { picture; gone "no prompt for $timeout seconds" }
+  eof { exit 0 }
+}
+if {$shows} { after 700; picture }
+send "exit\r"
+expect eof
+exit 0
