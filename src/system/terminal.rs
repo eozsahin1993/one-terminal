@@ -1,6 +1,6 @@
-//! macOS's Terminal: a profile for each theme.
+//! macOS's Terminal: a profile for each look, which is a theme with a font.
 //!
-//! Only Terminal itself can change a profile that it has, or an open window. So a theme's profile
+//! Only Terminal itself can change a profile that it has, or an open window. So a look's profile
 //! is made once, as a file that Terminal takes in, and then only the choice of profile is changed.
 //! It reads that choice only when it starts, and writes its own over it when it takes a profile in:
 //! so if it runs, it has to be told as well.
@@ -15,22 +15,19 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::core::{App, Color, Setup, System, Theme, Took};
+use super::mac::sees;
+use crate::core::{App, Color, Font, Look, Setup, System, Theme, Took};
 
 const DOMAIN: &str = "com.apple.Terminal";
 const PROFILES: &str = "Window Settings";
 /// The profile of a new window, and of the first one.
 const CHOICES: [&str; 2] = ["Default Window Settings", "Startup Window Settings"];
 
-/// JetBrains Mono Nerd Font, as macOS calls it.
-pub(super) const FONT: &str = "JetBrainsMonoNF-Regular";
-pub(super) const FONT_TOOL: &str = "jetbrains-mono-nerd-font";
-
 const ANSI: [&str; 8] = [
     "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
 ];
 
-/// What a theme's profile has of its own, next to its colors. The last two are left out: one has
+/// What a profile of ours has of its own, next to its colors. The last two are left out: one has
 /// Terminal change the colors, the other is a picture in front of the background.
 const OURS: [&str; 5] = [
     "name",
@@ -102,19 +99,32 @@ impl App for Terminal {
         ))
     }
 
-    fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+    fn has_font(&self) -> bool {
+        true
+    }
+
+    fn take(&self, look: &Look, system: &dyn System) -> io::Result<Took> {
         if reaches_past_home(&["defaults", "open", "osascript"]) {
             return Ok(Took::new(
                 "left as it is: HOME isn't your own home folder, and Terminal's settings don't go by it",
             ));
         }
-        let profile = profile_name(theme);
         let mut settings = settings()?;
+        let profile = profile_for(look, &settings);
         let is_new = !has(&settings, &profile);
         if is_new {
+            // With a font that macOS doesn't know, it would take any other.
+            if look.font_is_chosen && !sees(&look.font) {
+                return Err(io::Error::other(format!(
+                    "macOS doesn't find the font {title}, so all stays as it was. If it isn't \
+                     installed: one font {name}. If it is, look in Font Book if it's turned off",
+                    title = look.font.title,
+                    name = look.font.name
+                )));
+            }
             fs::create_dir_all(&self.files)?;
             let file = self.files.join(format!("{profile}.terminal"));
-            fs::write(&file, make(theme, &settings)?)?;
+            fs::write(&file, make(look, &profile, &settings))?;
             run(Command::new("open").args(["-a", "Terminal"]).arg(&file))?;
             let start = Instant::now();
             while !has(&settings, &profile) {
@@ -126,6 +136,12 @@ impl App for Terminal {
                 }
                 thread::sleep(Duration::from_millis(50));
                 settings = self::settings()?;
+            }
+            if !fits(look, &settings, &profile) {
+                return Err(io::Error::other(format!(
+                    "it took the profile {profile} in with another font or size than the chosen \
+                     one, so new windows have the one from before"
+                )));
             }
         }
 
@@ -146,7 +162,7 @@ impl App for Terminal {
         }
         for key in CHOICES {
             if get(&root, key).map(str::trim) != Some(&choice) {
-                run(Command::new("defaults").args(["write", DOMAIN, key, &profile]))?;
+                run(Command::new("defaults").args(["write", DOMAIN, key, "-string", &profile]))?;
                 switched = true;
             }
         }
@@ -182,10 +198,6 @@ impl App for Terminal {
             took = took.note(format!(
                 "Until then, in each window: Cmd-I, then Profile > {profile}"
             ));
-        }
-        if !system.has(FONT_TOOL) {
-            took =
-                took.note("Its font, JetBrains Mono Nerd Font, isn't installed. See: one status");
         }
         Ok(took)
     }
@@ -233,7 +245,7 @@ fn way_back(key: &str, now: Option<&str>) -> Option<String> {
     let Some(name) = now.and_then(text) else {
         return Some(format!("defaults delete {DOMAIN} '{key}'"));
     };
-    if Theme::all().any(|theme| profile_name(&theme) == name) {
+    if is_ours(&name) {
         return None;
     }
     let name = name.replace('\'', r"'\''");
@@ -254,12 +266,77 @@ fn text(value: &str) -> Option<String> {
 }
 
 /// `One Rose Pine` for rose-pine.
-fn profile_name(theme: &Theme) -> String {
+fn theme_name(theme: &Theme) -> String {
     let words = theme.name.split('-').map(|word| {
         let (first, rest) = word.split_at(1);
         format!(" {}{rest}", first.to_uppercase())
     });
     format!("One{}", words.collect::<String>())
+}
+
+/// That, and what is chosen next to the theme: `One Rose Pine + Hack 14`.
+fn profile_name(look: &Look) -> String {
+    let font = (look.font != Font::default()).then(|| look.font.title.to_string());
+    let size = look.size.map(|size| size.to_string());
+    let chosen: Vec<String> = [font, size].into_iter().flatten().collect();
+    let theme = theme_name(&look.theme);
+    if chosen.is_empty() {
+        theme
+    } else {
+        format!("{theme} + {}", chosen.join(" "))
+    }
+}
+
+/// Is this the name of one of our profiles, with any font and size?
+fn is_ours(name: &str) -> bool {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let name = match name
+        .strip_suffix(')')
+        .and_then(|name| name.rsplit_once(" ("))
+    {
+        Some((name, number)) if is_number(number) => name,
+        _ => name,
+    };
+    let (theme, chosen) = name.split_once(" + ").unwrap_or((name, ""));
+    let font = match chosen.rsplit_once(' ') {
+        Some((font, size)) if is_number(size) => font,
+        _ if is_number(chosen) => "",
+        _ => chosen,
+    };
+    Theme::all().any(|known| theme_name(&known) == theme)
+        && (font.is_empty() || Font::all().any(|known| known.title == font))
+}
+
+/// The profile for a look: the one that Terminal has, or the name for a new one. Someone may have
+/// given ours another font since: then it's theirs, and `One Nord + Hack (2)` is the next one.
+fn profile_for(look: &Look, settings: &str) -> String {
+    let name = profile_name(look);
+    let mut profile = name.clone();
+    let mut number = 1;
+    while has(settings, &profile) && !fits(look, settings, &profile) {
+        number += 1;
+        profile = format!("{name} ({number})");
+    }
+    profile
+}
+
+/// Does this profile have the font and the size that are chosen? Yes, if that can't be read.
+fn fits(look: &Look, settings: &str, profile: &str) -> bool {
+    if !look.font_is_chosen && look.size.is_none() {
+        return true;
+    }
+    let profile = profile_in(settings, profile).unwrap_or_default();
+    let Some(font) = get(&profile, "Font") else {
+        return false;
+    };
+    let Some(font) = unarchived(font) else {
+        return true;
+    };
+    let name = format!("<string>{}</string>", look.font.postscript);
+    (!look.font_is_chosen || font.contains(&name))
+        && look
+            .size
+            .is_none_or(|size| size_in(&font) == Some(f64::from(size)))
 }
 
 /// Terminal's settings, as an XML property list. macOS indents those with one tab per level.
@@ -268,27 +345,34 @@ fn settings() -> io::Result<String> {
 }
 
 fn has(settings: &str, profile: &str) -> bool {
-    let root = entries(settings, 1);
-    get(&root, PROFILES).is_some_and(|all| get(&entries(all, 2), profile).is_some())
+    profile_in(settings, profile).is_some()
 }
 
-/// The profile for a theme. All but its colors and font is as in the profile that the person has
-/// now: the size of the windows and letters, the keyboard, and so on.
-fn make(theme: &Theme, settings: &str) -> io::Result<String> {
+/// What is in a profile. Its name is as it's written in the settings.
+fn profile_in<'a>(settings: &'a str, name: &str) -> Option<Vec<(&'a str, &'a str)>> {
+    let all = entries(get(&entries(settings, 1), PROFILES)?, 2);
+    get(&all, name).map(|profile| entries(profile, 3))
+}
+
+/// The profile for a look. All but its colors and font is as in the profile that the person has
+/// now: the size of the windows, the keyboard, and so on. The size of the letters too, if none is
+/// chosen.
+fn make(look: &Look, name: &str, settings: &str) -> String {
+    let theme = &look.theme;
     let root = entries(settings, 1);
     let now = get(&root, CHOICES[0]).and_then(|name| {
         name.trim()
             .strip_prefix("<string>")?
             .strip_suffix("</string>")
     });
-    let all = get(&root, PROFILES).map(|all| entries(all, 2));
-    let base = now
-        .zip(all.as_ref())
-        .and_then(|(name, all)| get(all, name))
-        .map(|profile| entries(profile, 3))
-        .unwrap_or_default();
+    let base = now.and_then(|name| profile_in(settings, name));
+    let base = base.unwrap_or_default();
 
-    let size = get(&base, "Font").and_then(font_size).unwrap_or(12.0);
+    let size = look.size.map(f64::from).or_else(|| {
+        let archive = unarchived(get(&base, "Font")?)?;
+        size_in(&archive)
+    });
+    let size = size.unwrap_or(12.0);
     let mut plist = String::from(PLIST);
     let mut add = |key: &str, value: &str| {
         plist += &format!("\t<key>{key}</key>\n\t{}\n", value.trim());
@@ -302,9 +386,9 @@ fn make(theme: &Theme, settings: &str) -> io::Result<String> {
     if get(&base, "ProfileCurrentVersion").is_none() {
         add("ProfileCurrentVersion", "<real>2.0899999999999999</real>");
     }
-    add("name", &format!("<string>{}</string>", profile_name(theme)));
+    add("name", &format!("<string>{name}</string>"));
     add("type", "<string>Window Settings</string>");
-    add("Font", &archived_font(size));
+    add("Font", &archived_font(&look.font, size));
     add("BackgroundColor", &archived_color(theme.background));
     add("TextColor", &archived_color(theme.text));
     add("TextBoldColor", &archived_color(theme.text));
@@ -315,7 +399,7 @@ fn make(theme: &Theme, settings: &str) -> io::Result<String> {
         let key = format!("ANSI{bright}{}Color", ANSI[index % 8]);
         add(&key, &archived_color(*color));
     }
-    Ok(plist + "</dict>\n</plist>\n")
+    plist + "</dict>\n</plist>\n"
 }
 
 /// The start of a property list with a dictionary.
@@ -384,18 +468,19 @@ fn archived_color(Color(red, green, blue): Color) -> String {
     ))
 }
 
-fn archived_font(size: f64) -> String {
+fn archived_font(font: &Font, size: f64) -> String {
     archived(&format!(
         "<dict><key>$class</key>{}<key>NSName</key>{}<key>NSSize</key><real>{size}</real>\
-        <key>NSfFlags</key><integer>16</integer></dict><string>{FONT}</string>{}",
+        <key>NSfFlags</key><integer>16</integer></dict><string>{}</string>{}",
         object(3),
         object(2),
+        font.postscript,
         class("NSFont"),
     ))
 }
 
-/// The size in an archived font. None if it can't be read.
-fn font_size(value: &str) -> Option<f64> {
+/// An archived object as XML. None if it can't be read.
+fn unarchived(value: &str) -> Option<String> {
     let text = value
         .trim()
         .strip_prefix("<data>")?
@@ -410,7 +495,13 @@ fn font_size(value: &str) -> Option<f64> {
     let sent = plutil.stdin.take()?.write_all(&from_base64(text)?);
     let output = plutil.wait_with_output().ok()?;
     sent.ok()?;
-    let archive = String::from_utf8(output.stdout).ok()?;
+    String::from_utf8(output.stdout)
+        .ok()
+        .filter(|_| output.status.success())
+}
+
+/// The size in an archived font.
+fn size_in(archive: &str) -> Option<f64> {
     let (_, size) = archive.split_once("<key>NSSize</key>")?;
     let (_, size) = size.split_once('>')?;
     let size: f64 = size.split('<').next()?.parse().ok()?;
@@ -520,9 +611,39 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_has_the_themes_name() {
-        let name = |theme| profile_name(&Theme::named(theme).unwrap());
-        assert_eq!(name("tokyo-night"), "One Tokyo Night");
-        assert_eq!(name("nord"), "One Nord");
+    fn a_profile_is_called_after_what_is_chosen() {
+        let look = |theme, font: &str, size| Look {
+            font: Font::named(font).unwrap(),
+            size,
+            ..Look::new(Theme::named(theme).unwrap())
+        };
+        for (theme, font, size, name) in [
+            ("tokyo-night", "jetbrains-mono", None, "One Tokyo Night"),
+            ("nord", "jetbrains-mono", Some(14), "One Nord + 14"),
+            ("nord", "hack", None, "One Nord + Hack"),
+            ("nord", "fira-code", Some(9), "One Nord + Fira Code 9"),
+        ] {
+            assert_eq!(profile_name(&look(theme, font, size)), name);
+        }
+        for theme in Theme::all() {
+            for font in Font::all() {
+                for size in [None, Some(14)] {
+                    let name = profile_name(&look(theme.name, font.name, size));
+                    assert!(is_ours(&name), "{name}");
+                    assert!(is_ours(&format!("{name} (2)")), "{name}");
+                }
+            }
+        }
+        for theirs in [
+            "One",
+            "Nord",
+            "One Nord 14",
+            "One Nord + mine",
+            "One Nord + Hack mine",
+            "One Nord (mine)",
+            "One Nordic",
+        ] {
+            assert!(!is_ours(theirs), "{theirs}");
+        }
     }
 }

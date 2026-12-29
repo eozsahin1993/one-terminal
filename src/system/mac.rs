@@ -7,12 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::ghostty;
-use super::terminal::{FONT, FONT_TOOL};
 use super::unix;
-use crate::core::{Access, Need, System};
-
-/// What Homebrew calls the tools that it doesn't know by their plain name.
-const NAMES: &[(&str, &str)] = &[("jetbrains-mono-nerd-font", "font-jetbrains-mono-nerd-font")];
+use crate::core::{Access, Font, Need, System};
 
 /// The programs of tools that have another name.
 const PROGRAMS: &[(&str, &str)] = &[
@@ -67,6 +63,41 @@ impl Mac {
         let there = there.or_else(|| self.homebrews.iter().find(|folder| folder.exists()));
         there.unwrap_or(&self.homebrews[0])
     }
+
+    /// Has Homebrew installed it?
+    fn has_folder(&self, tool: &str) -> bool {
+        let name = name(tool);
+        // A tool from someone's own tap is written user/tap/name, and installed as name.
+        let installed = name.rsplit('/').next().unwrap_or(&name);
+        ["opt", "Caskroom"]
+            .iter()
+            .any(|kind| self.homebrew().join(kind).join(installed).exists())
+    }
+
+    /// Runs one of Homebrew's commands, where the person sees it.
+    fn brew(&self, args: &[&str], tools: &[&String]) -> io::Result<()> {
+        if tools.is_empty() {
+            return Ok(());
+        }
+        let status = Command::new("brew")
+            .args(args)
+            .args(tools.iter().map(|tool| name(tool)))
+            // It would ask once more, and upgrade and clean up other things on the way.
+            .env("HOMEBREW_NO_ASK", "1")
+            .env("HOMEBREW_NO_INSTALL_UPGRADE", "1")
+            .env("HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK", "1")
+            .env("HOMEBREW_NO_INSTALL_CLEANUP", "1")
+            .env("HOMEBREW_NO_ENV_HINTS", "1")
+            .stdin(Stdio::null())
+            .status()
+            .map_err(|error| io::Error::new(error.kind(), format!("can't run brew: {error}")))?;
+        if status.success() {
+            return Ok(());
+        }
+        Err(io::Error::other(
+            "Homebrew couldn't install all of it: see above",
+        ))
+    }
 }
 
 impl Mac {
@@ -85,10 +116,12 @@ impl Mac {
     }
 }
 
-/// What Homebrew calls a tool.
-fn name(tool: &str) -> &str {
-    let other = NAMES.iter().find(|(plain, _)| *plain == tool);
-    other.map_or(tool, |(_, name)| name)
+/// What Homebrew calls a tool: all by their plain name, but for our fonts.
+fn name(tool: &str) -> String {
+    match Font::of(tool) {
+        Some(_) => format!("font-{tool}"),
+        None => tool.to_string(),
+    }
 }
 
 /// What a small program of macOS answers, if all is well.
@@ -108,26 +141,30 @@ fn has_program(tool: &str) -> bool {
         .any(|folder| folder.join(program).is_file())
 }
 
-/// Was the font put there by hand?
-fn has_font_file() -> bool {
+/// Is the font where Homebrew puts it, or a person by hand?
+fn has_file(font: &Font) -> bool {
     let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    ["Library/Fonts", "/Library/Fonts"].iter().any(|folder| {
-        let file = "JetBrainsMonoNerdFont-Regular.ttf";
-        home.join(folder).join(file).is_file()
-    })
+    ["Library/Fonts", "/Library/Fonts"]
+        .iter()
+        .any(|folder| home.join(folder).join(font.file).is_file())
 }
 
-/// Until then, Terminal would open its windows with another font.
-fn wait_for_font() {
-    let script = format!("ObjC.import('AppKit'); $.NSFont.fontWithNameSize('{FONT}', 12).isNil()");
+/// Does macOS find this font for a program that asks for it? Yes, if that can't be told.
+pub(super) fn sees(font: &Font) -> bool {
+    let script = format!(
+        "ObjC.import('AppKit'); $.NSFont.fontWithNameSize('{}', 12).isNil()",
+        font.postscript
+    );
+    let mut ask = Command::new("osascript");
+    ask.args(["-l", "JavaScript", "-e", &script]);
+    let said = ask.stdin(Stdio::null()).stderr(Stdio::null()).output();
+    !said.is_ok_and(|said| said.stdout.starts_with(b"true"))
+}
+
+/// Until macOS sees it, Terminal would open its windows with another font.
+fn wait_for(font: &Font) {
     let start = Instant::now();
-    while start.elapsed() < FONT_PATIENCE {
-        let mut ask = Command::new("osascript");
-        ask.args(["-l", "JavaScript", "-e", &script]);
-        let said = ask.stdin(Stdio::null()).stderr(Stdio::null()).output();
-        if !said.is_ok_and(|said| said.stdout.starts_with(b"true")) {
-            return;
-        }
+    while !sees(font) && start.elapsed() < FONT_PATIENCE {
         thread::sleep(Duration::from_secs(1));
     }
 }
@@ -136,14 +173,16 @@ impl System for Mac {
     /// Looks at Homebrew's folders: asking `brew` itself takes a second or more. What came in
     /// another way counts too.
     fn has(&self, tool: &str) -> bool {
-        // A tool from someone's own tap is written user/tap/name, and installed as name.
-        let installed = name(tool).rsplit('/').next().unwrap_or(tool);
-        ["opt", "Caskroom"]
-            .iter()
-            .any(|kind| self.homebrew().join(kind).join(installed).exists())
-            || has_program(tool)
-            || (tool == FONT_TOOL && has_font_file())
-            || (tool == ghostty::TOOL && ghostty::app().is_some())
+        match Font::of(tool) {
+            // Homebrew doesn't know if someone has deleted the file. But it can be told to put its
+            // fonts elsewhere.
+            Some(font) => has_file(&font) || (self.has_folder(tool) && sees(&font)),
+            None => {
+                self.has_folder(tool)
+                    || has_program(tool)
+                    || (tool == ghostty::TOOL && ghostty::app().is_some())
+            }
+        }
     }
 
     fn installer(&self) -> &'static str {
@@ -256,32 +295,19 @@ impl System for Mac {
                 "Homebrew has no tool with such a name: {tool:?}"
             )));
         }
-        let mut brew = Command::new("brew");
-        brew.arg("install")
-            .args(tools.iter().map(|tool| name(tool)))
-            // It would ask once more, and upgrade and clean up other things on the way.
-            .env("HOMEBREW_NO_ASK", "1")
-            .env("HOMEBREW_NO_INSTALL_UPGRADE", "1")
-            .env("HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK", "1")
-            .env("HOMEBREW_NO_INSTALL_CLEANUP", "1")
-            .env("HOMEBREW_NO_ENV_HINTS", "1")
-            .stdin(Stdio::null());
-        let status = brew
-            .status()
-            .map_err(|error| io::Error::new(error.kind(), format!("can't run brew: {error}")))?;
-        if tools.iter().any(|tool| tool == FONT_TOOL) && self.has(FONT_TOOL) {
-            wait_for_font();
-        }
-        if status.success() {
-            return Ok(());
-        }
-        Err(io::Error::other(
-            "Homebrew couldn't install all of it: see above",
-        ))
+        // Where someone has deleted the file of a font, it counts as installed for Homebrew.
+        let (gone, new): (Vec<&String>, Vec<&String>) = tools
+            .iter()
+            .partition(|tool| Font::of(tool).is_some() && self.has_folder(tool));
+        let done = self.brew(&["install"], &new);
+        let again = self.brew(&["reinstall", "--cask", "--force"], &gone);
+        let fonts = tools.iter().filter_map(|tool| Font::of(tool));
+        fonts.filter(has_file).for_each(|font| wait_for(&font));
+        done.and(again)
     }
 
     fn uninstall_command(&self, tools: &[String]) -> String {
-        let names: Vec<&str> = tools.iter().map(|tool| name(tool)).collect();
+        let names: Vec<String> = tools.iter().map(|tool| name(tool)).collect();
         format!("brew uninstall {}", names.join(" "))
     }
 

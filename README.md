@@ -27,7 +27,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 - **The tools**: [herdr](https://herdr.dev), Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
-- **One theme for everything**, switched with one command.
+- **One theme for everything**, switched with one command. The font and the text size too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
 - **A skill for coding agents**, so you can also just ask: "make my prompt shorter, on all my Macs".
 
@@ -59,6 +59,7 @@ From then on, `one push` sends what you changed, and `one pull` gets it on the o
 | `one init` | sets this Mac up. Safe to run again |
 | `one status` | says how this Mac differs from the others |
 | `one theme` | lists the themes. `one theme nord` switches to one |
+| `one font` | lists the fonts. `one font hack` switches to one, `one font size 14` sets the text size |
 | `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
 | `one pull` | shows what is new from them, asks, and gets it |
@@ -76,6 +77,20 @@ Nothing runs in the background: things happen when you ask for them.
 `one theme gruvbox` changes herdr, Terminal, Neovim and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim follow at once, and those of Terminal too if you run it outside herdr. In herdr, Terminal has it from its next start.
 
 All 49 are dark. They are the work of [their authors](themes/LICENSES.md), and only those with an open license are in here.
+
+## Fonts
+
+<p align="center">
+  <img src="docs/pictures/fonts.webp" width="100%" alt="The same code in eight fonts: cascadia-code, comic-shanns, fira-code, hack, ibm-plex-mono, iosevka, monaspace and victor-mono.">
+</p>
+
+`one font fira-code` switches Terminal to another font, and installs it first if it isn't there. `one font size 14` makes the text larger or smaller. The theme stays as it is, and keeps both when you switch it.
+
+There are 20, all with the icons that the prompt and Neovim use: 0xProto, Cascadia Code, Comic Shanns, Commit Mono, DejaVu, Fantasque, Fira Code, Geist Mono, Go Mono, Hack, IBM Plex Mono, Inconsolata, Iosevka, JetBrains Mono, Meslo, Monaspace, Mononoki, Roboto Mono, Source Code Pro and Victor Mono. They are the work of [their authors](fonts/LICENSES.md), all under open licenses, and come from [Nerd Fonts](https://www.nerdfonts.com) through Homebrew.
+
+The font, the size and the theme are for the Mac you are on. `one push` asks whether to make them those of all your Macs, and `one font shared` goes back to the font of all.
+
+A font that you tried stays installed. To take one away: `brew uninstall font-hack-nerd-font`.
 
 ## What is synced, and what never leaves your Mac
 
@@ -100,7 +115,7 @@ Without a repo, nothing leaves it. With one, only what you changed or added goes
 
 ## Thanks
 
-To [Omarchy](https://github.com/omacom/omarchy), whose idea this brings to the Mac, and many of its settings. To [chezmoi](https://www.chezmoi.io), which puts the files in place, and to herdr, LazyVim and [aether.nvim](https://github.com/omacom/aether.nvim). To the authors of the themes, and to [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), which collects them.
+To [Omarchy](https://github.com/omacom/omarchy), whose idea this brings to the Mac, and many of its settings. To [chezmoi](https://www.chezmoi.io), which puts the files in place, and to herdr, LazyVim and [aether.nvim](https://github.com/omacom/aether.nvim). To the authors of the themes and the fonts, to [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts), and to [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), which collects them.
 
 ## License
 

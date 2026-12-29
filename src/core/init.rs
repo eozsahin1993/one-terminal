@@ -17,12 +17,11 @@ use super::defaults::{self, STARTS, Start};
 use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::first_version::{self, First};
 use super::git::{Git, Public, SERVER};
+use super::look::switch;
+use super::part::{FONT, PARTS, SHARED, THEME};
 use super::plain;
 use super::setup::entries;
-use super::sync::{
-    BASE, CO_HERDR, Incoming, Missing, Person, Syncing, THEME, Yes, at, write_whole,
-};
-use super::theme::{SHARED, switch};
+use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, Yes, at, write_whole};
 use super::zshrc::{self, Zshrc};
 use super::{App, Need, Setup};
 
@@ -319,7 +318,8 @@ impl Syncing<'_> {
     fn get_basics(&self, person: &mut dyn Person) -> io::Result<bool> {
         let system = self.system;
         let own = entries(&fs::read_to_string(self.setup.folder.join("tools")).unwrap_or_default());
-        let misses = !self.missing(own)?.tools.is_empty();
+        let font = self.setup.choice(&FONT)?.shared;
+        let misses = !self.missing(own, font)?.tools.is_empty();
         let mut got = false;
         // Of a run that was stopped while it was at it.
         self.note_installer()?;
@@ -456,16 +456,16 @@ impl Syncing<'_> {
             )));
         }
         let nothing = Files::new();
-        let (own, comes) = match repo {
-            Repo::Setup(found, _) => (found.tools(), found.files()),
+        let (own, font, comes) = match repo {
+            Repo::Setup(found, _) => (found.tools(), found.font(), found.files()),
             _ => {
                 let tools = fs::read_to_string(setup.folder.join("tools"));
                 let mut tools = entries(&tools.unwrap_or_default());
                 tools.extend(first.iter().flat_map(First::tools));
-                (tools, &nothing)
+                (tools, setup.choice(&FONT)?.shared, &nothing)
             }
         };
-        let mut missing = self.missing(own)?;
+        let mut missing = self.missing(own, font)?;
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
         // Its installer would take its settings for an older version of itself.
@@ -524,19 +524,17 @@ impl Syncing<'_> {
         if setup.home.join(".config/starship.toml").exists() {
             theirs.push("~/.config/starship.toml".to_string());
         }
-        let theme = match (setup.own_theme()?, comes.get(THEME)) {
+        let chosen = setup.choice(&THEME)?;
+        let theme = match (chosen.own, comes.contains_key(THEME.path)) {
             (Some(own), _) => Some((own, true)),
-            (None, Some(file)) => entries(&String::from_utf8_lossy(&file.content))
-                .into_iter()
-                .next()
-                .map(|theme| (theme, false)),
+            (None, true) => THEME.chosen_in(comes).map(|theme| (theme, false)),
             _ if first.as_ref().is_some_and(First::knows_theme) => {
                 first.as_ref().and_then(First::theme)
             }
-            (None, None) => {
-                let start = STARTS.iter().find(|start| start.file.path == THEME);
+            (None, false) => {
+                let start = STARTS.iter().find(|start| start.file.path == THEME.path);
                 let start = start.map(|start| start.file.text.trim().to_string());
-                setup.shared_theme()?.or(start).map(|theme| (theme, false))
+                chosen.shared.or(start).map(|theme| (theme, false))
             }
         };
         // A file that `one` starts may name the theme.
@@ -765,7 +763,7 @@ impl Syncing<'_> {
         }
         let mut theme = plan.theme;
         if let Repo::Setup(found, _) = &repo {
-            let switches = found.news().iter().any(|path| path == THEME);
+            let switches = found.news().iter().any(|path| path == THEME.path);
             if switches && theme.as_ref().is_some_and(|(_, own)| !own) {
                 self.begin_theme()?;
                 theme = None;
@@ -798,7 +796,7 @@ impl Syncing<'_> {
         if let Some((theme, own)) = theme {
             let name = if own { &theme } else { SHARED };
             self.begin_theme()?;
-            match switch(self.setup, self.system, &self.apps_to_color(), name) {
+            match switch(&THEME, self.setup, self.system, &self.apps_to_color(), name) {
                 Ok(switched) => {
                     person.say(&format!("theme: {switched}"))?;
                     self.undo(COLORS, &switched.to_string())?;
@@ -1188,7 +1186,7 @@ impl Syncing<'_> {
     }
 }
 
-/// Passes all on, and remembers what was said about the theme.
+/// Passes all on, and remembers what was said about the theme and the font.
 struct Listening<'a> {
     person: &'a mut dyn Person,
     theme: Option<String>,
@@ -1198,7 +1196,12 @@ struct Listening<'a> {
 
 impl Person for Listening<'_> {
     fn say(&mut self, text: &str) -> io::Result<()> {
-        if let Some(theme) = text.strip_prefix("theme: ") {
+        let says = |line: &str| {
+            let mut words = PARTS.iter().filter_map(|part| line.strip_prefix(part.word));
+            words.any(|rest| rest.starts_with(": "))
+        };
+        if text.lines().any(says) {
+            let theme = text.strip_prefix("theme: ").unwrap_or(text);
             self.theme = Some(theme.to_string());
         }
         let copies = text

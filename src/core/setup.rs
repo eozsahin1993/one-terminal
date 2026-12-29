@@ -2,7 +2,11 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-/// The tools that come with `one`, by their plain names. A person's own are in their setup.
+use super::Font;
+use super::part::{Choice, FONT, Part};
+
+/// The tools that come with `one`, by their plain names, next to the font that is chosen. A person's
+/// own are in their setup.
 const BASE_TOOLS: &[&str] = &[
     "git",
     "chezmoi",
@@ -23,24 +27,23 @@ const BASE_TOOLS: &[&str] = &[
     "btop",
     "fastfetch",
     "tmux",
-    "jetbrains-mono-nerd-font",
 ];
 
 /// Where the settings are on this machine.
 ///
 /// `folder` is the setup, the same on every machine once it is shared, with the files that the
 /// person added from elsewhere in `home`. In it:
-/// - `theme`: the name of the theme
+/// - `theme`, `font`, `font-size`: what is chosen of each `Part`, if anything
 /// - `tools`: the person's own tools, one on a line
 ///
 /// `state` is this machine's own and never sent. In it:
-/// - `theme`: the theme of this machine alone, if it has one
+/// - the same files as in the setup, for each `Part` that this machine has a choice of its own of
 /// - `added`: files that go with the next `one push`, by their place in the home folder
 /// - `kept/`: files as they were before `one` replaced them, in numbered folders
 ///
 /// `repo` is a git repo, there after `one init`. See `sync`.
 ///
-/// In `theme` and `tools`, `#` starts a comment.
+/// In all of these, `#` starts a comment.
 pub struct Setup {
     pub home: PathBuf,
     pub folder: PathBuf,
@@ -63,22 +66,25 @@ impl Setup {
         self.repo.exists()
     }
 
-    /// The theme for all machines.
-    pub fn shared_theme(&self) -> io::Result<Option<String>> {
-        Ok(lines(&self.folder.join("theme"))?.into_iter().next())
+    /// What is chosen of a part, here and for all machines.
+    pub fn choice(&self, part: &Part) -> io::Result<Choice> {
+        let first = |folder: &Path| {
+            let lines = lines(&folder.join(part.file));
+            lines.map(|lines| lines.into_iter().next())
+        };
+        Ok(Choice {
+            own: first(&self.state)?,
+            shared: first(&self.folder)?,
+        })
     }
 
-    /// The theme of this machine alone.
-    pub fn own_theme(&self) -> io::Result<Option<String>> {
-        Ok(lines(&self.state.join("theme"))?.into_iter().next())
-    }
-
-    /// Gives this machine a theme of its own, or none.
-    pub fn set_own_theme(&self, theme: Option<&str>) -> io::Result<()> {
-        let file = self.state.join("theme");
-        let done = match theme {
-            Some(theme) => fs::create_dir_all(&self.state)
-                .and_then(|()| fs::write(&file, format!("{theme}\n"))),
+    /// Gives this machine a choice of its own, or none.
+    pub fn set_own(&self, part: &Part, name: Option<&str>) -> io::Result<()> {
+        let file = self.state.join(part.file);
+        let done = match name {
+            Some(name) => {
+                fs::create_dir_all(&self.state).and_then(|()| fs::write(&file, format!("{name}\n")))
+            }
             None => match fs::remove_file(&file) {
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
                 done => done,
@@ -103,15 +109,17 @@ impl Setup {
         Ok(all.join(number.to_string()))
     }
 
-    /// The tools that belong on every machine: those of `one`, then the person's own.
+    /// The tools that belong on this machine: those of `one`, its font, then the person's own.
     pub fn tools(&self) -> io::Result<Vec<String>> {
-        Ok(tools_with(lines(&self.folder.join("tools"))?))
+        let font = Font::chosen(self.choice(&FONT)?.now());
+        Ok(tools_with(font, lines(&self.folder.join("tools"))?))
     }
 }
 
-/// The tools of `one`, then these.
-pub fn tools_with(own: Vec<String>) -> Vec<String> {
-    let mut tools: Vec<String> = BASE_TOOLS.iter().map(|tool| tool.to_string()).collect();
+/// The tools of `one`, then this font, then these.
+pub fn tools_with(font: Font, own: Vec<String>) -> Vec<String> {
+    let ours = BASE_TOOLS.iter().copied().chain([font.tool]);
+    let mut tools: Vec<String> = ours.map(String::from).collect();
     for tool in own {
         if !tools.contains(&tool) {
             tools.push(tool);
@@ -122,7 +130,7 @@ pub fn tools_with(own: Vec<String>) -> Vec<String> {
 
 /// Does it come with `one`?
 pub fn is_base(tool: &str) -> bool {
-    BASE_TOOLS.contains(&tool)
+    BASE_TOOLS.contains(&tool) || Font::of(tool).is_some()
 }
 
 /// The lines of a file, without comments and empty ones. None if there is no such file.

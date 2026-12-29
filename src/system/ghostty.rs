@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::terminal::{is_own_home, reaches_past_home};
 use crate::apps::write;
 use crate::core::defaults::{GHOSTTY, GHOSTTYS_OWN, STARTS, is_blank, put_last, put_start};
-use crate::core::{App, Setup, System, Theme, Took};
+use crate::core::{App, Look, Setup, System, Took};
 
 pub(super) const TOOL: &str = "ghostty";
 
@@ -32,7 +32,7 @@ const CONFIGS: [&str; 4] = [
     GHOSTTYS_OWN,
 ];
 
-/// Its settings that a theme has too.
+/// Its settings that ours always has too.
 const COLORS: [&str; 7] = [
     "background",
     "foreground",
@@ -42,6 +42,9 @@ const COLORS: [&str; 7] = [
     "selection-foreground",
     "palette",
 ];
+/// Those that it has once they are chosen.
+const FONT: &str = "font-family";
+const SIZE: &str = "font-size";
 
 /// The first version that reads a `config.ghostty`. All from 1.2 on can be told to read it again:
 /// an older one would end at that.
@@ -76,7 +79,7 @@ impl<'a> Ghostty<'a> {
     }
 
     /// Has their config name our theme. If it's not to: why, for the person.
-    fn name_ours(&self, notes: &mut Vec<String>) -> io::Result<Result<bool, String>> {
+    fn name_ours(&self, look: &Look, notes: &mut Vec<String>) -> io::Result<Result<bool, String>> {
         let home = &self.setup.home;
         let mark = self.setup.state.join(NAMED);
         let mut mains = mains(home);
@@ -138,16 +141,18 @@ impl<'a> Ghostty<'a> {
                 ));
             }
         }
-        let mut colors: Vec<&str> = all
-            .map(|(_, key, _)| key)
-            .filter(|key| COLORS.contains(key))
-            .collect();
-        colors.sort_unstable();
-        colors.dedup();
-        if !colors.is_empty() {
+        let is_ours = |key: &&str| {
+            COLORS.contains(key)
+                || (*key == FONT && look.font_is_chosen)
+                || (*key == SIZE && look.size.is_some())
+        };
+        let mut stays: Vec<&str> = all.map(|(_, key, _)| key).filter(is_ours).collect();
+        stays.sort_unstable();
+        stays.dedup();
+        if !stays.is_empty() {
             notes.push(format!(
                 "What your own config sets stays: {}",
-                colors.join(", ")
+                stays.join(", ")
             ));
         }
         if !mark.exists() {
@@ -184,6 +189,10 @@ impl App for Ghostty<'_> {
         system.has(TOOL) || self.names_ours()
     }
 
+    fn has_font(&self) -> bool {
+        true
+    }
+
     fn file(&self) -> Option<&Path> {
         Some(&self.config)
     }
@@ -209,23 +218,23 @@ impl App for Ghostty<'_> {
         ))
     }
 
-    fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+    fn take(&self, look: &Look, system: &dyn System) -> io::Result<Took> {
         if app().is_some_and(|app| !is_new(&app)) {
             let (major, minor) = OLDEST;
             return Ok(Took::new(format!(
                 "left as it is: it's older than version {major}.{minor}. After an update: one theme {}",
-                theme.name
+                look.theme.name
             )));
         }
         // First the theme: a config that names one that isn't there opens a window with an error.
         let file = self.setup.home.join(THEME_FILE);
-        let text = theme_file(theme);
+        let text = theme_file(look, !self.sets(|key, _| key == FONT));
         let is_new = fs::read_to_string(&file).ok().as_ref() != Some(&text);
         if is_new {
             write(&file, &text).map_err(|error| about(&file, error))?;
         }
         let mut notes = Vec::new();
-        let what = match self.name_ours(&mut notes)? {
+        let what = match self.name_ours(look, &mut notes)? {
             Err(why) => return Ok(Took::new(why)),
             Ok(_) if !system.has(TOOL) => "not installed. It has the theme once it is",
             Ok(changed) if !changed && !is_new => "has it already",
@@ -257,19 +266,27 @@ impl App for Ghostty<'_> {
 
 impl Ghostty<'_> {
     fn names_ours(&self) -> bool {
+        self.sets(|key, value| key == "theme" && value == NAME)
+    }
+
+    /// Is there such a setting in one of their files?
+    fn sets(&self, this: impl Fn(&str, &str) -> bool) -> bool {
         let home = &self.setup.home;
         configs(home, &mains(home))
             .iter()
             .flat_map(|config| &config.settings)
-            .any(|(key, value)| key == "theme" && value == NAME)
+            .any(|(key, value)| this(key, value))
     }
 }
 
-/// All that `one` sets in Ghostty. Not `font-family`: it's a list there, and one of the person's own
-/// would only come after ours.
-fn theme_file(theme: &Theme) -> String {
+/// All that `one` sets in Ghostty. Its fonts are a list, each for what those before it don't have: one
+/// of the person's own would only come after ours. So then ours isn't in it.
+///
+/// Without a chosen font, there is none here either: Ghostty has JetBrains Mono in it, and all icons.
+fn theme_file(look: &Look, takes_font: bool) -> String {
+    let theme = &look.theme;
     let mut text = format!(
-        "# From `one theme`, which writes this file anew: {}\n\
+        "# From `one`, which writes this file anew: {}\n\
          # Your own settings go into Ghostty's config, and win over these.\n",
         theme.name
     );
@@ -282,6 +299,12 @@ fn theme_file(theme: &Theme) -> String {
     add("selection-foreground", "cell-foreground");
     for (number, color) in theme.ansi.iter().enumerate() {
         add("palette", &format!("{number}={color}"));
+    }
+    if look.font_is_chosen && takes_font {
+        add(FONT, &look.font.family());
+    }
+    if let Some(size) = look.size {
+        add(SIZE, &size.to_string());
     }
     text
 }
@@ -423,6 +446,7 @@ fn seconds(time: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::{Font, Theme};
 
     #[test]
     fn reads_what_ps_says() {
@@ -461,12 +485,22 @@ mod tests {
 
     #[test]
     fn a_theme_has_all_colors() {
-        let text = theme_file(&Theme::named("nord").unwrap());
+        let mut look = Look::new(Theme::named("nord").unwrap());
+        let text = theme_file(&look, true);
         let has = settings(&text);
         for key in COLORS {
             let count = has.iter().filter(|(its, _)| its == key).count();
             assert_eq!(count, if key == "palette" { 16 } else { 1 }, "{key}");
         }
         assert!(text.contains("\npalette = 0=#3b4252\n"), "{text}");
+        assert!(!text.contains("font"), "{text}");
+
+        look.font = Font::named("cascadia-code").unwrap();
+        look.font_is_chosen = true;
+        look.size = Some(15);
+        let text = theme_file(&look, true);
+        assert!(text.ends_with("\nfont-family = CaskaydiaCove Nerd Font\nfont-size = 15\n"));
+        let text = theme_file(&look, false);
+        assert!(!text.contains("font-family"), "{text}");
     }
 }

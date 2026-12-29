@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use common::{Machine, ended, wait_for_question, write};
+use one_terminal::core::THEME;
 
 const TOOLS: &str = ".config/one/tools";
 const SHELL: &str = ".config/one/shell.zsh";
@@ -613,7 +614,7 @@ fn a_theme_of_its_own() {
     assert_eq!(read(&first, ".config/one/theme"), "vesper\n");
 
     typed(&second, &["push"], "y\ny\n");
-    assert_eq!(second.setup.own_theme().unwrap(), None);
+    assert_eq!(second.setup.choice(&THEME).unwrap().own, None);
     assert_eq!(read(&second, ".config/one/theme"), "nord\n");
     let shown = typed(&first, &["pull"], "");
     assert!(shown.contains("theme: nord"), "{shown}");

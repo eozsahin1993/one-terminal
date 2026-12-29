@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{on_path, write};
-use crate::core::{App, Color, Setup, System, Theme, Took};
+use crate::core::{App, Color, Look, Setup, System, Theme, Took};
 
 /// Our themes, and what LazyVim's own plugins call them.
 const IN_LAZYVIM: &[(&str, &str)] = &[
@@ -47,9 +47,9 @@ impl App for Neovim {
         "Neovim"
     }
 
-    fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+    fn take(&self, look: &Look, system: &dyn System) -> io::Result<Took> {
         // Written in any case, so it's there for a Neovim that comes later.
-        let text = colorscheme(theme);
+        let text = colorscheme(&look.theme);
         if fs::read_to_string(&self.colors).ok().as_ref() != Some(&text) {
             write(&self.colors, &text).map_err(|error| {
                 let message = format!("{}: {error}", self.colors.display());

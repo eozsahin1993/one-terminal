@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use super::{on_path, write};
-use crate::core::{App, System, Theme, Took};
+use crate::core::{App, Look, System, Theme, Took};
 
 /// The themes that herdr has itself, under the same names. Those it draws in more colors than a
 /// terminal has.
@@ -188,7 +188,7 @@ impl App for Herdr {
         matches!(reloaded, Ok(Some(status)) if status.success())
     }
 
-    fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+    fn take(&self, look: &Look, system: &dyn System) -> io::Result<Took> {
         if !system.has("herdr") && !on_path("herdr") {
             return Ok(Took::new("not installed"));
         }
@@ -208,7 +208,7 @@ impl App for Herdr {
             Err(error) => return Err(failed(error)),
         };
         let (rest, theirs) = split(&before).ok_or_else(|| failed(io::Error::other(UNCLEAR)))?;
-        let part = part(theme);
+        let part = part(&look.theme);
         let rest = rest.trim_end();
         let after = if rest.is_empty() {
             part

@@ -24,17 +24,17 @@ use super::files::{
     visible,
 };
 use super::git::{Git, Public, SERVER};
+use super::look::{Look, everyones, show};
 use super::merge::{Merged, merge};
+use super::part::{FONT, PARTS, Part, THEME};
 use super::setup::{entries, is_base, tools_with};
-use super::theme::{SHARED, Theme, switch};
-use super::{App, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
+use super::{App, Font, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
 const UNFINISHED: &str = "refs/one/unfinished";
 const SENDING: &str = "refs/one/sending";
 
-pub(super) const THEME: &str = ".config/one/theme";
 pub(super) const TOOLS: &str = ".config/one/tools";
 
 /// The one tool with an installer of its own.
@@ -192,6 +192,11 @@ impl Incoming {
             entries(&String::from_utf8_lossy(&file.content))
         })
     }
+
+    /// The font for all machines.
+    pub(super) fn font(&self) -> Option<String> {
+        FONT.chosen_in(&self.merged.files)
+    }
 }
 
 impl Syncing<'_> {
@@ -290,15 +295,18 @@ impl Syncing<'_> {
             chezmoi::check()?;
             person.say(&format!("New from your other machines:\n\n{shown}"))?;
         }
-        let missing = self.missing(found.tools())?;
+        let missing = self.missing(found.tools(), found.font())?;
         let can_install = self.system.no_installer().is_none();
         let install = !missing.tools.is_empty() && can_install;
         let tools = visible(&missing.tools.join(", "));
         let with = self.system.installer();
         let agreed = if yes == Yes::Ask {
-            // A theme only has colors.
+            // The name of a theme or a font runs nothing.
             let question = "It can hold commands that will run. Take it over?";
-            let asks = !news.is_empty() && (news != [THEME] || !is_a_theme(&found.merged.files));
+            let only_a_choice = |path: &String| {
+                Part::at(path).is_some_and(|part| part.is_only_a_choice(&found.merged.files))
+            };
+            let asks = !news.iter().all(only_a_choice);
             !asks
                 || self.agrees(
                     person,
@@ -357,6 +365,17 @@ impl Syncing<'_> {
             };
         }
         let left = self.install(person, &missing.tools)?;
+        // Until now, the apps have done without it.
+        if let Some(font) = self
+            .setup
+            .choice(&FONT)?
+            .now()
+            .map(|name| Font::chosen(Some(name)))
+            && missing.tools.iter().any(|tool| tool == font.tool)
+            && self.system.has(font.tool)
+        {
+            person.say(&self.show(&[&FONT]))?;
+        }
         if left.is_empty() {
             return Ok(());
         }
@@ -544,7 +563,7 @@ impl Syncing<'_> {
         let instead = defaults::instead(path).map(|path| self.setup.home.join(path));
         if self.setup.home.join(path).is_dir()
             || self.live(path, None)?.is_some()
-            || path == THEME
+            || path == THEME.path
             || start.needs.is_some_and(|tool| !self.system.has(tool))
             || instead.is_some_and(|path| path.symlink_metadata().is_ok())
         {
@@ -631,10 +650,12 @@ impl Syncing<'_> {
         self.set_list(LEFT_ALONE, &self.looked_after(&[])?.into_keys().collect())
     }
 
-    /// Which tools aren't here? `own` are those that the person has added.
-    pub(super) fn missing(&self, own: Vec<String>) -> io::Result<Missing> {
+    /// Which tools aren't here? `own` are those that the person has added, and `font` is the one for
+    /// all machines.
+    pub(super) fn missing(&self, own: Vec<String>, font: Option<String>) -> io::Result<Missing> {
         let mut missing = Missing::default();
-        for tool in tools_with(own) {
+        let font = self.setup.choice(&FONT)?.own.or(font);
+        for tool in tools_with(Font::chosen(font.as_deref()), own) {
             if self.system.has(&tool) {
                 continue;
             } else if tool == CO_HERDR {
@@ -733,9 +754,14 @@ impl Syncing<'_> {
             }
         }
         // An agent has to have the person run `one push` for that.
-        let shares_theme = yes == Yes::Ask && self.ask_for_theme(person, &mut merged.files)?;
-        if shares_theme && here.files.get(THEME) != base.get(THEME) {
-            merged.lost.push(THEME.to_string());
+        let shares = match yes {
+            Yes::Ask => self.ask_for_parts(person, &mut merged.files)?,
+            _ => Vec::new(),
+        };
+        for part in &shares {
+            if here.files.get(part.path) != base.get(part.path) {
+                merged.lost.push(part.path.to_string());
+            }
         }
         let to_send = changed(&theirs, &merged.files);
         if to_send.is_empty() {
@@ -797,8 +823,8 @@ impl Syncing<'_> {
         };
         git.set_refs(&[(SENDING, Some(&self.note(&change)?))])?;
         git.push(&sent)?;
-        if shares_theme {
-            self.setup.set_own_theme(None)?;
+        for part in shares {
+            self.setup.set_own(part, None)?;
         }
         person.say("sent\n")?;
         self.change(person, &change)
@@ -900,8 +926,8 @@ impl Syncing<'_> {
         // What is put back may be from another machine and never have been shown here: also where
         // only something unsent is undone, as when a file was deleted here and that was kept.
         let shows = undone.iter().any(|path| {
-            if path == THEME {
-                !is_a_theme(&to)
+            if let Some(part) = Part::at(path) {
+                !part.is_only_a_choice(&to)
             } else {
                 !undoes_unsent || to.contains_key(path)
             }
@@ -1273,27 +1299,34 @@ impl Syncing<'_> {
         )))
     }
 
-    /// If this machine has a theme of its own, should all have it?
-    fn ask_for_theme(&self, person: &mut dyn Person, files: &mut Files) -> io::Result<bool> {
-        let Some(own) = self.setup.own_theme()? else {
-            return Ok(false);
-        };
-        let shared = files
-            .get(THEME)
-            .map(|file| String::from_utf8_lossy(&file.content));
-        let shared = shared.and_then(|text| entries(&text).into_iter().next());
-        if shared.as_ref() == Some(&own) {
-            return Ok(false);
+    /// If this machine has a theme or a font of its own, should all have it? Gives those that they
+    /// should have, which are in `files` by then.
+    fn ask_for_parts(
+        &self,
+        person: &mut dyn Person,
+        files: &mut Files,
+    ) -> io::Result<Vec<&'static Part>> {
+        let mut shares = Vec::new();
+        for part in PARTS {
+            let Some(own) = self.setup.choice(part)?.own else {
+                continue;
+            };
+            let shared = part.chosen_in(files);
+            if shared.as_deref().or(part.default) == Some(&own) {
+                continue;
+            }
+            let question = format!(
+                "This machine has a {word} of its own, {}. Make it the {word} of all your machines?",
+                visible(&own),
+                word = part.word
+            );
+            if person.ask(&question)? {
+                let file = files.entry(part.path.to_string()).or_default();
+                file.content = format!("{own}\n").into_bytes();
+                shares.push(part);
+            }
         }
-        let question = format!(
-            "This machine has a theme of its own, {}. Make it the theme of all your machines?",
-            visible(&own)
-        );
-        if !person.ask(&question)? {
-            return Ok(false);
-        }
-        files.entry(THEME.to_string()).or_default().content = format!("{own}\n").into_bytes();
-        Ok(true)
+        Ok(shares)
     }
 
     /// The files of the setup as they are now. `known` are versions of it: all their files belong
@@ -1831,11 +1864,12 @@ impl Syncing<'_> {
             self.start_again(path)?;
         }
         chezmoi::clean(self.setup)?;
-        let report = if paths.iter().any(|path| path == THEME) && to.contains_key(THEME) {
-            self.take_theme(&mut kept)?
-        } else {
-            String::new()
+        let is_new = |part: &&Part| {
+            let there = to.contains_key(part.path) || part.default.is_some();
+            there && paths.iter().any(|path| path == part.path)
         };
+        let new: Vec<&Part> = PARTS.into_iter().filter(is_new).collect();
+        let report = self.take_parts(&new, &mut kept)?;
         for app in self.apps {
             let its = |path: &&String| app.reads(path);
             if let Some(path) = full.keys().find(its) {
@@ -1893,10 +1927,8 @@ impl Syncing<'_> {
         if !text.as_ref().is_some_and(has_none) {
             return;
         }
-        let own = self.setup.own_theme().ok().flatten();
-        let name = own.or_else(|| self.setup.shared_theme().ok().flatten());
-        if let Some(theme) = name.and_then(|name| Theme::named(&name).ok()) {
-            _ = app.take(&theme, self.system);
+        if let Ok(Some(look)) = Look::here(self.setup, self.system) {
+            _ = app.take(&look, self.system);
         }
     }
 
@@ -1912,15 +1944,38 @@ impl Syncing<'_> {
         Ok(false)
     }
 
-    /// The shared theme is another one now.
-    fn take_theme(&self, kept: &mut Option<PathBuf>) -> io::Result<String> {
-        if let Some(own) = self.setup.own_theme()? {
-            return Ok(format!(
-                "this machine keeps its own theme, {}. To have the shared one: one theme shared\n",
-                visible(&own)
-            ));
+    /// Everyone's choice of these parts is another one now.
+    fn take_parts(&self, parts: &[&Part], kept: &mut Option<PathBuf>) -> io::Result<String> {
+        let mut report = String::new();
+        let mut new = Vec::new();
+        for part in parts {
+            let (word, command) = (part.word, part.command);
+            if let Some(own) = self.setup.choice(part)?.own {
+                report += &format!(
+                    "this machine keeps its own {word}, {}. To have the shared one: {command} shared\n",
+                    visible(&own)
+                );
+                continue;
+            }
+            let name = everyones(part, self.setup)?.unwrap_or_default();
+            if let Err(error) = part.check(&name) {
+                report += &format!("the {word} stays as it was: {error}\n");
+            } else if **part == FONT && !self.system.has(Font::chosen(Some(&name)).tool) {
+                report += &format!("{word}: {name}, once it's installed here\n");
+            } else {
+                new.push(*part);
+            }
         }
-        for app in self.apps {
+        if new.is_empty() {
+            return Ok(report);
+        }
+        // Only a theme goes into files of theirs.
+        let files = if new.contains(&&THEME) {
+            self.apps
+        } else {
+            &[]
+        };
+        for app in files {
             let Some(file) = app.file() else { continue };
             let text = fs::read_to_string(file).unwrap_or_default();
             let path = file.strip_prefix(&self.setup.home).ok();
@@ -1931,14 +1986,25 @@ impl Syncing<'_> {
                 self.keep(path, file, kept)?;
             }
         }
-        // The files are what matters: a theme can be switched again.
-        Ok(match switch(self.setup, self.system, self.apps, SHARED) {
-            Ok(switched) => format!("theme: {switched}"),
-            Err(error) => format!(
-                "the theme stays as it was: {}\n",
-                visible(&error.to_string())
-            ),
-        })
+        Ok(report + &self.show(&new))
+    }
+
+    /// Has the apps take what is chosen of these parts, and says what came of it. The files are what
+    /// matters: it can be switched again.
+    fn show(&self, parts: &[&Part]) -> String {
+        show(parts, self.setup, self.system, self.apps).map_or_else(
+            |error| {
+                let words: Vec<&str> = parts.iter().map(|part| part.word).collect();
+                let stay = if words.len() == 1 {
+                    "stays as it was"
+                } else {
+                    "stay as they were"
+                };
+                let why = visible(&error.to_string());
+                format!("the {} {stay}: {why}\n", words.join(" and the "))
+            },
+            |switched| switched.to_string(),
+        )
     }
 
     fn set_versions(
@@ -2208,14 +2274,6 @@ fn leave(here: &mut Files, to: &Files, alone: &Parts) {
     here.retain(|path, _| !is_in(path, alone));
     let theirs = to.iter().filter(|(path, _)| is_in(path, alone));
     here.extend(theirs.map(|(path, file)| (path.clone(), file.clone())));
-}
-
-/// Is the file with the theme's name nothing but that?
-fn is_a_theme(files: &Files) -> bool {
-    files.get(THEME).is_none_or(|file| {
-        let name = String::from_utf8_lossy(&file.content);
-        !file.executable && Theme::named(name.trim()).is_ok()
-    })
 }
 
 /// `why` is what `hides_something` says.

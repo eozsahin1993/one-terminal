@@ -389,6 +389,34 @@ fn a_first_and_a_second_machine() {
     assert!(read(&third, ".config/herdr/config.toml").contains("name = \"nord\""));
 }
 
+/// All with one call of Homebrew, and without the font that `one` starts with.
+#[test]
+fn a_second_machine_gets_only_the_font_that_is_chosen() {
+    let Some(first) = first() else { return };
+    write(&first.home(".config/one/font"), "hack\n");
+    write(&first.home(".config/one/font-size"), "15\n");
+    assert_eq!(first.typed(&["push"], "y\n").1, 0);
+
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    init(&second, &["me"], "y\ny\ny\n");
+    let calls = second.calls();
+    let fonts: Vec<&str> = calls
+        .iter()
+        .filter(|call| call.starts_with("brew"))
+        .flat_map(|call| call.split(' '))
+        .filter(|name| name.starts_with("font-"))
+        .collect();
+    assert_eq!(fonts, ["font-hack-nerd-font"], "{calls:?}");
+    let status = second.status();
+    assert!(
+        status.contains("font     hack\nsize     15\ntools    all installed\n"),
+        "{status}"
+    );
+    let profile = common::terminal(&second, "Default Window Settings");
+    assert_eq!(profile, "One Tokyo Night + Hack 15");
+}
+
 #[test]
 fn a_no_to_sending() {
     let Some(machine) = Machine::blank() else {

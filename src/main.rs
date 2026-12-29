@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Herdr, Neovim};
 use one_terminal::core::{
-    App, Person, Setup, Status, Syncing, Yes, first_version, list, status, switch, themes_json,
+    App, FONT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Yes, first_version,
+    parts_json, status, switch, switch_font,
 };
 use one_terminal::system::{Ghostty, Mac, Terminal};
 
@@ -26,8 +27,13 @@ one pull --yes <code>  does it, if it is still the same
 one theme           lists the themes
 one theme <theme>   switches to it, on this machine only
 one theme shared    goes back to the theme of all your machines
+one font            lists the fonts
+one font <font>     switches to it, on this machine only. Installs it first if it isn't here
+one font size <number>  how large the letters are, on this machine only
+one font shared     goes back to the font of all your machines. Also: one font size shared
 one status --json   the same as one status, for scripts and agents
 one theme --json    the same as one theme, for scripts and agents
+one font --json     the same as one font, with the size
 one --version       which version of one this is
 ";
 
@@ -78,9 +84,29 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
             sync(|syncing| syncing.init(&mut Typing, Some(place), false))?
         }
         ["add", file] => sync(|syncing| syncing.add(&mut Typing, file))?,
-        ["theme"] => print(&list(&setup()?)?)?,
-        ["theme", "--json"] => print(&themes_json(&setup()?)?)?,
-        ["theme", name] => return switch_theme(name),
+        ["theme"] => print(&THEME.list(&setup()?)?)?,
+        ["theme", "--json"] => print(&parts_json(&[&THEME], &setup()?)?)?,
+        ["theme", name] => {
+            return switches(|setup, system, apps| switch(&THEME, setup, system, apps, name));
+        }
+        ["font"] => {
+            let setup = setup()?;
+            print(&format!(
+                "{}size: {}\n",
+                FONT.list(&setup)?,
+                SIZE.now(&setup)?
+            ))?;
+        }
+        ["font", "--json"] => print(&parts_json(&[&FONT, &SIZE], &setup()?)?)?,
+        ["font", "size"] => print(&SIZE.list(&setup()?)?)?,
+        ["font", "size", number] => {
+            return switches(|setup, system, apps| switch(&SIZE, setup, system, apps, number));
+        }
+        ["font", name] => {
+            return switches(|setup, system, apps| {
+                switch_font(setup, system, apps, &mut Typing, name)
+            });
+        }
 
         [] | ["help" | "-h" | "--help"] => print(HELP)?,
         ["-V" | "--version"] => print(concat!("one ", env!("CARGO_PKG_VERSION"), "\n"))?,
@@ -92,10 +118,13 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn switch_theme(name: &str) -> io::Result<ExitCode> {
+/// Does it for this machine, and says what came of it in each app.
+fn switches(
+    to: impl FnOnce(&Setup, &dyn System, &[&dyn App]) -> io::Result<Switched>,
+) -> io::Result<ExitCode> {
     let setup = setup()?;
     first_version::check_done(&setup)?;
-    let switched = with_apps(&setup, |apps| switch(&setup, &Mac::here(), apps, name))?;
+    let switched = with_apps(&setup, |apps| to(&setup, &Mac::here(), apps))?;
     print(&switched.to_string())?;
     Ok(if switched.all_well() {
         ExitCode::SUCCESS
