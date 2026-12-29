@@ -49,6 +49,7 @@ start_window() {
     [[ $size == - ]] || printf "printf '\\\\e[8;%s;%st'; sleep 1\n" "${size%x*}" "${size#*x}"
     echo clear
     printf '%q ' "$@"
+    [[ $name != profile ]] || printf '>%q 2>&1' "$out/$name.said"
     printf '\necho $? >%q\n' "$out/$name.code"
   } >"$file"
   chmod +x "$file"
@@ -101,6 +102,23 @@ until_true() {
     sleep 1
   done
 }
+# What Terminal says of a new window. Its settings alone don't tell: it reads them when it starts.
+window_has() {
+  start_window profile - osascript -e \
+    'tell application "Terminal" to get name of current settings of selected tab of front window'
+  until_true 15 test -e "$out/profile.code"
+  is "$(cat "$out/profile.said")" "$1"
+}
+# From one of its own windows: nothing else may tell it to without a question.
+restart_terminal() {
+  start_window quit - perl -MPOSIX -e \
+    'exit if fork; setsid; sleep 3; exec "osascript", "-e", "quit application \"Terminal\""'
+  sleep 4
+  check "Terminal quits" until_true 20 terminal_is_off
+  open -a Terminal
+  sleep 4
+}
+terminal_is_off() { ! pgrep -x Terminal; }
 profile() { defaults read com.apple.Terminal 'Default Window Settings' 2>/dev/null || echo "none chosen"; }
 has_profile() { is "$(profile)" "$1"; }
 has_all_tools() { "$one" status --json | grep -F '"missing_tools":[]' || { "$one" status && false; }; }
@@ -136,7 +154,7 @@ person init 600 answer "$one" init
 say "it took $((SECONDS - start)) seconds"
 check "one init gets to its end" shows init "Done. A new terminal window has it all."
 PATH=${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH
-check "new windows have the theme" has_profile "One Tokyo Night"
+check "Terminal's settings have the theme" has_profile "One Tokyo Night"
 check "nothing is missing" has_all_tools
 check "co-herdr is there" test -x "$HOME/.local/bin/coh"
 defaults export com.apple.Terminal - >"$out/terminal-after.plist"
@@ -146,6 +164,7 @@ flow "a new window"
 open -a Terminal "$HOME"
 sleep 5
 picture new-window
+check "it has the theme" window_has "One Tokyo Night"
 person day 40 type 'one status #picture' \
   'mkdir -p ~/code/hello && cd ~/code/hello && git init -q' \
   "printf '// says hello\\nfn main() {\\n    println!(\"hello\");\\n}\\n' >main.rs" \
@@ -158,7 +177,8 @@ check "open windows too" shows day "switched, open windows too"
 check "nothing failed" shows_no day "failed"
 check "no command is missing" shows_no day "command not found"
 check "z finds the folder" shows day "$HOME/code/hello"
-check "new windows have nord" has_profile "One Nord"
+check "new windows have nord" window_has "One Nord"
+check "nobody is told again to go back to a profile of their own" shows_no day "a profile of your own"
 
 flow "Neovim"
 start=$SECONDS
@@ -175,6 +195,8 @@ check "it has the theme" vim_colors aether
 "$one" theme tokyo-night >"$out/theme-with-nvim.txt" 2>&1
 sleep 3
 check "an open window follows the theme" vim_colors tokyonight-night
+vim 'feedkeys("q")' >/dev/null 2>&1 # closes the list of plugins
+sleep 1
 picture nvim-theme
 vim 'execute("qa!")' >/dev/null 2>&1
 wait_window nvim 20
@@ -195,19 +217,28 @@ start_window herdr 45x150 herdr
 sleep 5
 check "it runs" until_true 20 herdr workspace list
 pane=$(herdrs_pane)
-herdr pane run "$pane" 'cd ~/code/hello && ll && one theme catppuccin'
-sleep 8
+herdr pane run "$pane" 'cd ~/code/hello && ll && one theme nord'
+sleep 6
 picture herdr-theme
-herdr pane read "$pane" --source recent-unwrapped --lines 80 >"$out/herdr-pane.txt"
-check "one theme works in it" grep -F "catppuccin, on this machine only" "$out/herdr-pane.txt"
-check "herdr takes the theme" grep -E '^herdr +switched' "$out/herdr-pane.txt"
 herdr pane run "$pane" 'clear; nvim main.rs'
 sleep 6
 picture herdr-nvim
+herdr pane send-keys "$pane" Escape
+herdr pane send-text "$pane" ':qa!'
+herdr pane send-keys "$pane" Enter
+sleep 2
+# A theme that is new to Terminal, which opens a window for it.
+herdr pane run "$pane" 'one theme catppuccin'
+sleep 8
+herdr pane read "$pane" --source recent-unwrapped --lines 80 >"$out/herdr-pane.txt"
+check "one theme works in it" grep -F "catppuccin, on this machine only" "$out/herdr-pane.txt"
+check "herdr takes the theme" grep -E '^herdr +switched' "$out/herdr-pane.txt"
 check "its config is fine" herdr config check
 check "only the theme is changed in its config" herdrs_own
 herdr server stop
 wait_window herdr 20
+restart_terminal
+check "Terminal has the theme from its next start, as one theme says in herdr" window_has "One Catppuccin"
 
 flow "a setting of one's own, and one init again"
 echo "alias hi='echo hello from me'" >>"$HOME/.config/one/shell.zsh"
@@ -217,7 +248,7 @@ check "it is set up already" shows again "this machine is set up already"
 person own 30 type 'hi' 'one diff' 'one theme shared' 'one status #picture'
 check "one's own short command works" shows own "hello from me"
 check "herdr's own setting stays" grep -x 'sidebar_width = 40' "$HOME/.config/herdr/config.toml"
-check "back to the theme of the setup" has_profile "One Tokyo Night"
+check "back to the theme of the setup" window_has "One Tokyo Night"
 
 flow "taking it away, as ~/.local/state/one/undo says"
 cp "$HOME/.local/state/one/undo" "$out/undo.txt"
@@ -229,7 +260,8 @@ sed -n 's/^Last of all, .*: \(rm .*\)/\1/p' "$out/undo.txt" >>"$out/undo-command
 while IFS= read -r command; do
   check "$command" /bin/zsh -c "$command"
 done <"$out/undo-commands.txt"
-check "Terminal is as before" has_profile "$before"
+restart_terminal
+check "Terminal is as before" window_has "$before"
 open -a Terminal "$HOME"
 sleep 4
 picture gone-window

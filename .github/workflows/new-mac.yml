@@ -9,8 +9,6 @@ on:
         description: Without Apple's command line tools too
         type: boolean
         default: false
-  push:
-    branches: [try/new-mac]
 
 permissions:
   contents: read
