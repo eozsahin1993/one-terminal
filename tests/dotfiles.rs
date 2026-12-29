@@ -112,7 +112,8 @@ fn a_folder_of_dotfiles_moves_in() {
     with_dotfiles(&air);
     let shown = add(&air, SETTINGS, &["--only", "here"]);
     assert!(shown.contains("a link to ~/dotfiles/claude"), "{shown}");
-    assert!(shown.contains("only for air (this one)"), "{shown}");
+    let its = format!("only for {}", name(&air));
+    assert!(shown.contains(&format!("{its} (this one)")), "{shown}");
     add(&air, SCRIPT, &["--only", "here"]);
     let shown = add(&air, NOTES, &[]);
     assert!(shown.contains("for all machines"), "{shown}");
@@ -135,7 +136,7 @@ fn a_folder_of_dotfiles_moves_in() {
     has(
         &files,
         "~/.claude/settings.json",
-        "only for air (this one), not sent yet",
+        &format!("{its} (this one), not sent yet"),
     );
     has(
         &files,
@@ -144,7 +145,9 @@ fn a_folder_of_dotfiles_moves_in() {
     );
     let shown = push(&air);
     assert!(
-        shown.contains("only for air: ~/.claude/line.sh, ~/.claude/settings.json\n"),
+        shown.contains(&format!(
+            "{its}: ~/.claude/line.sh, ~/.claude/settings.json\n"
+        )),
         "{shown}"
     );
     assert!(!typed(&air, &["files"], "").contains("not sent"));
@@ -163,17 +166,14 @@ fn a_folder_of_dotfiles_moves_in() {
     assert!(!pull(&work).contains("only for other"), "said once");
     assert!(typed(&work, &["diff"], "").contains("nothing was changed"));
     assert!(push(&work).contains("nothing to send"));
-    has(
-        &typed(&work, &["files"], ""),
-        "~/.claude/line.sh",
-        "only for air",
-    );
+    has(&typed(&work, &["files"], ""), "~/.claude/line.sh", &its);
 
     // This one too.
     pull(&mini);
     assert!(!mini.home(SETTINGS).exists());
     let shown = add(&mini, SETTINGS, &[]);
-    assert!(shown.contains("only for air, mini (this one)"), "{shown}");
+    let both = format!("{its}, {} (this one)", name(&mini));
+    assert!(shown.contains(&both), "{shown}");
     assert!(shown.contains("To get it: one pull"), "{shown}");
     add(&mini, SCRIPT, &[]);
     let shown = pull(&mini);
@@ -328,7 +328,10 @@ fn a_folder_with_a_file_for_another_machine() {
     pull(&air);
     let shown = cant_add(&air, "notes", &["--only", "here"]);
     assert!(
-        shown.contains("~/notes/x is only for mini, so nothing was"),
+        shown.contains(&format!(
+            "~/notes/x is only for {}, so nothing was",
+            name(&mini)
+        )),
         "{shown}"
     );
     pull(&air);
@@ -349,18 +352,19 @@ fn two_say_who_has_it() {
     pull(&other);
     add(&mini, ".inputrc", &[]);
     push(&mini);
-    // Two that are called the same have two names.
-    let shown = add(&other, ".inputrc", &[]);
-    assert!(shown.contains("mac-2 (this one)"), "{shown}");
+    add(&other, ".inputrc", &[]);
     push(&other);
     let shown = typed(&other, &["files"], "");
-    assert!(
-        shown.contains("only for air, mac, mac-2 (this one)"),
-        "{shown}"
-    );
+    for machine in [&air, &mini, &other] {
+        assert!(shown.contains(&name(machine)), "{shown}");
+    }
     // By its name, from another machine.
     pull(&air);
-    add(&air, ".inputrc", &["--only", "here,mac"]);
+    add(
+        &air,
+        ".inputrc",
+        &["--only", &format!("here,{}", name(&mini).to_uppercase())],
+    );
     push(&air);
     write(&air.home(".inputrc"), "two\n");
     push(&air);
@@ -503,8 +507,9 @@ fn going_back_gives_nothing_to_more_machines() {
         assert_eq!(read(&mini, ".other"), "one\n");
         assert!(!work.home(".other").exists());
         let list = read(&work, LIST);
+        let air = name(&air);
         assert!(
-            list.contains("\nair: ~/.inputrc\nair: ~/.other\n"),
+            list.contains(&format!("\n{air}: ~/.inputrc\n{air}: ~/.other\n")),
             "{list}"
         );
     }
@@ -534,7 +539,238 @@ fn a_list_that_is_gone() {
     assert!(!mini.home(".inputrc").exists());
     push(&mini);
     pull(&air);
-    assert!(read(&air, LIST).contains("air: ~/.inputrc"));
+    let line = format!("{}: ~/.inputrc\n", name(&air));
+    assert!(read(&air, LIST).contains(&line));
+
+    // Only its line, in the repo and here
+    air.git(&air.path("other"), &["pull", "-q"]);
+    write(&air.other("files"), "# x\n");
+    air.send_from_other();
+    write(&mini.home(LIST), "# x\n");
+    pull(&mini);
+    assert!(!mini.home(".inputrc").exists());
+    push(&mini);
+    pull(&air);
+    assert!(read(&air, LIST).contains(&line));
+}
+
+/// What the list calls this machine.
+fn name(machine: &Machine) -> String {
+    let named = fs::read_to_string(machine.setup.state.join("name")).unwrap();
+    named.lines().next().unwrap().to_string()
+}
+
+/// Taking a folder out and adding it again must not make a file in it one for all.
+#[test]
+fn out_and_in_again() {
+    for tells_in_between in [false, true] {
+        let Some([air, mini]) = machines(["air", "mini"]) else {
+            return;
+        };
+        write(&air.home("notes/x"), "secret\n");
+        write(&air.home("notes/y"), "one\n");
+        add(&air, "notes", &[]);
+        add(&air, "notes/x", &["--only", "here"]);
+        push(&air);
+        pull(&mini);
+
+        remove(&mini, "notes");
+        if tells_in_between {
+            push(&mini);
+            pull(&air);
+        }
+        let shown = add(&mini, "notes", &[]);
+        push(&mini);
+        for _ in 0..2 {
+            pull(&air);
+            write(&air.home("notes/x"), "secret too\n");
+            write(&air.home("notes/y"), "two\n");
+            push(&air);
+            let shown = pull(&mini);
+            assert!(!shown.contains("secret"), "{shown}");
+            assert!(!mini.home("notes/x").exists(), "{tells_in_between}");
+        }
+        assert_eq!(read(&mini, "notes/y"), "two\n");
+        assert!(shown.contains("~/notes/x is taken out"), "{shown}");
+        // It's back only for the one that had it.
+        let shown = add(&air, "notes/x", &[]);
+        assert!(
+            shown.contains(&format!("only for {} (this one)", name(&air))),
+            "{shown}"
+        );
+        push(&air);
+        pull(&mini);
+        assert!(!mini.home("notes/x").exists());
+    }
+}
+
+/// macOS may call two of them the same, and neither knows of the other yet.
+#[test]
+fn no_two_machines_have_one_name() {
+    let Some([one, two, three]) = machines(["mac", "mac", "mac"]) else {
+        return;
+    };
+    let all = [(&one, ".one"), (&two, ".two"), (&three, ".three")];
+    for (machine, file) in &all[..2] {
+        write(&machine.home(file), "secret\n");
+        add(machine, file, &["--only", "here"]);
+    }
+    push(&one);
+    push(&two);
+    // No list has the name of the first one any more.
+    pull(&one);
+    add(&one, ".one", &["--everywhere"]);
+    push(&one);
+    write(&three.home(".three"), "secret\n");
+    add(&three, ".three", &["--only", "here"]);
+    push(&three);
+    write(&one.home(".later"), "secret\n");
+    add(&one, ".later", &["--only", "here"]);
+    push(&one);
+    all.iter().for_each(|(machine, _)| _ = pull(machine));
+    for (machine, own) in all {
+        for file in [".two", ".three", ".later"] {
+            let is_its = file == own || (file, own) == (".later", ".one");
+            assert_eq!(machine.home(file).exists(), is_its, "{own}: {file}");
+        }
+        assert!(name(machine).starts_with("mac-"), "{}", name(machine));
+    }
+}
+
+/// A new Mac can get the whole home folder of the old one, which goes on being used.
+#[test]
+fn a_home_that_was_copied() {
+    let Some([air, copy]) = machines(["air", "air"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "secret\n");
+    add(&air, ".inputrc", &["--only", "here"]);
+    push(&air);
+    let of = |machine: &Machine| machine.setup.state.join("name");
+    fs::copy(of(&air), of(&copy)).unwrap();
+    let shown = pull(&copy);
+    assert!(shown.contains("was another machine's"), "{shown}");
+    assert!(!copy.home(".inputrc").exists());
+    assert!(!pull(&copy).contains("was another"), "said once");
+    let shown = add(&copy, ".inputrc", &[]);
+    assert_ne!(name(&air), name(&copy));
+    assert!(shown.contains(&name(&air)), "{shown}");
+}
+
+/// On a Mac's disk, these are the same file.
+#[test]
+fn in_other_capitals() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home("notes/private.md"), "secret\n");
+    if !air.home("Notes/PRIVATE.md").exists() {
+        return;
+    }
+    write(&air.home("notes/fine.md"), "fine\n");
+    write(&air.home(".inputrc"), "one\n");
+    add(&air, "notes", &[]);
+    add(&air, ".inputrc", &[]);
+    let shown = add(&air, "Notes/Private.md", &["--only", "here"]);
+    assert!(shown.contains("~/notes/private.md is part"), "{shown}");
+    push(&air);
+    // One that is shared, and a folder that has another name on the disk than in the setup.
+    fs::create_dir(mini.home("Notes")).unwrap();
+    let shown = pull(&mini);
+    assert!(!shown.contains("secret"), "{shown}");
+    assert!(!mini.home("notes/private.md").exists());
+    add(&air, ".InputRC", &["--only", "here"]);
+    write(&air.home(".inputrc"), "secret\n");
+    push(&air);
+    write(&mini.home("Notes/own.md"), "of mini\n");
+    add(&mini, "Notes/own.md", &["--only", "here"]);
+    let shown = pull(&mini);
+    assert!(!shown.contains("secret"), "{shown}");
+    assert_eq!(read(&mini, ".inputrc"), "one\n");
+    push(&mini);
+    let shown = pull(&air);
+    assert!(!shown.contains("of mini"), "{shown}");
+    assert!(!air.home("notes/own.md").exists());
+
+    let shown = remove(&air, "NOTES/Fine.md");
+    assert!(shown.contains("~/notes/fine.md isn't part"), "{shown}");
+    push(&air);
+    assert!(!typed(&air, &["files"], "").contains("fine.md"));
+}
+
+/// What isn't for this machine isn't touched on it.
+#[test]
+fn a_link_where_it_isnt_for_this_machine() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    with_dotfiles(&air);
+    write(&mini.home(SETTINGS), "of mini\n");
+    add(&mini, SETTINGS, &["--only", "here"]);
+    push(&mini);
+    pull(&air);
+    let place = air.home(SETTINGS);
+    for more in [["--only", &name(&mini)], ["--only", &name(&mini)]] {
+        let output = air.one(&[&["add", place.to_str().unwrap()], &more[..]].concat());
+        assert!(output.status.success(), "{output:?}");
+        assert!(place.is_symlink());
+    }
+    assert_eq!(read(&air, SETTINGS), "{\"theme\": \"mine\"}\n");
+}
+
+/// Each says that its own is only for itself, before it hears of the other. There is one place for
+/// both in the repo, so the first one has it.
+#[test]
+fn two_want_it_for_themselves() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(SETTINGS), "secret of air\n");
+    write(&air.home("notes/x"), "secret of air\n");
+    write(&mini.home(SETTINGS), "secret of mini\n");
+    write(&mini.home("notes/x"), "secret of mini\n");
+    add(&air, SETTINGS, &["--only", "here"]);
+    add(&air, "notes", &["--only", "here"]);
+    push(&air);
+    add(&mini, SETTINGS, &["--only", "here"]);
+    add(&mini, "notes/x", &["--only", "here"]);
+    let shown = push(&mini);
+    assert!(!shown.contains("secret of air"), "{shown}");
+    assert!(
+        shown.contains("so what is here stays here: ~/.claude/settings.json, ~/notes/x"),
+        "{shown}"
+    );
+    for _ in 0..2 {
+        let shown = pull(&mini);
+        assert!(!shown.contains("secret of air"), "{shown}");
+        let shown = pull(&air);
+        assert!(!shown.contains("secret of mini"), "{shown}");
+        push(&mini);
+        push(&air);
+    }
+    for file in [SETTINGS, "notes/x"] {
+        assert_eq!(read(&air, file), "secret of air\n");
+        assert_eq!(read(&mini, file), "secret of mini\n");
+    }
+}
+
+/// What was said of a file itself holds, whatever is said later of the folder that it's in.
+#[test]
+fn a_folder_for_all_with_a_file_that_isnt() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home("notes/x"), "secret\n");
+    write(&air.home("notes/y"), "y\n");
+    add(&air, "notes", &["--only", "here"]);
+    add(&air, "notes/x", &["--only", "here"]);
+    push(&air);
+    let shown = add(&air, "notes", &["--everywhere"]);
+    assert!(shown.contains("~/notes/x is only for"), "{shown}");
+    push(&air);
+    pull(&mini);
+    assert_eq!(read(&mini, "notes/y"), "y\n");
+    assert!(!mini.home("notes/x").exists());
 }
 
 /// Killed after the link went, and before the copy came.

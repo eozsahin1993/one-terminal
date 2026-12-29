@@ -1495,7 +1495,7 @@ fn settings_of_an_editor_for_another_machine() {
         sync(&first, &["push"]);
 
         let shown = sync(&second, &["pull"]);
-        assert!(shown.contains(&format!("so not here: ~/{file}")), "{shown}");
+        assert!(shown.contains(&format!("stays here: ~/{file}")), "{shown}");
         assert_eq!(read(&second, file), ours);
         assert_eq!(read(&next(), file), ours, "a new machine has ours");
         write(&second.home(file), &format!("{ours}\n"));

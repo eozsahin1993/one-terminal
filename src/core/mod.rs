@@ -84,6 +84,11 @@ pub trait System {
         "machine".to_string()
     }
 
+    /// What no other machine has, and this one for good. Empty if it can't be told.
+    fn id(&self) -> String {
+        String::new()
+    }
+
     /// What installs the tools here.
     fn installer(&self) -> &'static str {
         "nothing"

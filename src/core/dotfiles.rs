@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
 use std::io;
+use std::iter;
 use std::path::Path;
 
 use super::diff::changed;
 use super::files::{FOLDER, File, Files, NEOVIM, folded, forbidden, hides_something, visible};
-use super::git::SERVER;
-use super::list::{self, List, Who, free_name};
+use super::list::{self, List, Who, is_at_or_in, own_name};
 use super::part::Part;
 use super::sync::{
     Alone, BASE, GIT_REPO, LEFT_ALONE, MOST_BYTES, NAME, ONLY_YOU, TOOLS, UNFINISHED, at, cant_go,
@@ -35,8 +36,9 @@ impl Syncing<'_> {
     /// Has a file, or a folder with all in it, go with the setup from now on.
     pub fn add(&self, person: &mut dyn Person, file: &str, whom: Whom) -> io::Result<()> {
         let _lock = self.start(person)?;
-        let path = self.path_in_home(Path::new(file))?;
-        let path = path.trim_end_matches('/');
+        let base = self.files_at(self.git().refs()?.get(BASE))?;
+        let list = self.list_here(&List::of(&base)?)?;
+        let path = &self.find(file, &base, &list)?;
         let shown = visible(path);
         let cant = |why: &str| Err(io::Error::other(format!("~/{shown} can't be added: {why}")));
         if path.is_empty() || format!("{FOLDER}/").starts_with(&format!("{path}/")) {
@@ -45,9 +47,7 @@ impl Syncing<'_> {
         if let Some(why) = forbidden(path) {
             return cant(why);
         }
-        let base = self.files_at(self.git().refs()?.get(BASE))?;
-        let list = self.list_here(&List::of(&base)?)?;
-        let is_its = |other: &String| other == path || other.starts_with(&format!("{path}/"));
+        let is_its = |other: &String| is_at_or_in(other, path);
         let is_shared = base.keys().any(is_its);
 
         // What is there, and is it really there?
@@ -107,24 +107,29 @@ impl Syncing<'_> {
         let alone = self.looked_after(&[&base], vec![new.clone()])?;
         let added = self.added()?;
         let by_itself = self.by_itself(&self.looked_after(&[&base], vec![list.clone()])?)?;
+        // Else the link stays, and so does what it leads to.
+        let is_mine = alone.is_for_me(&key);
+        let makes_plain = is_link && is_mine;
         let is_part = match is_folder {
             true => list.folder_of(&key).is_some() || format!("{path}/") == NEOVIM,
             false => is_shared || added.contains(path) || by_itself.contains(path),
-        } && *list.who(&key) != Who::nobody();
-        let is_for_all = Part::at(path).is_some() || [TOOLS, list::PATH].contains(&path);
+        } && !list.who(&key).is_out();
+        let is_for_all = Part::at(path).is_some() || [TOOLS, list::PATH].contains(&path.as_str());
         if is_for_all && who != Who::All {
             return cant("`one` itself needs it, so all machines have the same one");
         }
-        if !is_shared && !alone.is_for_me(&key) {
+        if !is_shared && !is_mine {
             return cant("so far only this machine has it, so it has to be one of them");
         }
-        if !is_link && alone.is_for_me(&key) && is_in(path, &alone.parts) {
+        if !is_link && is_mine && is_in(path, &alone.parts) {
             return cant("something else looks after it on this machine. See: one diff");
         }
-        if is_part && !is_link && who == *list.who(&key) {
+        // What is said of a file has to be written down, even if it's what its folder has now.
+        let is_said = whom == Whom::Unsaid || who == Who::All || list.says(&key);
+        if is_part && !makes_plain && is_said && who == *list.who(&key) {
             let how = match who {
                 Who::All => String::new(),
-                Who::Only(_) => format!(". For all: one add ~/{shown} --everywhere"),
+                _ => format!(". For all: one add ~/{shown} --everywhere"),
             };
             return person.say(&format!(
                 "~/{shown} is part of your setup already, {}{how}\n",
@@ -133,7 +138,7 @@ impl Syncing<'_> {
         }
 
         let mut left_out = Vec::new();
-        if is_there && alone.is_for_me(&key) && (!is_part || is_link) {
+        if is_there && is_mine && (!is_part || is_link) {
             let mut inside = BTreeMap::new();
             if is_folder {
                 let mut paths = BTreeSet::new();
@@ -179,12 +184,12 @@ impl Syncing<'_> {
 
         // First for whom it is, so that it's never on its way to all machines meanwhile.
         self.set_files(&new, &base)?;
-        if is_link {
+        if makes_plain {
             self.make_plain(path)?;
         }
         if !is_folder && !is_shared && !by_itself.contains(path) {
             let mut added = added;
-            added.insert(path.to_string());
+            added.insert(path.clone());
             self.set_added(&added)?;
         }
         if !is_shared {
@@ -194,7 +199,7 @@ impl Syncing<'_> {
             self.set_list(LEFT_ALONE, &left)?;
         }
 
-        let is_ours = is_there && !is_folder && self.is_ours(path, &fs::read(&full)?);
+        let is_ours = is_there && is_mine && !is_folder && self.is_ours(path, &fs::read(&full)?);
         let mut said = format!(
             "~/{shown} is part of your setup now, {}",
             in_words(&who, alone.me.as_deref())
@@ -204,21 +209,26 @@ impl Syncing<'_> {
         }
         if is_ours && !is_shared {
             said += ". It is as `one` put it there, and goes along once you change it\n";
-        } else if is_shared && alone.is_for_me(&key) && self.list(LEFT_ALONE)?.iter().any(is_its) {
+        } else if is_shared && is_mine && self.list(LEFT_ALONE)?.iter().any(is_its) {
             said += ". To get it: one pull. To tell the others: one push\n";
         } else if is_shared {
             said += ". To tell the others: one push\n";
         } else {
             said += ". To send it: one push\n";
         }
-        let is_for_fewer = match (list.who(&key), &who) {
-            (Who::Only(before), Who::Only(now)) => !before.is_subset(now),
-            (Who::All, Who::Only(_)) => true,
-            (_, Who::All) => false,
+        let is_for_fewer = match (list.who(&key), who.limit()) {
+            (Who::Only(before), Some(now)) => !before.is_subset(now),
+            (Who::All, Some(_)) => true,
+            _ => false,
         };
         if is_shared && is_for_fewer {
             said += "A machine that isn't among them and has it already keeps its file, which no longer \
                      changes with yours\n";
+        }
+        for (other, whose) in new.others_in(&key) {
+            let (other, whose) = (visible(other), in_words(whose, alone.me.as_deref()));
+            said +=
+                &format!("~/{other} is {whose}, as before. To change that: one add ~/{other}\n");
         }
         person.say(&said)
     }
@@ -226,21 +236,20 @@ impl Syncing<'_> {
     /// Has a file or a folder go with the setup no more. It stays on every machine.
     pub fn remove(&self, person: &mut dyn Person, file: &str) -> io::Result<()> {
         let _lock = self.start(person)?;
-        let path = self.path_in_home(Path::new(file))?;
-        let path = path.trim_end_matches('/');
-        let shown = visible(path);
         let base = self.files_at(self.git().refs()?.get(BASE))?;
         let mut list = self.list_here(&List::of(&base)?)?;
+        let path = &self.find(file, &base, &list)?;
+        let shown = visible(path);
         let mut added = self.added()?;
-        let is_its = |other: &String| other == path || other.starts_with(&format!("{path}/"));
+        let is_its = |other: &String| is_at_or_in(other, path);
         let by_itself = |list: &List| -> io::Result<bool> {
             let alone = self.looked_after(&[&base], vec![list.clone()])?;
             Ok(self.by_itself(&alone)?.iter().any(is_its))
         };
         let is_shared = base
             .keys()
-            .any(|other| is_its(other) && *list.who(other) != Who::nobody());
-        let is_folder = list.folders().any(|folder| folder == format!("{path}/"));
+            .any(|other| is_its(other) && !list.who(other).is_out());
+        let is_folder = list.folders().any(|folder| is_at_or_in(folder, path));
         let is_part = is_shared || is_folder || added.iter().any(is_its) || by_itself(&list)?;
         if format!("{path}/").starts_with(FOLDER) || FOLDER.starts_with(&format!("{path}/")) {
             return Err(io::Error::other(format!(
@@ -253,13 +262,24 @@ impl Syncing<'_> {
                 "~/{shown} isn't part of your setup. To see what is: one files"
             )));
         }
-        list.forget(path);
         added.retain(|other| !is_its(other));
-        // Else it would come back by itself, or be deleted on the other machines.
-        if is_shared || list.folder_of(path).is_some() || by_itself(&list)? {
+        let mut without = list.clone();
+        without.forget(path);
+        // Else it would come back by itself, or be deleted on the other machines. And what isn't for
+        // all must not be for all once it's added again.
+        if is_shared
+            || list.limits(path)
+            || without.folder_of(path).is_some()
+            || by_itself(&without)?
+        {
             let is_file = base.contains_key(path) || self.setup.home.join(path).is_file();
-            let end = if is_file { "" } else { "/" };
-            list.set(&format!("{path}{end}"), Who::nobody());
+            list.take_out(&if is_file {
+                path.clone()
+            } else {
+                format!("{path}/")
+            });
+        } else {
+            list = without;
         }
         self.set_files(&list, &base)?;
         self.set_added(&added)?;
@@ -337,7 +357,7 @@ impl Syncing<'_> {
                 let s = if files.len() == 1 { "" } else { "s" };
                 about.push(format!("{} file{s}", files.len()));
             }
-            let is_out = files.iter().any(|path| *list.who(path) == Who::nobody());
+            let is_out = files.iter().any(|path| list.who(path).is_out());
             let is_mine = |path: &&&String| !is_in(path, &alone.parts) || !alone.is_for_me(path);
             if is_out || files.iter().any(|path| changes.contains(*path)) {
                 about.push("not sent yet".to_string());
@@ -356,16 +376,13 @@ impl Syncing<'_> {
             Whom::Here => "here",
             Whom::Only(names) => names,
             Whom::Unsaid => {
-                return Ok(match list.who(key) {
-                    Who::Only(names) if !names.is_empty() => {
-                        let mut names = names.clone();
-                        if !self.me()?.is_some_and(|me| names.contains(&me)) {
-                            names.insert(self.get_name(list)?);
-                        }
-                        Who::Only(names)
-                    }
-                    _ => Who::All,
-                });
+                // What was taken out comes back for no more machines than it was for.
+                let Some(names) = list.who(key).limit() else {
+                    return Ok(Who::All);
+                };
+                let mut names = names.clone();
+                names.insert(self.get_name(list)?);
+                return Ok(Who::Only(names));
             }
         };
         let mut only = BTreeSet::new();
@@ -374,7 +391,7 @@ impl Syncing<'_> {
                 only.insert(self.get_name(list)?);
                 continue;
             }
-            let mut known = list.names();
+            let mut known = list.machines();
             known.extend(self.me()?);
             let same = known.iter().find(|known| folded(known) == folded(name));
             let Some(same) = same else {
@@ -400,18 +417,123 @@ impl Syncing<'_> {
         Ok(Who::Only(only))
     }
 
-    /// The name of this machine in the list. A new one is one that no other machine has: that one
-    /// would get what is only for this one. Only the server knows them all.
+    /// The place of a file as the setup has it, or else as it's on the disk. On a Mac, names that
+    /// differ in capitals, or in how an accent is written, find the same file. So whichever of them
+    /// the person types, it has to be about that one.
+    fn find(&self, file: &str, base: &Files, list: &List) -> io::Result<String> {
+        let path = self.path_in_home(Path::new(file))?;
+        let added = self.added()?;
+        let known = base.keys().chain(&added).map(String::as_str);
+        let known: Vec<&str> = known.chain(list.paths()).collect();
+        let mut found = String::new();
+        for name in path.split('/').filter(|name| !name.is_empty()) {
+            let there = self.on_disk(&found, name)?;
+            let names = known.iter().filter_map(|path| path.strip_prefix(&found));
+            let names: BTreeSet<&str> = names.filter_map(|rest| rest.split('/').next()).collect();
+            let mut same = None;
+            for other in names.iter().filter(|other| !other.is_empty()) {
+                let is_it = match (&there, self.on_disk(&found, other)?) {
+                    (Some(there), Some(other)) => *there == other,
+                    _ => folded(other) == folded(name),
+                };
+                if is_it && (same.is_none() || *other == name) {
+                    same = Some(other.to_string());
+                }
+            }
+            found += &same.or(there).unwrap_or(name.to_string());
+            found.push('/');
+        }
+        Ok(found.trim_end_matches('/').to_string())
+    }
+
+    /// What the disk calls what this name finds in a folder, if there is something.
+    fn on_disk(&self, folder: &str, name: &str) -> io::Result<Option<String>> {
+        let folder = self.setup.home.join(folder);
+        let full = folder.join(name);
+        if full.symlink_metadata().is_err() {
+            return Ok(None);
+        }
+        let real = if full.is_symlink() {
+            let mut same = None;
+            for entry in fs::read_dir(&folder).map_err(|error| at(&folder, error))? {
+                let entry = entry.map_err(|error| at(&folder, error))?.file_name();
+                let entry = entry.to_string_lossy();
+                if entry == name || same.is_none() && folded(&entry) == folded(name) {
+                    same = Some(entry.to_string());
+                }
+            }
+            same
+        } else {
+            let real = full.canonicalize().map_err(|error| at(&full, error))?;
+            real.file_name()
+                .map(|name| name.to_string_lossy().to_string())
+        };
+        Ok(Some(real.unwrap_or(name.to_string())))
+    }
+
+    /// The name of this machine in the lists, once it has one: `one add` gives it. None if it's that
+    /// of another one: a new Mac can get the whole home folder of an old one.
+    pub(super) fn me(&self) -> io::Result<Option<String>> {
+        let named = self.named()?;
+        Ok(named.and_then(|(name, whose)| (whose == self.whose()).then_some(name)))
+    }
+
+    /// The name that is here, and whose it is.
+    fn named(&self) -> io::Result<Option<(String, String)>> {
+        let file = self.setup.state.join(NAME);
+        match fs::read_to_string(&file) {
+            Ok(text) => Ok(text
+                .trim_end_matches('\n')
+                .split_once('\n')
+                .map(|(name, whose)| (name.to_string(), whose.to_string()))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(at(&file, error)),
+        }
+    }
+
+    /// Two people, or two homes, on one Mac are two machines as well.
+    fn whose(&self) -> String {
+        format!("{}\n{}", self.system.id(), self.setup.home.display())
+    }
+
+    /// Takes a name away that is another machine's, and says so.
+    pub(super) fn forget_other_name(&self, person: &mut dyn Person) -> io::Result<()> {
+        let Some((name, whose)) = self.named()? else {
+            return Ok(());
+        };
+        // If the system can't say it now, it may the next time.
+        if self.system.id().is_empty() || whose == self.whose() {
+            return Ok(());
+        }
+        person.say(&format!(
+            "This home folder was another machine's, {}. What is only for that one isn't for this \
+             one. To have a file of it here too: one add <file>\n",
+            visible(&name)
+        ))?;
+        let file = self.setup.state.join(NAME);
+        fs::remove_file(&file).map_err(|error| at(&file, error))
+    }
+
+    /// The name of this machine, or a new one that no other machine has or will have: that one would
+    /// get what is only for this one.
     fn get_name(&self, list: &List) -> io::Result<String> {
         if let Some(name) = self.me()? {
             return Ok(name);
         }
-        self.git().fetch()?;
-        let shared = self.files_at(self.git().refs()?.get(SERVER))?;
-        let mut taken = list.names();
-        taken.extend(List::of(&shared)?.names());
-        let name = free_name(&self.system.name(), &taken);
-        self.set_list(NAME, &[name.clone()].into())?;
+        if self.system.id().is_empty() {
+            return Err(io::Error::other(
+                "`one` can't tell this machine from others, so nothing was changed",
+            ));
+        }
+        let taken = list.machines();
+        // Each of these starts from other random numbers of the system.
+        let names = iter::repeat_with(|| RandomState::new().hash_one(0));
+        let mut names = names.map(|random| own_name(&self.system.name(), random));
+        let name = names.find(|name| !taken.contains(name));
+        let name = name.expect("there is always another one");
+        let file = self.setup.state.join(NAME);
+        let text = format!("{name}\n{}\n", self.whose());
+        write_whole(&file, &self.setup.state, text.as_bytes())?;
         Ok(name)
     }
 
@@ -485,7 +607,7 @@ impl Syncing<'_> {
 fn in_words(who: &Who, me: Option<&str>) -> String {
     match who {
         Who::All => "for all machines".to_string(),
-        Who::Only(names) if names.is_empty() => "taken out".to_string(),
+        Who::Out(_) => "taken out".to_string(),
         Who::Only(names) => {
             let names = names.iter().map(|name| {
                 let is_me = me.is_some_and(|me| me == name);

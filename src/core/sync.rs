@@ -1043,6 +1043,7 @@ impl Syncing<'_> {
         first_version::check_done(self.setup)?;
         let lock = self.lock()?;
         self.mend(person)?;
+        self.forget_other_name(person)?;
         Ok(lock)
     }
 
@@ -1129,11 +1130,6 @@ impl Syncing<'_> {
         person.say("nothing is shared yet. To send this machine's setup: one push\n")
     }
 
-    /// The name of this machine in the lists, once it has one: `one add` gives it.
-    pub(super) fn me(&self) -> io::Result<Option<String>> {
-        Ok(self.list(NAME)?.into_iter().next())
-    }
-
     /// The version that this machine started from: the shared one, or an older one after `one back`.
     fn began_with(&self, refs: &Refs) -> io::Result<Files> {
         let mut files = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
@@ -1143,13 +1139,18 @@ impl Syncing<'_> {
     }
 
     /// Which machines have which files, as it is here. `known` is what it was when it was last
-    /// shared: that counts if it's gone here, or else all files would go to all machines.
+    /// shared: that counts if it's gone here, or a line of it, or else all files would go to all
+    /// machines.
     pub(super) fn list_here(&self, known: &List) -> io::Result<List> {
         if self.link_in(list::PATH).is_some() {
             return Ok(known.clone());
         }
-        let file = self.live(list::PATH, None)?;
-        file.map_or(Ok(known.clone()), |file| List::read(&file))
+        let Some(file) = self.live(list::PATH, None)? else {
+            return Ok(known.clone());
+        };
+        let mut list = List::read(&file)?;
+        list.keep(known);
+        Ok(list)
     }
 
     /// The same, with what the server has. `start` is what both began with.
@@ -1176,10 +1177,16 @@ impl Syncing<'_> {
         let added = self.added()?;
         let is_new = |path: &&String| !base.contains_key(*path) || added.contains(*path);
         let paths = theirs.keys().filter(is_new);
-        let paths: Vec<String> = paths
-            .filter(|path| !alone.is_for_me(path))
-            .cloned()
-            .collect();
+        let paths = paths.filter(|path| !alone.is_for_me(path)).cloned();
+        let is_here = |path: &String| self.setup.home.join(path).symlink_metadata().is_ok();
+        let (stay, paths): (Vec<_>, Vec<_>) = paths.partition(is_here);
+        if !stay.is_empty() {
+            person.say(&format!(
+                "only for other machines, so what is here stays here: {}  (to have theirs: one add \
+                 <file>)\n",
+                names(&stay)
+            ))?;
+        }
         if paths.is_empty() {
             return Ok(());
         }
@@ -2412,9 +2419,8 @@ fn leave(here: &mut Files, to: &Files, alone: &Alone) {
 /// not even have it. Says if that changed anything.
 fn no_wider(files: &mut Files, now: &List) -> io::Result<bool> {
     let then = List::of(files)?;
-    let list = then.no_wider(now);
-    let is_other = list != then;
-    if is_other {
+    let (list, is_other) = then.no_wider(now);
+    if list != then {
         files.insert(list::PATH.to_string(), list.file());
     }
     Ok(is_other)
@@ -2432,7 +2438,7 @@ fn go_by(list: &List, merged: &mut Merged, theirs: &Files) -> io::Result<()> {
     } else {
         merged.files.remove(list::PATH);
     }
-    let is_out = |path: &String| *list.who(path) == Who::nobody();
+    let is_out = |path: &String| list.who(path).is_out();
     merged.files.retain(|path, _| !is_out(path));
     merged.unsure.retain(|unsure| !is_out(&unsure.path));
     Ok(())
@@ -2445,7 +2451,7 @@ fn for_some(paths: &[String], list: &List) -> String {
     for path in paths {
         match list.who(path) {
             Who::All => {}
-            Who::Only(who) if who.is_empty() => out.push(path.clone()),
+            Who::Out(_) => out.push(path.clone()),
             Who::Only(who) => {
                 let who: Vec<String> = who.iter().map(|name| visible(name)).collect();
                 only.entry(who.join(", ")).or_default().push(path.clone());

@@ -262,9 +262,35 @@ fn is_data(path: &str, file: &File) -> bool {
     !file.executable && ENDS.contains(&end) && is_known
 }
 
+/// Accents, each with the usual letters without it and with it. For a Mac's disk it's one name,
+/// whether the accent is a character of its own or not.
+const ACCENTS: &[(char, &str)] = &[
+    ('\u{300}', "aàeèiìoòuù"),
+    ('\u{301}', "aáeéiíoóuúyýcćnńrŕsśzź"),
+    ('\u{302}', "aâeêiîoôuû"),
+    ('\u{303}', "aãnñoõ"),
+    ('\u{304}', "aāeēiīoōuū"),
+    ('\u{306}', "aăgğ"),
+    ('\u{307}', "eėzż"),
+    ('\u{308}', "aäeëiïoöuüyÿ"),
+    ('\u{30a}', "aåuů"),
+    ('\u{30b}', "oőuű"),
+    ('\u{30c}', "cčdďeěnňrřsštťzž"),
+    ('\u{326}', "sștț"),
+    ('\u{327}', "cçsştţ"),
+    ('\u{328}', "aąeęiįuų"),
+];
+
 /// A name as a Mac compares it: these are the letters that are more to it than small ones.
 pub fn folded(name: &str) -> String {
     let mut folded = String::new();
+    let apart = |c: char| {
+        ACCENTS.iter().find_map(|(accent, letters)| {
+            let at = letters.chars().position(|letter| letter == c)?;
+            let plain = letters.chars().nth(at.checked_sub(1)?)?;
+            (at % 2 == 1).then_some([plain, *accent])
+        })
+    };
     for c in name.to_lowercase().chars() {
         match c {
             '\u{17f}' => folded.push('s'),
@@ -275,7 +301,11 @@ pub fn folded(name: &str) -> String {
             '\u{fb03}' => folded += "ffi",
             '\u{fb04}' => folded += "ffl",
             '\u{fb05}' | '\u{fb06}' => folded += "st",
-            c => folded.push(c),
+            c if c.is_ascii() => folded.push(c),
+            c => match apart(c) {
+                Some(both) => folded.extend(both),
+                None => folded.push(c),
+            },
         }
     }
     folded

@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,8 @@ const HOMEBREW_INSTALLER: &str =
 pub struct Mac {
     /// Where it could be. It may come while `one` runs.
     homebrews: Vec<PathBuf>,
+    /// Asked for once.
+    id: OnceLock<String>,
 }
 
 impl Mac {
@@ -42,6 +45,7 @@ impl Mac {
     pub fn new(homebrew: PathBuf) -> Self {
         Mac {
             homebrews: vec![homebrew],
+            id: OnceLock::new(),
         }
     }
 
@@ -52,6 +56,7 @@ impl Mac {
             Some(folder) => Mac::new(folder.into()),
             None => Mac {
                 homebrews: HOMEBREWS.iter().map(PathBuf::from).collect(),
+                id: OnceLock::new(),
             },
         }
     }
@@ -335,6 +340,20 @@ impl System for Mac {
             String::from_utf8_lossy(&output.stdout).trim().to_string()
         })
     }
+
+    /// The hardware UUID, as in System Information.
+    fn id(&self) -> String {
+        let ask = || {
+            let mut ask = Command::new("ioreg");
+            let output = ask.args(["-rd1", "-c", "IOPlatformExpertDevice"]).output();
+            let output = output.map_or(Vec::new(), |output| output.stdout);
+            let about = String::from_utf8_lossy(&output);
+            let line = about.lines().find(|line| line.contains("IOPlatformUUID"));
+            let id = line.and_then(|line| line.split('"').nth(3));
+            id.unwrap_or_default().to_string()
+        };
+        self.id.get_or_init(ask).clone()
+    }
 }
 
 #[cfg(test)]
@@ -350,6 +369,7 @@ mod tests {
             std::fs::create_dir_all(&intel).unwrap();
             let mac = Mac {
                 homebrews: vec![apple.clone(), intel.clone()],
+                id: OnceLock::new(),
             };
             assert!(!mac.homebrew().join("bin/brew").exists());
             std::fs::create_dir_all(this.join("bin")).unwrap();

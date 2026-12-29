@@ -130,7 +130,7 @@ one push
 ```
 
 - **A link** into your dotfiles folder: `one add` asks, and puts a plain copy in its place. The folder that it led to stays as it is.
-- **Only for some Macs**: `one add ~/.claude/settings.json --only here`. To have it on another one as well, run `one add ~/.claude/settings.json` there, and `one pull`. `--everywhere` has it on all again.
+- **Only for some Macs**: `one add ~/.claude/settings.json --only here`. To have it on another one as well, run `one add ~/.claude/settings.json` there, and `one pull`. `--everywhere` has it on all again. In a folder that all have, a file with a new name is a new file, so say it again for that one.
 - **To see it all**: `one files`.
 - **To take something out**: `one remove ~/notes`. It stays on each Mac, and just isn't kept the same any more.
 
