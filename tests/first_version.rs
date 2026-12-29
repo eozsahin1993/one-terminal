@@ -444,7 +444,7 @@ fn co_herdr_is_installed_with_the_switch() {
         let text = read(&machine, CO_HERDR_BEFORE);
         let (shown, code) = machine.typed(&["init"], "y\ny\nn\n");
         assert_eq!(code, 0, "{shown}");
-        assert!(shown.contains("co-herdr is installed"), "{shown}");
+        assert!(shown.contains("Heel is installed"), "{shown}");
         let place = machine.home(CO_HERDR_BEFORE);
         assert_eq!(
             machine.home(".config/heel").exists(),

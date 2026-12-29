@@ -5,6 +5,11 @@ use std::path::{Path, PathBuf};
 use super::part::{Choice, PARTS, Part};
 use super::{Editor, Font, defaults};
 
+/// The one tool with an installer of its own.
+pub(super) const HEEL: &str = "heel";
+/// What it was called before. Someone's own `tools` may still say so.
+const HEEL_BEFORE: &str = "co-herdr";
+
 /// The tools that come with `one`, by their plain names, next to those that a choice brings: the
 /// font, the editor and the terminal app. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
@@ -12,7 +17,7 @@ const BASE_TOOLS: &[&str] = &[
     "chezmoi",
     "gh",
     "herdr",
-    "co-herdr",
+    HEEL,
     "starship",
     "eza",
     "zoxide",
@@ -136,7 +141,7 @@ impl Setup {
             tools.extend(part.tools(name.as_deref()).into_iter().map(String::from));
         }
         for tool in own {
-            if !tools.contains(&tool) {
+            if !tools.contains(&tool) && tool != HEEL_BEFORE {
                 tools.push(tool);
             }
         }

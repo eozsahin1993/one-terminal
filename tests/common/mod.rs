@@ -1,4 +1,4 @@
-//! A throwaway home with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal. Nothing here touches the real ones.
+//! A throwaway home with stand-ins for the setup repo, Homebrew, herdr, Heel and Terminal. Nothing here touches the real ones.
 #![allow(dead_code)] // each test file uses its own part of this
 
 use std::fs;
@@ -53,7 +53,7 @@ const STAND_INS: &[(&str, &str)] = &[
           *) exit 9 ;;
         esac"#,
     ),
-    ("coh", "exit 9"),
+    ("heel", "exit 9"),
     // Puts a folder where the real one would, and the program if there is one in `cellar`. A font's
     // file only if it has no such folder yet, or with `reinstall`: it wouldn't look if that's gone.
     (
@@ -177,28 +177,29 @@ END"#,
     ),
 ];
 
-/// co-herdr's installer, in what matters to `one`: it takes its folder along to the new place, and
-/// leaves a link at the old one.
+/// Heel's installer, in what matters to `one`: it takes its folder along to the new place, and
+/// leaves a link at the old one. The old command stays where it was.
 pub const INSTALLER: &str = r#"#!/bin/sh
 set -e
 old=~/.claude/co-herdr new=~/.config/heel
 [ ! -e $old ] && [ ! -e $new ] || echo 'an older one is here'
 mkdir -p ~/.local/bin ~/.claude ~/.config
-[ -L $old ] || [ ! -d $old ] || [ -e $new ] || mv $old $new
+[ -L $old ] || [ ! -d $old ] || [ -e $new ] || { mv $old $new && ln -s $new $old; }
 mkdir -p $new
-[ -e $old ] || ln -s $new $old
-ln -sfn ~/co-herdr/roles/coordinator.md $new/coordinator.md
-ln -sf ~/co-herdr/bin/coh ~/.local/bin/coh
+here=$(cd "$(dirname "$0")" && pwd)
+ln -sfn "$here/roles/coordinator.md" $new/coordinator.md
+ln -sf "$here/bin/heel" ~/.local/bin/heel
 "#;
 
-/// The one of version 0.3, from before the folder moved.
+/// The one of version 0.3, from before the folder moved and it was called Heel.
 pub const INSTALLER_BEFORE: &str = r#"#!/bin/sh
 set -e
 old=~/.claude/co-herdr
 [ ! -e $old ] || echo 'an older one is here'
 mkdir -p ~/.local/bin $old/projects
-ln -sfn ~/co-herdr/roles/coordinator.md $old/coordinator.md
-ln -sf ~/co-herdr/bin/coh ~/.local/bin/coh
+here=$(cd "$(dirname "$0")" && pwd)
+ln -sfn "$here/roles/coordinator.md" $old/coordinator.md
+ln -sf "$here/bin/coh" ~/.local/bin/coh
 "#;
 
 /// Terminal on a new Mac.
@@ -267,20 +268,23 @@ impl Machine {
             let (from, to) = (machine.root.join("bin"), machine.root.join("cellar"));
             fs::rename(from.join(tool), to.join(tool)).unwrap();
         }
-        fs::remove_file(machine.root.join("bin/coh")).unwrap();
+        fs::remove_file(machine.root.join("bin/heel")).unwrap();
         machine.offer_co_herdr(INSTALLER);
         Some(machine)
     }
 
-    /// Takes co-herdr away, and has GitHub offer it with this installer.
+    /// Takes Heel away, and has GitHub offer it with this installer.
     pub fn offer_co_herdr(&self, installer: &str) {
-        let _ = fs::remove_file(self.root.join("bin/coh"));
+        let _ = fs::remove_file(self.root.join("bin/heel"));
         let folder = self.github.join("eozsahin1993/herdr-heel");
         let _ = fs::remove_dir_all(&folder);
-        write(&folder.join("bin/coh"), "#!/bin/sh\n");
+        // Which of the two it links is up to the installer.
+        for program in ["bin/coh", "bin/heel"] {
+            write(&folder.join(program), "#!/bin/sh\n");
+        }
         write(&folder.join("roles/coordinator.md"), "the role\n");
         write(&folder.join("install.sh"), installer);
-        for file in ["bin/coh", "install.sh"] {
+        for file in ["bin/coh", "bin/heel", "install.sh"] {
             let mode = fs::Permissions::from_mode(0o755);
             fs::set_permissions(folder.join(file), mode).unwrap();
         }
