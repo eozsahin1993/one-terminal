@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { command } from "./readme.mjs";
 
 const github = join(process.argv[2], "github");
 const temp = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "one-install-")));
@@ -21,7 +22,7 @@ const released = fs.readFileSync(join(github, "install.sh"), "utf8");
 assert.ok(released.includes(real));
 const script = released.replace(real, `'${brew}'`);
 const [archive] = fs.readdirSync(github).filter((name) => name.endsWith(".tar.gz"));
-const [, version] = archive.match(/^one-terminal-([\d.]+)-/);
+const [, version] = archive.match(/^one-terminal-(\d.*)-(?:aarch64|x86_64)-/);
 const repository = script.match(/^repository=(.*)$/m)[1];
 const chip = process.arch === "arm64" ? "aarch64" : "x86_64";
 const program = (number) => `one-terminal-${number}-${chip}-apple-darwin.tar.gz`;
@@ -48,11 +49,19 @@ const sum = (file) => createHash("sha256").update(file).digest("hex");
 release("0.0.1", old("0.0.1"), "");
 files.set("v0.0.1/SHA256SUMS", `${sum(files.get(`v0.0.1/${program("0.0.1")}`))}  ${program("0.0.1")}\n`);
 release("0.0.2", old("0.0.2"), `${"0".repeat(64)}  ${program("0.0.2")}\n`);
+// One to try before a first release, as docs/release.md has it
+release("0.0.3-rc.1", old("0.0.3-rc.1"), "");
+files.set("v0.0.3-rc.1/SHA256SUMS", `${sum(files.get(`v0.0.3-rc.1/${program("0.0.3-rc.1")}`))}  ${program("0.0.3-rc.1")}\n`);
 
+/** The version that GitHub shows as the latest. */
+let latest = version;
 const path = new URL(repository).pathname;
 const asked = [];
 const server = createServer((request, response) => {
   asked.push(request.url);
+  if (request.url === `${path}/releases/latest/download/install.sh`) {
+    return response.end(script.replace(`:-${version}}`, `:-${latest}}`));
+  }
   // GitHub sends people on to another address too.
   if (request.url.startsWith(`${path}/releases/download/`)) {
     const file = request.url.slice(`${path}/releases/download/`.length);
@@ -91,10 +100,22 @@ function machine() {
       child.stdin.on("error", () => {});
       child.stdin.end(text);
     });
+  /** A line of the README, typed into the shell of a Mac. */
+  const type = (line) =>
+    new Promise((done) => {
+      const env = { HOME: home, PATH: `${join(root, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: "/bin/zsh", TMPDIR: root };
+      // `one` looks for Homebrew there, and asks nobody without a terminal.
+      const child = spawn("/bin/zsh", ["-f", "-c", line], { env: { ...env, HOMEBREW_PREFIX: join(temp, "none") }, cwd: home });
+      let said = "";
+      child.stdout.on("data", (data) => (said += data));
+      child.stderr.on("data", (data) => (said += data));
+      child.on("close", (code) => done({ code, said }));
+      child.stdin.end();
+    });
   const has = () => fs.readdirSync(home, { recursive: true }).map(String).sort();
   const says = () => spawnSync(one, ["--version"], { encoding: "utf8" }).stdout;
   const left = () => fs.readdirSync(root).filter((name) => name.startsWith("tmp."));
-  return { root, home, one, run, has, says, left };
+  return { root, home, one, run, type, has, says, left };
 }
 
 try {
@@ -130,6 +151,8 @@ try {
     for (const name of [`${join(mac.home, ".local/bin")}/`, join(mac.root, "link")]) {
       assert.equal((await mac.run([], { first: `${name}:` })).code, 0, name);
     }
+    assert.equal((await mac.run(["0.0.3-rc.1"])).code, 0);
+    assert.equal(mac.says(), "one 0.0.3-rc.1\n");
     assert.equal((await mac.run(["0.0.1"])).code, 0);
     assert.equal(mac.says(), "one 0.0.1\n");
 
@@ -150,10 +173,30 @@ try {
     assert.deepEqual(mac.left(), []);
   }
 
+  {
+    // As the README says it: install, the same line again to update, and remove.
+    const mac = machine();
+    const before = mac.has();
+    // `one init` stops before it needs them. If it ever doesn't, these aren't the real ones, which don't go by HOME.
+    for (const name of ["defaults", "open", "osascript"]) write(join(mac.root, "bin", name), "#!/bin/sh\nexit 9\n", 0o755);
+    const line = command(/^curl .*install\.sh/);
+    latest = "0.0.1";
+    const { code, said } = await mac.type(line);
+    assert.equal(code, 0, said);
+    assert.equal(mac.says(), "one 0.0.1\n");
+    latest = version;
+    assert.match((await mac.type(line)).said, /Next: ~\/\.local\/bin\/one init\n.*Homebrew isn't here/s);
+    assert.equal(mac.says(), `one ${version}\n`);
+    const removed = await mac.type(command(/^rm .*\.local\/bin\/one/));
+    assert.equal(removed.code, 0, removed.said);
+    assert.deepEqual(mac.has().filter((file) => !before.includes(file) && /installed|bin\/one/.test(file)), []);
+    assert.equal((await mac.run()).code, 0);
+  }
+
   // One that didn't come from here
   for (const [target, why] of [
-    ["../lib/node_modules/@x/one-terminal/one.js", /from npm.*npm install -g @/],
-    ["../Cellar/one-terminal/0.1.0/bin/one", /from Homebrew.*brew upgrade/],
+    ["../lib/node_modules/@x/one-terminal/one.js", `from npm, at .*: ${command(/^npm install -g .*@latest$/)}\n`],
+    ["../Cellar/one-terminal/0.1.0/bin/one", `from Homebrew, at .*: ${command(/^brew .*upgrade/)}\n`],
     ["mine", /another program called one/],
   ]) {
     for (const own of [true, false]) {
@@ -165,7 +208,7 @@ try {
       const before = mac.has();
       const { code, said } = await mac.run([], { first: own ? "" : `${folder}:` });
       assert.equal(code, 1, said);
-      assert.match(said, why);
+      assert.match(said, new RegExp(why));
       assert.deepEqual(mac.has(), before);
     }
   }
