@@ -53,13 +53,13 @@ fn lists_the_editors() {
     let list = said(machine.one(&["editor"]));
     assert_eq!(
         list,
-        "lazyvim\nneovim\nvim\nhelix\nvscode\nzed\n\nnow: lazyvim, which `one` starts with\n"
+        "lazyvim\nneovim\nvim\nhelix\n\nnow: lazyvim, which `one` starts with\n"
     );
     let json = said(machine.one(&["editor", "--json"]));
     assert_eq!(
         json,
         "{\"editor\":\"lazyvim\",\"own_editor\":null,\"shared_editor\":null,\
-         \"editors\":[\"lazyvim\",\"neovim\",\"vim\",\"helix\",\"vscode\",\"zed\"]}\n"
+         \"editors\":[\"lazyvim\",\"neovim\",\"vim\",\"helix\"]}\n"
     );
     let why = complaint(machine.one(&["editor", "emacs"]));
     assert_eq!(why, "one: no editor \"emacs\". See them all: one editor\n");
@@ -106,11 +106,6 @@ fn installs_only_the_one_that_is_picked() {
     assert!(!switched.contains("Neovim"), "{switched}");
     assert!(read(&machine, theme).contains(": vesper\n"));
 
-    // Those with windows of their own have no theme of ours.
-    for (name, tool) in [("vscode", "visual-studio-code"), ("zed", "zed")] {
-        said(machine.one(&["editor", name]));
-        assert_eq!(installs(&machine), [format!("brew install {tool}")]);
-    }
     // Back, with all that LazyVim takes.
     let switched = said(machine.one(&["editor", "lazyvim"]));
     assert!(
@@ -132,20 +127,13 @@ fn one_that_cant_be_installed_changes_nothing() {
         ),
         "{why}"
     );
-    // Their own command is enough, however it came.
-    machine.program("code", "");
-    said(machine.one(&["editor", "vscode"]));
-    said(machine.one(&["editor", "shared"]));
-    fs::remove_file(machine.path("bin/code")).unwrap();
-    assert!(!machine.calls().concat().contains("visual-studio-code"));
-    // Homebrew takes no app that is there already.
-    let why = complaint(machine.one(&["editor", "vscode"]));
-    assert!(
-        why.contains("VS Code can install `code` itself, from its command palette"),
-        "{why}"
-    );
     assert!(!machine.setup.state.join("editor").exists());
     assert!(!machine.home(".config/helix").exists());
+    // One that came in another way is enough.
+    machine.calls();
+    machine.program("hx", "");
+    said(machine.one(&["editor", "helix"]));
+    assert_eq!(installs(&machine), [""; 0]);
 }
 
 /// start.zsh can't ask `one`: that would take longer than all the rest it does.
@@ -153,7 +141,7 @@ fn one_that_cant_be_installed_changes_nothing() {
 fn the_shell_has_the_same_list() {
     let machine = machine();
     for editor in Editor::all() {
-        let program = editor.command.split(' ').next().unwrap();
+        let program = editor.command;
         machine.program(program, "echo \"$0 $*\"");
         write(
             &machine.setup.folder.join("editor"),
@@ -162,7 +150,6 @@ fn the_shell_has_the_same_list() {
         let shown = machine.zsh("print -r - $EDITOR; n a", true);
         let (value, runs) = shown.split_once('\n').unwrap();
         assert_eq!(value, editor.command);
-        // Whoever types `n` doesn't wait for a window.
         assert!(runs.ends_with(&format!("/{program} a\n")), "{runs}");
     }
     // This machine's own wins.

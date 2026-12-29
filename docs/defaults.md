@@ -118,11 +118,10 @@ Who has a Neovim setup of their own keeps it, and `one theme` leaves it alone.
 
 ## Other editors
 
-`one editor` has Vim, Helix, VS Code and Zed too, and installs the one that is picked. macOS has Vim.
+`one editor` has Vim and Helix too, and installs the one that is picked. macOS has Vim.
 
 - **Vim** gets a `~/.vimrc` if there is none: Vim's own `defaults.vim`, which it would load without one, and the theme. It's the same colorscheme as in plain Neovim, `defaults/share/vim/colors/one-terminal.vim`. Without 24-bit color it has the terminal's 16.
 - **Helix** gets a `~/.config/helix/config.toml` if there is none, with nothing but the theme. An open one takes a new theme with `:config-reload`.
-- **VS Code and Zed** keep their own look and settings. `EDITOR` has `--wait` with them, so that git waits until the text is written. `n`, `eff` and `hdl` don't wait.
 - Someone's own settings for Vim or Helix stay as they are. `one editor` says which line gives them the theme.
 
 ## Agents

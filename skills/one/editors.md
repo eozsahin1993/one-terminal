@@ -8,11 +8,10 @@ What opens files: `n`, and `EDITOR` for git, herdr, Claude Code and all else tha
 | `neovim` | Neovim without plugins, or with the person's own setup, if `~/.config/nvim` is theirs |
 | `vim` | the Vim that macOS has |
 | `helix` | Helix |
-| `vscode`, `zed` | VS Code and Zed, in windows of their own. `EDITOR` has `--wait`, so git waits for them |
 
 ## Switch
 
-1. Find the exact name in `one editor --json`, under `editors`. Another one, such as Cursor or Emacs, isn't in it: the person can have it as `EDITOR`, see below.
+1. Find the exact name in `one editor --json`, under `editors`. It has only editors that run inside the terminal. The person can have any other one as `EDITOR`, see below.
 2. One that isn't on this machine yet gets installed with Homebrew: say so before you run it.
 3. Run `one editor <editor>`. If it can't be installed, nothing has changed: say why.
 4. New windows have it. An open one needs `exec zsh`, which only the person can type there.
@@ -20,7 +19,7 @@ What opens files: `n`, and `EDITOR` for git, herdr, Claude Code and all else tha
 
 It changes this machine only. `one editor shared` goes back to the editor of all machines, or to LazyVim if there is none. An editor that was tried stays installed: `brew uninstall helix` takes Helix away again, for example.
 
-LazyVim, Neovim, Vim and Helix have the colors of `one theme`. VS Code and Zed keep their own.
+All of them have the colors of `one theme`.
 
 ## The person's own setup
 

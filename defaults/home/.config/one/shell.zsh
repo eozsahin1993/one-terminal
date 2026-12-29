@@ -5,7 +5,7 @@
 source ~/.local/share/one/defaults/shell.zsh
 
 # Some that you may like: take the # away.
-# export EDITOR='code --wait'          # another editor than `one editor` has, for git and the like
+# export EDITOR='emacs -nw'            # an editor that `one editor` doesn't have, for git and the like
 # setopt share_history                 # what you type in one window is in the history of the others
 # setopt hist_ignore_all_dups hist_ignore_space hist_reduce_blanks
 # setopt auto_cd interactive_comments  # a folder's name goes there; a # starts a comment

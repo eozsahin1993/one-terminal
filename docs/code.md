@@ -58,7 +58,7 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 
 ## Editors
 
-`src/core/editor.rs` has the list: what to install for each, and what `EDITOR` is with it. `defaults/share/start.zsh` has the same list for the shell, and a test holds the two together. To add one: a line in both, and what it takes to wait until a text is written.
+`src/core/editor.rs` has the list: what to install for each, and what `EDITOR` is with it. `defaults/share/start.zsh` has the same list for the shell, and a test holds the two together. To add one, which has to run inside the terminal: a line in both, and a file for its colors in `src/apps/`.
 
 - **Settings to start with** are in `STARTS` in `defaults.rs`, with the editors that they are for: only a machine with one of those gets them, from `one init`, `one editor` or `one pull`.
 - **LazyVim or not** is up to `defaults/share/nvim/init.lua`, which reads the choice.

@@ -27,11 +27,9 @@ pub struct Editor {
     pub title: &'static str,
     /// What has to be installed for it. Nothing for Vim, which comes with the system.
     pub tools: &'static [&'static str],
-    /// What `EDITOR` is with it. One with windows of its own has to be told to wait, or git would
-    /// take the text before it's written. start.zsh has the same list.
+    /// The program, which is what `EDITOR` is with it. start.zsh has the same list.
     pub command: &'static str,
-    /// Where a person's settings for it may be, if `one` has something for them to load. It starts
-    /// the first if there are none.
+    /// Where a person's settings for it may be. `one` starts the first if there are none.
     settings: &'static [&'static str],
     /// What a line in them has that loads it.
     loads: &'static str,
@@ -46,7 +44,8 @@ const NEOVIMS: Editor = Editor {
     loads: "one/defaults/nvim/init.lua",
 };
 
-static EDITORS: [Editor; 6] = [
+/// Only those that run inside the terminal: it's the terminal that `one` sets up.
+static EDITORS: [Editor; 4] = [
     Editor {
         name: "lazyvim",
         title: "LazyVim",
@@ -69,22 +68,6 @@ static EDITORS: [Editor; 6] = [
         command: "hx",
         settings: &[".config/helix/config.toml"],
         loads: "\"one-terminal\"",
-    },
-    Editor {
-        name: "vscode",
-        title: "VS Code",
-        tools: &["visual-studio-code"],
-        command: "code --wait",
-        settings: &[],
-        loads: "",
-    },
-    Editor {
-        name: "zed",
-        title: "Zed",
-        tools: &["zed"],
-        command: "zed --wait",
-        settings: &[],
-        loads: "",
     },
 ];
 
@@ -117,11 +100,10 @@ impl Editor {
     /// The same for one file.
     pub fn is_loaded_in(&self, file: &Path) -> bool {
         let is_comment = |line: &str| ["--", "\"", "#"].iter().any(|sign| line.starts_with(sign));
-        !self.loads.is_empty()
-            && fs::read_to_string(file).is_ok_and(|text| {
-                let mut lines = text.lines().map(str::trim_start);
-                lines.any(|line| line.contains(self.loads) && !is_comment(line))
-            })
+        fs::read_to_string(file).is_ok_and(|text| {
+            let mut lines = text.lines().map(str::trim_start);
+            lines.any(|line| line.contains(self.loads) && !is_comment(line))
+        })
     }
 
     fn is_neovim(&self) -> bool {
@@ -237,18 +219,8 @@ impl Syncing<'_> {
         if left.is_empty() {
             return Ok(());
         }
-        // An app that came in another way is in the way of a new one.
-        let program = editor.command.split(' ').next().unwrap_or_default();
-        let hint = if editor.command == program {
-            String::new()
-        } else {
-            format!(
-                ". If you have the app already, it's only its command that is missing: \
-                 {title} can install `{program}` itself, from its command palette"
-            )
-        };
         Err(io::Error::other(format!(
-            "{title} isn't installed, so the editor stays as it was. To try again: one editor {name}{hint}"
+            "{title} isn't installed, so the editor stays as it was. To try again: one editor {name}"
         )))
     }
 
@@ -282,18 +254,6 @@ impl Syncing<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_editor_waits_until_a_text_is_written() {
-        for editor in Editor::all() {
-            let in_the_terminal = ["nvim", "vim", "hx"].contains(&editor.command);
-            assert!(
-                in_the_terminal || editor.command.ends_with(" --wait"),
-                "{}",
-                editor.name
-            );
-        }
-    }
 
     #[test]
     fn an_editor_that_this_version_does_not_know() {

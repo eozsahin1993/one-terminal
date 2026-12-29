@@ -340,14 +340,6 @@ person editor-helix 300 type 'one editor helix #picture'
 check "one editor says that it installs it" shows editor-helix "Helix isn't here yet. Homebrew installs it now: helix"
 n_opens editor-helix-open hx
 check "Helix finds nothing wrong with its settings" bash -c "! grep -iE 'config|theme' ~/.cache/helix/helix.log"
-for name in vscode zed; do
-  [[ $name == zed ]] && app=Zed program=zed || app="Visual Studio Code" program=code
-  check "one editor $name" bash -c "'$one' editor $name >>'$out/editors.txt' 2>&1"
-  check "it brings \`$program\`" test -x "$(command -v "$program")"
-  git_waits_for "editor-$name" "$program"
-  pkill -f "$app.app"
-  wait_window "editor-$name" 30
-done
 "$one" editor lazyvim >>"$out/editors.txt" 2>&1
 check "nothing failed" bash -c "! grep failed '$out/editors.txt'"
 

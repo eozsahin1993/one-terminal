@@ -147,13 +147,13 @@ What people can swap: the theme, the font, the text size, the prompt and the edi
 
 ## Editors
 
-- LazyVim comes with `one`. **Decided by the user:** beside it plain Neovim, plain Vim, and the person's own setup, which is never overwritten. Of Omarchy's others, those that can be done well.
-- So `one editor` has `lazyvim`, `neovim`, `vim`, `helix`, `vscode` and `zed`. `neovim` is without plugins, or with the person's own setup if `~/.config/nvim` is theirs. LazyVim would need that folder: there `one editor lazyvim` says so and changes nothing.
+- LazyVim comes with `one`. **Decided by the user:** beside it plain Neovim, plain Vim, and the person's own setup, which is never overwritten.
+- **Decided by the user:** only editors that run inside the terminal, as `one` is for the terminal. So not VS Code, Zed or Cursor, which Omarchy has too. Whoever wants another one sets `EDITOR`, which wins.
+- So `one editor` has `lazyvim`, `neovim`, `vim` and `helix`. `neovim` is without plugins, or with the person's own setup if `~/.config/nvim` is theirs. LazyVim would need that folder: there `one editor lazyvim` says so and changes nothing.
 - Between LazyVim and plain Neovim no file changes: ours looks at the choice when Neovim starts.
-- The choice is what `n` opens, and `EDITOR`, by which git, herdr, Claude Code and others open one. Those with windows of their own get `--wait` there, or git would go on before the text is written. An `EDITOR` or `VISUAL` that the person has set wins.
+- The choice is what `n` opens, and `EDITOR`, by which git, herdr, Claude Code and others open one. An `EDITOR` or `VISUAL` that the person has set wins.
 - `EDITOR` is set for everyone, also without a choice. Else `git commit` would open another editor than `n`: macOS's Vim. What spoke against it was only that zsh and tmux take vi's keys if there is a "vi" in it. Ours keeps the keys as they were: see [defaults.md](defaults.md).
-- Vim, Neovim and Helix have the theme, as each loads a small file of ours. VS Code would need an extension for it, and Zed a whole theme with hundreds of colors, so these keep their own.
-- Not Cursor: Homebrew has no app of that name any more, only its agent for the terminal (seen 2026-12-29). Whoever has it sets `EDITOR` themselves.
+- Vim, Neovim and Helix have the theme, as each loads a small file of ours.
 - macOS's own Vim will do, so none is installed.
 
 ## Layers

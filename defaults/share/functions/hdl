@@ -18,4 +18,4 @@ if [[ -n $2 ]]; then
   herdr pane run "$second" "$2" >/dev/null
 fi
 herdr pane run "$agent" "$1" >/dev/null
-herdr pane run "$HERDR_PANE_ID" "${${EDITOR:-nvim}% --wait} ." >/dev/null
+herdr pane run "$HERDR_PANE_ID" "${EDITOR:-nvim} ." >/dev/null

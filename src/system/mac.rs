@@ -16,7 +16,6 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("neovim", "nvim"),
     ("ripgrep", "rg"),
     ("tree-sitter-cli", "tree-sitter"),
-    ("visual-studio-code", "code"),
 ];
 
 /// macOS has a git and a jq of its own there, which are older.

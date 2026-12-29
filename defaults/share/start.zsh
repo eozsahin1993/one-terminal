@@ -84,13 +84,11 @@ done
 case $editor in  # src/core/editor.rs has the same list
   vim) ;;
   helix) editor=hx ;;
-  vscode) editor='code --wait' ;;
-  zed) editor='zed --wait' ;;
   *) editor=nvim ;;
 esac
 # One that isn't installed, as after a `one pull`, is no use: then what there is.
 for name in $editor nvim vim; do
-  (( $+commands[${name%% *}] )) || continue
+  (( $+commands[$name] )) || continue
   editor=$name
   break
 done
@@ -110,7 +108,7 @@ if [[ $keymap == viins && $_ONE_EDITOR == "emacs $EDITOR" && $VISUAL != *vi* ]] 
 fi
 # One that they have set themselves wins.
 if [[ -z $EDITOR || $EDITOR == "${_ONE_EDITOR#* }" ]]; then
-  if (( $+commands[${editor%% *}] )); then
+  if (( $+commands[$editor] )); then
     export EDITOR=$editor _ONE_EDITOR="$keymap $editor"
   else
     unset EDITOR _ONE_EDITOR
@@ -203,7 +201,7 @@ _one_short .. 'cd ..'
 _one_short ... 'cd ../..'
 _one_short .... 'cd ../../..'
 
-_one_short n ${editor% --wait}
+_one_short n $editor
 _one_short g git
 _one_short gcm 'git commit -m'
 _one_short gcam 'git commit -a -m'
