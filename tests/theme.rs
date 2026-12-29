@@ -4,9 +4,10 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::process::{Command, Output};
+use std::process::Command;
 
-use common::{Machine, write};
+use common::{Machine, complaint, plutil, said, terminal, write};
+use one_terminal::core::THEME;
 
 const CONFIG: &str = ".config/herdr/config.toml";
 const TOKYO_NIGHT: &str = "\
@@ -17,30 +18,6 @@ name = \"tokyo-night\"
 [theme.custom]
 panel_bg = \"reset\"
 ";
-
-/// What it printed, if all went well.
-fn said(output: Output) -> String {
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout).unwrap()
-}
-
-/// What it complained about.
-fn complaint(output: Output) -> String {
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    String::from_utf8(output.stderr).unwrap()
-}
-
-/// `plutil`, which only reads and writes the files it is given.
-fn plutil(args: &[&str]) -> String {
-    let output = Command::new("plutil").args(args).output().unwrap();
-    assert!(output.status.success(), "plutil {args:?}: {output:?}");
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
-}
-
-fn terminal(machine: &Machine, key: &str) -> String {
-    let file = machine.path("terminal.plist");
-    plutil(&["-extract", key, "raw", file.to_str().unwrap()])
-}
 
 #[test]
 fn lists_the_themes() {
@@ -123,7 +100,10 @@ Claude Code  your messages follow herdr, through co-herdr
         terminal(&machine, "Startup Window Settings"),
         "One Tokyo Night"
     );
-    assert_eq!(machine.setup.own_theme().unwrap().unwrap(), "tokyo-night");
+    assert_eq!(
+        machine.setup.choice(&THEME).unwrap().own.unwrap(),
+        "tokyo-night"
+    );
     assert!(machine.status().starts_with("theme    tokyo-night\n"));
     // co-herdr's own file is left to it.
     let claude = machine.home(".claude/themes/co-herdr-theme.json");
@@ -164,7 +144,7 @@ fn a_theme_that_does_not_exist() {
         "one: no theme \"tokyo\". See them all: one theme\n"
     );
     assert!(!machine.home(CONFIG).exists());
-    assert_eq!(machine.setup.own_theme().unwrap(), None);
+    assert_eq!(machine.setup.choice(&THEME).unwrap().own, None);
     assert_eq!(machine.calls(), [""; 0]);
 }
 
@@ -192,7 +172,7 @@ fn back_to_the_shared_theme() {
         terminal(&machine, "Default Window Settings"),
         "One Tokyo Night"
     );
-    assert_eq!(machine.setup.own_theme().unwrap(), None);
+    assert_eq!(machine.setup.choice(&THEME).unwrap().own, None);
 }
 
 #[test]
@@ -201,7 +181,7 @@ fn no_shared_theme_to_go_back_to() {
     said(machine.one(&["theme", "nord"]));
     let said = complaint(machine.one(&["theme", "shared"]));
     assert!(said.contains("there is no shared theme yet"), "{said}");
-    assert_eq!(machine.setup.own_theme().unwrap().unwrap(), "nord");
+    assert_eq!(machine.setup.choice(&THEME).unwrap().own.unwrap(), "nord");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
 use common::{Machine, write};
-use one_terminal::core::{App, Fetched, Sync, System, Theme, Took, Version, status, switch};
+use one_terminal::core::{App, Fetched, Look, Sync, System, THEME, Took, Version, status, switch};
 
 /// A system where every tool has another name, and only some are installed.
 struct Pretend {
@@ -43,7 +43,8 @@ fn status_on_a_pretend_system() {
             .collect(),
     };
     let status = status(&machine.setup, &system, &[]).unwrap();
-    assert_eq!(status.shared_theme.as_deref(), Some("nord"));
+    let (part, theme) = &status.choices[0];
+    assert_eq!((*part, theme.now()), (&THEME, Some("nord")));
     assert_eq!(status.missing_tools, ["htop"]);
     assert_eq!(status.sync, Sync::Off);
 }
@@ -77,9 +78,9 @@ impl App for PretendApp {
         "pretend"
     }
 
-    fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
+    fn take(&self, look: &Look, system: &dyn System) -> io::Result<Took> {
         assert!(system.has("git"));
-        Ok(Took::new(format!("text is {}", theme.text)))
+        Ok(Took::new(format!("text is {}", look.theme.text)))
     }
 }
 
@@ -89,7 +90,7 @@ fn a_theme_on_a_pretend_system() {
     let system = Pretend {
         installed: vec!["pretend-git".to_string()],
     };
-    let switched = switch(&machine.setup, &system, &[&PretendApp], "nord").unwrap();
+    let switched = switch(&THEME, &machine.setup, &system, &[&PretendApp], "nord").unwrap();
     assert_eq!(
         switched.to_string(),
         "nord, on this machine only\npretend      text is #d8dee9\n"

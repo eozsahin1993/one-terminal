@@ -103,12 +103,15 @@ until_true() {
   done
 }
 # What Terminal says of a new window. Its settings alone don't tell: it reads them when it starts.
-window_has() {
+new_window() {
   start_window profile - osascript -e \
-    'tell application "Terminal" to get name of current settings of selected tab of front window'
+    "tell application \"Terminal\" to get $1 of current settings of selected tab of front window"
   until_true 15 test -e "$out/profile.code"
-  is "$(cat "$out/profile.said")" "$1"
+  is "$(cat "$out/profile.said")" "$2"
 }
+window_has() { new_window name "$1"; }
+# letters_are <font, as macOS calls it> <size>
+letters_are() { new_window 'font name' "$1" && new_window 'font size' "$2"; }
 # From one of its own windows: nothing else may tell it to without a question.
 restart_terminal() {
   start_window quit - perl -MPOSIX -e \
@@ -249,6 +252,39 @@ person own 30 type 'hi' 'one diff' 'one theme shared' 'one status #picture'
 check "one's own short command works" shows own "hello from me"
 check "herdr's own setting stays" grep -x 'sidebar_width = 40' "$HOME/.config/herdr/config.toml"
 check "back to the theme of the setup" window_has "One Tokyo Night"
+
+flow "fonts"
+person fonts 180 type 'one font #picture' 'one font hack #picture' 'one font size 16 #picture' \
+  'one theme gruvbox #picture' 'clear; bat ~/code/hello/main.rs #picture' 'one status #picture'
+check "one font says that it installs it" shows fonts "Hack isn't here yet. Homebrew installs it now"
+check "one font switches" shows fonts "hack, on this machine only"
+check "nothing failed" shows_no fonts "failed"
+check "new windows have the theme, the font and the size" window_has "One Gruvbox + Hack 16"
+check "the letters are Hack's" letters_are HackNF-Regular 16
+rm "$HOME"/Library/Fonts/HackNerdFont*
+sleep 5
+person font-gone 180 type 'one status' 'one theme nord #picture' 'one font hack #picture'
+check "a font that was deleted is missing" shows font-gone "missing: hack-nerd-font"
+check "JetBrains Mono takes its place" shows font-gone "Hack isn't installed, so this has JetBrains Mono for now"
+check "one font gets it again" test -e "$HOME/Library/Fonts/HackNerdFont-Regular.ttf"
+check "nothing failed" shows_no font-gone "failed"
+check "the letters are Hack's again" letters_are HackNF-Regular 16
+person font-back 60 type 'one theme gruvbox'
+check "also in a profile from before" window_has "One Gruvbox + Hack 16"
+check "with Hack's letters" letters_are HackNF-Regular 16
+start_window all-fonts 22x76 "$here/fonts.sh" "$one" "$here/../../fonts/fonts.txt" "$out/all-fonts.log"
+wait_window all-fonts 900
+check "Terminal shows each of them" bash -c "! grep -A5 FAILED '$out/all-fonts.log'"
+say "$(tail -1 "$out/all-fonts.log")"
+start_window herdr-font 45x150 herdr
+check "herdr runs" until_true 20 herdr workspace list
+herdr pane run "$(herdrs_pane)" 'one font fira-code'
+sleep 8
+picture herdr-font
+herdr server stop
+wait_window herdr-font 20
+restart_terminal
+check "Terminal has a font from its next start, as one font says in herdr" letters_are FiraCodeNF-Reg 16
 
 flow "taking it away, as ~/.local/state/one/undo says"
 cp "$HOME/.local/state/one/undo" "$out/undo.txt"

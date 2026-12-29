@@ -10,6 +10,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `src/system/` | one file per operating system |
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
+| `fonts/` | the names of all fonts, and whose they are. No font is in this repo |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
 | `packaging/` | what `install.sh` and Homebrew get, and that script, made from built programs: [release.md](release.md) |
 | `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
@@ -18,8 +19,8 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 
 | Where | What |
 |---|---|
-| `~/.config/one/` | the setup. `theme` has the theme's name, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
-| `~/.local/state/one/` | this machine's own, never sent. `theme` is there if this machine has a theme of its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
+| `~/.config/one/` | the setup. `theme`, `font` and `font-size` have what is chosen for all machines, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
+| `~/.local/state/one/` | this machine's own, never sent. `theme`, `font` and `font-size` are there if this machine has its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
 | `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` makes it, with the remote `origin`, first as `setup.new` beside it |
 | `~/.local/state/one/nvim.lua` | the theme for Neovim |
 | `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
@@ -29,22 +30,39 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 | `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
 
-A machine's own theme isn't in the setup folder, so `one push` doesn't send it unasked.
+A machine's own theme, font and text size aren't in the setup folder, so `one push` doesn't send them unasked.
+
+## Parts
+
+What people swap, such as the theme and the font, is a `Part` in `src/core/part.rs`: its file, its command, its default and its choices. All else goes over the list `PARTS`: `one status`, `one push`, `one pull`, `one back`, `--json`, and going back to everyone's. What is chosen now is a `Look` (`src/core/look.rs`), and each app gets all of it, so that switching one part keeps the others.
+
+To add a part: a `Part` in `PARTS`, a field in `Look` with what the apps need of it, and its commands in `src/main.rs` and in the skill. If something has to be installed for it, `tools_with` in `setup.rs` says so.
 
 ## Themes
 
-`themes/themes.txt` has one set of 20 colors per theme, and is built into the program. An app is a `core::App`: it gets the colors, and says what it did and what is left for the person to do. A new one is a file in `src/apps/` and a place in the list in `src/main.rs`.
+`themes/themes.txt` has one set of 20 colors per theme, and is built into the program. An app is a `core::App`: it gets the `Look`, and says what it did and what is left for the person to do. A new one is a file in `src/apps/` and a place in the list in `src/main.rs`.
 
 Each file has one owner. `one` writes files of its own and has the app load them, where the app can:
 
 | App | What `one` changes |
 |---|---|
-| Terminal | adds a profile of its own per theme, `One Tokyo Night`, and sets which profile new windows get: in Terminal's settings, which it reads when it starts, and by telling a Terminal that runs, or else that writes its own choice over it. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed |
+| Terminal | adds a profile of its own per theme, `One Tokyo Night`, and one more for each other font or size that is chosen with it, such as `One Tokyo Night + Hack 14`. It sets which profile new windows get: in Terminal's settings, which it reads when it starts, and by telling a Terminal that runs, or else that writes its own choice over it. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed: if someone gave ours another font or size, a new one with "(2)" takes its place |
 | herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
 | Neovim | nothing of the person's: it writes a file of its own, which the setup that comes with `one` loads and watches |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
 
 To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass the colors on: the collection's own license doesn't cover the single themes.
+
+## Fonts
+
+`fonts/fonts.txt` has one line per font: its name here, its title, Homebrew's name, the name that macOS knows it by, and the file of its regular style. The last two are read from the font files, not guessed.
+
+- **Is it there?** (`has` in `mac.rs`): its file is in one of macOS's two font folders. If Homebrew has it and it isn't there, macOS is asked, as a person can have Homebrew put fonts elsewhere.
+- **Someone deleted the file**: Homebrew still takes the font for installed, so it's told to install it again.
+- **Before Terminal gets one**, macOS is asked for it by name. Terminal would take another font without a word.
+- **A Terminal that runs** may not know a font yet that was deleted and is back, though macOS finds it for a new program. The new profile then comes in with another one, which `one` sees. From one of Terminal's own windows it gives that profile the font as soon as Terminal knows it. Else new windows stay as they were, and `one` says so.
+
+To add a font: a line in `fonts.txt`, and one in `LICENSES.md`, from the text that comes with the font. A test holds the two together. `tests/new-mac/run.sh` installs all of them on a Mac that is thrown away, and asks macOS for each.
 
 ## Sync
 
@@ -106,15 +124,15 @@ The first version was a model in bash: a clone of the person's repo, with links 
 
 ## To try `one` by hand
 
-**A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
+**A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>`, `one font <font>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
 
-**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, Neovim, herdr and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
+**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, the fonts, Neovim, herdr and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
 
 `one` leaves Terminal alone if `HOME` isn't the account's own home folder and one of the first three is macOS's own (`reaches_past_home` in `terminal.rs`). That is for the time when someone forgets, not instead of the stand-ins.
 
 ## `--json`
 
-`one status --json` and `one theme --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
+`one status --json`, `one theme --json` and `one font --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
 
 ## Checks
 

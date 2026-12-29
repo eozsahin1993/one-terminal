@@ -1,0 +1,24 @@
+# The fonts: name | what it's called | the tool, as in `tools` | the font's own name in its file, which macOS goes by | that file.
+# All are Nerd Fonts: the letters of a font for code, with the icons that the prompt, herdr and Neovim use.
+# `one` carries none of them, and gets the one that is picked from Homebrew. Whose they are: LICENSES.md.
+# tests/new-mac/run.sh installs each of them on a Mac that is thrown away, and asks macOS for it.
+0xproto | 0xProto | 0xproto-nerd-font | 0xProtoNF | 0xProtoNerdFont-Regular.ttf
+cascadia-code | Cascadia Code | caskaydia-cove-nerd-font | CaskaydiaCoveNF-Regular | CaskaydiaCoveNerdFont-Regular.ttf
+comic-shanns | Comic Shanns Mono | comic-shanns-mono-nerd-font | ComicShannsMonoNF | ComicShannsMonoNerdFont-Regular.otf
+commit-mono | Commit Mono | commit-mono-nerd-font | CommitMonoNF | CommitMonoNerdFont-Regular.otf
+dejavu | DejaVu Sans Mono | dejavu-sans-mono-nerd-font | DejaVuSansMNF | DejaVuSansMNerdFont-Regular.ttf
+fantasque | Fantasque Sans Mono | fantasque-sans-mono-nerd-font | FantasqueSansMNF-Regular | FantasqueSansMNerdFont-Regular.ttf
+fira-code | Fira Code | fira-code-nerd-font | FiraCodeNF-Reg | FiraCodeNerdFont-Regular.ttf
+geist-mono | Geist Mono | geist-mono-nerd-font | GeistMonoNF | GeistMonoNerdFont-Regular.otf
+go-mono | Go Mono | go-mono-nerd-font | GoMonoNF | GoMonoNerdFont-Regular.ttf
+hack | Hack | hack-nerd-font | HackNF-Regular | HackNerdFont-Regular.ttf
+ibm-plex-mono | IBM Plex Mono | blex-mono-nerd-font | BlexMonoNF | BlexMonoNerdFont-Regular.ttf
+inconsolata | Inconsolata | inconsolata-nerd-font | InconsolataNF-Regular | InconsolataNerdFont-Regular.ttf
+iosevka | Iosevka Term | iosevka-term-nerd-font | IosevkaTermNF | IosevkaTermNerdFont-Regular.ttf
+jetbrains-mono | JetBrains Mono | jetbrains-mono-nerd-font | JetBrainsMonoNF-Regular | JetBrainsMonoNerdFont-Regular.ttf
+meslo | Meslo LG S | meslo-lg-nerd-font | MesloLGSNF-Regular | MesloLGSNerdFont-Regular.ttf
+monaspace | Monaspace Neon | monaspice-nerd-font | MonaspiceNeNF | MonaspiceNeNerdFont-Regular.otf
+mononoki | Mononoki | mononoki-nerd-font | MononokiNF-Regular | MononokiNerdFont-Regular.ttf
+roboto-mono | Roboto Mono | roboto-mono-nerd-font | RobotoMonoNF | RobotoMonoNerdFont-Regular.ttf
+source-code-pro | Source Code Pro | sauce-code-pro-nerd-font | SauceCodeProNF | SauceCodeProNerdFont-Regular.ttf
+victor-mono | Victor Mono | victor-mono-nerd-font | VictorMonoNF-Regular | VictorMonoNerdFont-Regular.ttf

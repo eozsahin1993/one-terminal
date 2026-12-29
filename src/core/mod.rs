@@ -5,11 +5,14 @@ pub mod defaults;
 mod diff;
 mod files;
 pub mod first_version;
+mod font;
 mod git;
 mod init;
 mod json;
 mod keys;
+mod look;
 mod merge;
+mod part;
 mod place;
 mod plain;
 mod setup;
@@ -24,11 +27,14 @@ use std::path::Path;
 use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
+pub use font::{Font, switch_font};
 pub use git::Fetched;
+pub use look::{App, Look, Switched, Took, switch};
+pub use part::{Choice, FONT, PARTS, Part, SHARED, SIZE, THEME, parts_json};
 pub use setup::Setup;
 pub use status::{Status, Sync, Version, status};
 pub use sync::{Person, Syncing, Yes};
-pub use theme::{App, Color, Switched, Theme, Took, list, switch, themes_json};
+pub use theme::{Color, Theme};
 
 /// What has to be there before `one` can get all the rest.
 #[derive(Debug, Clone, Copy, PartialEq)]

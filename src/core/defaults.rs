@@ -5,7 +5,8 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use super::Setup;
-use super::sync::{THEME, at, write_whole};
+use super::part::THEME;
+use super::sync::{at, write_whole};
 
 /// Where ours are, from the home folder. All in it is replaced by each version of `one`.
 pub const FOLDER: &str = ".local/share/one/defaults";
@@ -92,6 +93,7 @@ pub const OURS: &[File] = &[
 /// Ours too, from the folder skills/.
 pub const SKILL: &[File] = &[
     skill!("SKILL.md"),
+    skill!("fonts.md"),
     skill!("settings.md"),
     skill!("sync.md"),
     skill!("themes.md"),
@@ -192,7 +194,7 @@ const EXTRAS: &str = ".config/nvim/lazyvim.json";
 pub fn owned() -> impl Iterator<Item = &'static File> {
     let starts = STARTS.iter().map(|start| &start.file);
     starts
-        .filter(|file| file.path != THEME)
+        .filter(|file| file.path != THEME.path)
         .chain([&LOCK as &'static File])
 }
 

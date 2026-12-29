@@ -4,13 +4,14 @@ use std::fmt;
 use std::io;
 
 use super::git::{Fetched, Git, SERVER};
+use super::part::{Choice, PARTS, Part, THEME};
 use super::sync::{BASE, changed_here};
 use super::{App, Setup, System, defaults, json};
 
 #[derive(Debug, PartialEq)]
 pub struct Status {
-    pub shared_theme: Option<String>,
-    pub own_theme: Option<String>,
+    /// What is chosen of each part.
+    pub choices: Vec<(&'static Part, Choice)>,
     pub missing_tools: Vec<String>,
     /// The settings that come with `one` are here as another version of it has them.
     pub old_defaults: bool,
@@ -44,9 +45,9 @@ pub enum Version {
 pub fn status(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Status> {
     let mut missing_tools = setup.tools()?;
     missing_tools.retain(|tool| !system.has(tool));
+    let choices = PARTS.map(|part| Ok((part, setup.choice(part)?)));
     Ok(Status {
-        shared_theme: setup.shared_theme()?,
-        own_theme: setup.own_theme()?,
+        choices: choices.into_iter().collect::<io::Result<_>>()?,
         missing_tools,
         old_defaults: setup.home.join(defaults::FOLDER).is_dir() && !defaults::has_ours(setup),
         sync: sync(setup, system, apps)?,
@@ -85,8 +86,6 @@ impl Status {
     pub fn to_json(&self) -> String {
         let word = |word| json::string(word);
         let null = || "null".to_string();
-        let own = self.own_theme.as_deref();
-        let shared = self.shared_theme.as_deref();
         let (changed, server, version) = match &self.sync {
             Sync::Off => (null(), null(), null()),
             Sync::On {
@@ -117,10 +116,11 @@ impl Status {
             _ => (null(), null()),
         };
         let missing = self.missing_tools.iter().map(String::as_str);
-        let status = json::object(&[
-            ("theme", json::string_or_null(own.or(shared))),
-            ("own_theme", json::string_or_null(own)),
-            ("shared_theme", json::string_or_null(shared)),
+        let choices = self.choices.iter();
+        let mut status: Vec<(String, String)> = choices
+            .flat_map(|(part, choice)| part.json(choice))
+            .collect();
+        let rest = [
             ("missing_tools", json::array(missing)),
             ("old_defaults", self.old_defaults.to_string()),
             ("syncs", (self.sync != Sync::Off).to_string()),
@@ -129,20 +129,30 @@ impl Status {
             ("version", version),
             ("to_get", to_get),
             ("to_send", to_send),
-        ]);
-        status + "\n"
+        ];
+        status.extend(rest.map(|(key, value)| (key.to_string(), value)));
+        json::object(&status) + "\n"
     }
 }
 
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match (&self.own_theme, &self.shared_theme) {
-            // Without syncing there are no others.
-            (Some(own), Some(shared)) if own != shared && self.sync != Sync::Off => {
-                writeln!(f, "theme    {own} on this machine, {shared} on the others")?
+        for (part, choice) in &self.choices {
+            let label = part.label();
+            let shared = choice.shared.as_deref().or(part.default);
+            match (choice.own.as_deref(), shared) {
+                // Without syncing there are no others.
+                (Some(own), Some(shared)) if own != shared && self.sync != Sync::Off => writeln!(
+                    f,
+                    "{label:<8} {own} on this machine, {shared} on the others"
+                )?,
+                _ => match choice.now() {
+                    Some(name) => writeln!(f, "{label:<8} {name}")?,
+                    None if **part == THEME => writeln!(f, "{label:<8} none chosen: one theme")?,
+                    // Then it's as `one` starts with it, or as the app has it.
+                    None => {}
+                },
             }
-            (Some(theme), _) | (None, Some(theme)) => writeln!(f, "theme    {theme}")?,
-            (None, None) => writeln!(f, "theme    none chosen: one theme")?,
         }
         if self.missing_tools.is_empty() {
             writeln!(f, "tools    all installed")?;

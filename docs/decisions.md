@@ -6,6 +6,13 @@ From the user, 2026-12-28. What is marked as a proposal or under Open isn't conf
 
 Omarchy for macOS. `one` installs what's missing, and keeps every machine the same. One theme changes every app. It should be robust and fast, with little overhead, and easy to maintain.
 
+**Decided by the user: a strong default, and each part can be swapped.** In their words: "I think we should have a strong default but stil give people the chance to plug and play so it feels like a terminal builder + sync". So:
+
+- What comes with `one` is complete by itself. Who never chooses anything has a good terminal.
+- Each part can be swapped on its own, and the others stay: the theme, the font and the text size now, later the prompt and the editor.
+- No packs of presets: one good default that people tweak.
+- All parts go by the same rules, see [Parts](#parts), so there is only one thing to learn.
+
 ## Name
 
 The project is **one-terminal**, the command is `one`.
@@ -31,7 +38,7 @@ Some people won't want to give their settings away at all, or to let a tool into
 - `one init` takes a repo that is still empty, or a setup. It stops at anything else, and at a public repo.
 - The person only ever types `one`. Underneath, chezmoi puts the files in place, and git sends and gets them. chezmoi is installed with the other tools. `one` never uses or changes a chezmoi that the person has already: its config, source, cache and state are apart, and not in `~/.config/one` either. Why chezmoi, and its traps: [sync-trial.md](sync-trial.md).
 - **Decided by the user: `one` comes with everything set up, unless you modify it. The setup repo only holds what is yours.** In their words: "one terminal should have everything btw, live only holds the current settings thats all. We wanna ship one-terminal with everything preconfigured for you unless you modify?" So:
-  - In the repo is only what the person changed or added, and small choices such as the theme's name. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the theme's name in it, and still gets the full look on every machine.
+  - In the repo is only what the person changed or added, and small choices such as the names of the theme and the font. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the theme's name in it, and still gets the full look on every machine.
   - A file that `one` starts from its defaults stays ours until the person changes it: an update of `one` brings its new version, and it isn't sent. Once they change it, it's theirs: it wins, it syncs, and no update touches it. Made the same as ours again, it is ours again, and goes from the repo.
   - `one` tells them apart by comparing with what it put on that machine last, by whichever version.
 - Files that the person adds with `one add <file>` go along too.
@@ -39,7 +46,7 @@ Some people won't want to give their settings away at all, or to let a tool into
 
   | File | Syncs |
   |---|---|
-  | `~/.config/one/`: `shell.zsh`, `theme`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
+  | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
   | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json`, and with `lazyvim.json` once it has extras in it, as LazyVim writes the rest by itself. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
   | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
   | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
@@ -64,9 +71,9 @@ Some people won't want to give their settings away at all, or to let a tool into
   # <<< one-terminal <<<
   ```
 
-- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme. It refuses a repo that is public.
-- `one pull` keeps a machine's own theme, and else switches to the shared one.
-- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme does.
+- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme, font or text size, once for each. It refuses a repo that is public.
+- `one pull` keeps a machine's own theme, font and text size, and else switches to the shared ones.
+- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme, the font or the text size does: these run nothing. It asks before it installs a font.
 
 ## Commands
 
@@ -83,6 +90,8 @@ As git's, where git has a word for it.
 | `one push` | shows what would be sent, asks, and sends it: see Sync. Its commits don't carry the machine's own git address |
 | `one back` | undoes the last change to your setup, on this machine only. It shows what it would put back, and asks. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
+| `one font [<font>]` | the same for the font. It installs the one that is picked, after saying so |
+| `one font size [<number>]` | the same for the size of the text |
 
 - Everything happens when the user asks for it: no background sync.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
@@ -102,13 +111,30 @@ As git's, where git has a word for it.
 - It can be stopped anywhere, and run again.
 - `~/.local/state/one/undo` says what it did, and how to undo each part.
 
+## Parts
+
+What people can swap: the theme, the font and the text size, and later more.
+
+- `one <part>` lists the choices and says which one is on. `one <part> <choice>` switches, on this machine only. `one <part> shared` goes back to everyone's. `--json` says it for agents.
+- A choice for one machine never leaves it, unless `one push` asks and the person says yes. `one pull` keeps it.
+- Only what is picked gets installed, after saying so. If that fails, everything stays as it was.
+- Switching one part never changes another.
+
 ## Themes
 
 - One theme is one set of colors, from which each app's theme is written: herdr, the terminal app, Claude Code's message colors (through co-herdr), Neovim, and more later. Command line tools take the terminal's colors.
 - Dark themes only.
 - People may keep their own dotfiles beside `one`, so each file has one owner: where an app can load a second file, the colors go into one of our own. Where it can't, `one` changes only its own part.
 - The colors come from mbadolato/iTerm2-Color-Schemes, which is MIT. terminalcolors.com, the bash model's source, states no license. Each theme in it is still under its own author's license, so only those with an open one are taken.
-- Font: JetBrains Mono Nerd Font.
+
+## Fonts
+
+- JetBrains Mono comes with `one`. **Decided by the user:** about 20 to choose from.
+- Only fonts that people use for code, under an open license, that Homebrew has as a Nerd Font, so that all have the same icons: [whose they are](../fonts/LICENSES.md). `one` carries none of them.
+- The names are the ones that people know, also where the Nerd Font has another: `cascadia-code`, not Caskaydia Cove.
+- Terminal never gets a font that macOS doesn't find, as it would show another one without a word. If the chosen one is gone, new profiles have JetBrains Mono, and `one` says so.
+- The size is a part of its own, as a font that one likes on every machine may need another size on each. Until someone chooses one, it's the one that they have in Terminal.
+- A font that is no longer used stays installed: someone may use it elsewhere.
 
 ## Layers
 

@@ -13,6 +13,7 @@
 | the color of the person's messages in co-herdr's sessions | `~/.config/heel/settings.md`, the line `Message color`. If `~/.claude/co-herdr` is a folder and no link, co-herdr reads the one in there |
 | tools and apps to install | `~/.config/one/tools`: one Homebrew name on a line, `#` starts a comment |
 | theme | none by hand: see [themes.md](themes.md) |
+| font, text size | none by hand: see [fonts.md](fonts.md) |
 
 A file that is still as `one` put it there isn't sent, and gets replaced by an update of `one`. Once it's changed, it's the person's. These sync by themselves then: all in `~/.config/one/` that isn't hidden, `~/.config/nvim/` without what Neovim makes on each machine, and herdr's `config.toml` without its `[theme]` tables. So do the files for git, tmux, fastfetch and co-herdr, if `one` started them here. Any other file in the table syncs only after `one add <file>`. Never `~/.zshrc` and `~/.gitconfig`: these stay with each machine. Don't suggest `btop.conf`: btop rewrites it. A change is on the others only after it is sent and they get it: see [sync.md](sync.md). A change to a file that doesn't sync stays on this machine: say so. `one diff` names what it left out, such as a folder that is a link.
 
@@ -33,7 +34,7 @@ To see whether it's there, look for the name only: `grep -nEo '^ *export OPENAI_
 - the line or section in `~/.zshrc` that names `one` or one-terminal
 - the `[theme]` tables in herdr's `config.toml`
 - everything in `~/.local/share/one/`. What comes with `one` is in `defaults/` there, and each update replaces it: change the person's file from the table instead, which wins
-- `~/.config/one/theme`, and everything in `~/.local/state/one/`
+- `theme`, `font` and `font-size` in `~/.config/one/`, and everything in `~/.local/state/one/`
 - `~/.claude/themes/co-herdr-theme.json`, which is co-herdr's
 - Terminal's profiles that begin with `One `
 

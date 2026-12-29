@@ -23,7 +23,7 @@ A start that nobody has changed is replaced when `one` gets a new version of it,
 
 - `~/.config/nvim/lazy-lock.json`, which Neovim copies from ours, is treated the same. `:Lazy restore` in Neovim then gets the plugins in these versions.
 - btop writes its file anew each time it ends, so it soon counts as changed. It never syncs by itself, nor does `~/.gitconfig`.
-- `~/.config/one/theme` is a choice, and always the person's.
+- `theme`, `font` and `font-size` in `~/.config/one/` are choices, and always the person's.
 
 Theirs load ours first, so what is in theirs wins:
 
@@ -67,6 +67,8 @@ Which of them sync, and which stay on each machine: "What syncs by itself" in [d
 | git, tmux | Omarchy | all but the lines named below. That `git pull` rebases is in `~/.config/git/config` itself, so that it's seen, and easy to take out |
 | fastfetch | Omarchy | its layout, with modules that macOS has |
 | Neovim's theme | Omarchy | any theme from its colors, with aether.nvim. No news at the start |
+
+The font is JetBrains Mono, as in the bash model, with the icons of Nerd Fonts, and its size is the one that Terminal has already. `one font` has 19 more. Only the one that is picked gets installed.
 
 ## What is left out
 

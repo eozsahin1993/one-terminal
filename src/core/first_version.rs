@@ -19,8 +19,9 @@ use std::process::{Command, Stdio};
 use super::defaults::{self, CO_HERDR, CO_HERDR_BEFORE, OURS, STARTS, Start};
 use super::files::{FOLDER, visible};
 use super::init::{COLORS, NEW_FILES};
+use super::part::THEME;
 use super::setup::{entries, is_base};
-use super::sync::{Person, Syncing, THEME, TOOLS, at, write_whole};
+use super::sync::{Person, Syncing, TOOLS, at, write_whole};
 use super::theme::Theme;
 use super::zshrc::SECTION;
 use super::{App, Setup, plain};
@@ -504,9 +505,9 @@ impl Syncing<'_> {
             (name, own)
         });
         if let Some(shared) = shared
-            && shared != start(THEME).trim()
+            && shared != start(THEME.path).trim()
         {
-            files.push((THEME, format!("{shared}\n")));
+            files.push((THEME.path, format!("{shared}\n")));
         }
 
         let shell = read("shell.zsh")?.unwrap_or_default();
@@ -613,7 +614,7 @@ impl Syncing<'_> {
         let yours: Vec<String> = first
             .files
             .iter()
-            .filter(|(path, _)| ![THEME, GIT].contains(path))
+            .filter(|(path, _)| ![THEME.path, GIT].contains(path))
             .map(|(path, _)| format!("~/{path}"))
             .collect();
         if !yours.is_empty() {

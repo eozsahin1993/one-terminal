@@ -1,10 +1,10 @@
 //! JSON for `--json`, as far as it is needed here: `one` only writes it.
 
 /// The pairs as an object. The values are JSON already.
-pub fn object(pairs: &[(&str, String)]) -> String {
+pub fn object(pairs: &[(impl AsRef<str>, String)]) -> String {
     let pairs: Vec<String> = pairs
         .iter()
-        .map(|(key, value)| format!("{}:{value}", string(key)))
+        .map(|(key, value)| format!("{}:{value}", string(key.as_ref())))
         .collect();
     format!("{{{}}}", pairs.join(","))
 }
