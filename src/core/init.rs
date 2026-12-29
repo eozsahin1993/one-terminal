@@ -94,6 +94,7 @@ impl Syncing<'_> {
     pub fn init(&self, person: &mut dyn Person, place: Option<&str>, ssh: bool) -> io::Result<()> {
         let address = place.map(|place| address(place, ssh)).transpose()?;
         let zshrc = zshrc_file(&self.setup.home);
+        first_version::check_back(self.setup)?;
         if self.first_version(&zshrc)?.is_some() && address.is_some() {
             return Err(io::Error::other(
                 "this machine still has the first version of one-terminal. Nothing was changed.\n\

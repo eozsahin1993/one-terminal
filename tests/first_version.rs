@@ -590,43 +590,94 @@ fn stopped_anywhere_it_goes_back() {
     });
 }
 
-/// The way back, stopped when it moves something for the nth time. False if it got to its end.
+/// The way back, killed right before the nth command that changes a file. False if it got to its end.
 fn stop_way_back(machine: &Machine, nth: usize) -> bool {
-    let script = read(machine, ".local/state/one/switch-back");
-    let stop = format!(
-        "mv() {{ n=$((${{n:-0}} + 1)); [ $n != {nth} ] || kill -9 $$; command mv \"$@\"; }}\n{script}"
-    );
-    write(&machine.path("stop"), &stop);
+    let mut script = String::from("step() { n=$((${n:-0} + 1)); [ $n != NTH ] || kill -9 $$; }\n");
+    for command in ["cat", "cp", "ln", "mkdir", "mv", "rm", "rmdir"] {
+        script += &format!("{command}() {{ step; command {command} \"$@\"; }}\n");
+    }
+    let script = script.replace("NTH", &nth.to_string());
+    let script = script + &read(machine, ".local/state/one/switch-back");
+    write(&machine.path("stop"), &script);
     let ended = machine.shell(&format!("sh '{}'", machine.path("stop").display()));
     !ended.status.success()
 }
 
 #[test]
-fn a_way_back_that_is_stopped_goes_either_way() {
+fn a_way_back_that_is_stopped_has_to_be_finished_first() {
     let machine = first_version();
     let before = all(&machine);
     init(&machine);
     let whole = plain(&machine);
     for nth in 1.. {
         if !stop_way_back(&machine, nth) {
-            assert!(nth > 5, "{nth}");
+            assert!(nth > 20, "{nth}");
             break;
         }
+        // Some of the links may be missing now, and only the script knows which.
+        let halfway = all(&machine);
+        let (shown, code) = machine.typed(&["init"], "y\nn\n");
+        assert!(
+            code == 1 && shown.contains("First finish it: sh ~/.local/state/one/switch-back"),
+            "{nth}: {shown}"
+        );
+        let theme = machine.one(&["theme", "nord"]);
+        assert!(!theme.status.success(), "{nth}");
+        assert_eq!(differ(&all(&machine), &halfway), [""; 0], "{nth}, refused");
+
         back(&machine);
         assert_eq!(differ(&all(&machine), &before), [""; 0], "{nth}, back");
         init(&machine);
-
-        assert!(stop_way_back(&machine, nth), "{nth}");
-        init(&machine);
         assert_eq!(differ(&plain(&machine), &whole), [""; 0], "{nth}, forth");
-        back(&machine);
-        assert_eq!(
-            differ(&all(&machine), &before),
-            [""; 0],
-            "{nth}, forth and back"
-        );
-        init(&machine);
     }
+    assert_eq!(differ(&all(&machine), &before), [""; 0]);
+}
+
+#[test]
+fn a_switch_and_then_its_way_back_are_stopped() {
+    let machine = first_version();
+    let before = all(&machine);
+    assert!(stop(&machine, || !machine
+        .home(".config/nvim")
+        .is_symlink()));
+    assert!(stop_way_back(&machine, 12));
+    let (shown, code) = machine.typed(&["init"], "y\nn\n");
+    assert!(code == 1 && shown.contains("First finish it"), "{shown}");
+    back(&machine);
+    assert_eq!(differ(&all(&machine), &before), [""; 0]);
+    init(&machine);
+}
+
+#[test]
+fn the_way_back_needs_to_write_zshrc() {
+    let machine = first_version();
+    let before = all(&machine);
+    init(&machine);
+    let (zshrc, after) = (machine.home(".zshrc"), all(&machine));
+    let copies = kept(&machine, ".zshrc");
+    let script = machine.home(".local/state/one/switch-back");
+    for (lock, unlock) in [
+        ("chmod 444", "chmod 644"),
+        ("chflags uchg", "chflags nouchg"),
+    ] {
+        let change = |how: &str| machine.shell(&format!("{how} '{}'", zshrc.display()));
+        assert!(change(lock).status.success(), "{lock}");
+        let output = machine.shell(&format!("sh '{}'", script.display()));
+        assert!(change(unlock).status.success(), "{unlock}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && said.contains("Nothing was changed"),
+            "{lock}: {output:?}"
+        );
+        assert_eq!(differ(&all(&machine), &after), [""; 0], "{lock}");
+        assert_eq!(kept(&machine, ".zshrc"), copies, "{lock}");
+        // It hasn't begun, so `one` still works.
+        let (shown, code) = machine.typed(&["init"], "n\n");
+        assert!(code == 0 && shown.contains("set up already"), "{shown}");
+    }
+    back(&machine);
     assert_eq!(differ(&all(&machine), &before), [""; 0]);
 }
 
@@ -672,6 +723,73 @@ fn other_commands_wait_for_a_switch_that_was_stopped() {
         "{said}"
     );
     assert_eq!(all(&machine), before);
+}
+
+#[test]
+fn only_one_plain_line_is_replaced() {
+    let machine = first_version();
+    let zshrc = machine.home(".zshrc");
+    let file = machine.home("one-terminal/shell/one.zsh");
+    let file = file.display();
+    for (text, numbers) in [
+        (
+            format!("a=1\nif [[ -r {file} ]]; then\n  source {file}\nfi\n"),
+            vec![2, 3],
+        ),
+        (
+            format!("source \"{file}\"\nalias look='less {file}'\n"),
+            vec![1, 2],
+        ),
+        (
+            format!("source \"{file}\"\nsource \"{file}\"\n"),
+            vec![1, 2],
+        ),
+        (format!("[[ ! -r {file} ]] || source {file}\n"), vec![1]),
+        (format!("source {file}; b=2\n"), vec![1]),
+        (format!("[[ -n $c ]] && \\\n  source {file}\n"), vec![2]),
+    ] {
+        write(&zshrc, &text);
+        let before = all(&machine);
+        let (shown, code) = machine.typed(&["init"], "y\nn\n");
+        println!("{shown}");
+        assert!(
+            code == 1 && shown.contains("Nothing was changed"),
+            "{shown}"
+        );
+        for (number, line) in (1..).zip(text.lines()) {
+            let line = format!("  line {number}: {line}");
+            assert_eq!(shown.contains(&line), numbers.contains(&number), "{shown}");
+        }
+        assert_eq!(differ(&all(&machine), &before), [""; 0], "{text}");
+        assert!(!machine.home(".local/state/one/switch-back").exists());
+    }
+}
+
+#[test]
+fn other_ends_of_lines_and_an_apostrophe() {
+    let machine = first_version();
+    let clone = machine.home("it's mine/one");
+    fs::create_dir(clone.parent().unwrap()).unwrap();
+    fs::rename(machine.home("one-terminal"), &clone).unwrap();
+    for (link, to) in LINKS {
+        fs::remove_file(machine.home(link)).unwrap();
+        symlink(clone.join(to), machine.home(link)).unwrap();
+    }
+    for text in [
+        "a=1\r\nsource \"$HOME/it's mine/one/shell/one.zsh\"  # one-terminal\r\nb=2\r\n",
+        "a=1\nsource ~/it\\'s\\ mine/one/shell/one.zsh\nb=2\n",
+    ] {
+        write(&machine.home(".zshrc"), text);
+        let before = all(&machine);
+        init(&machine);
+        let new = read(&machine, ".zshrc");
+        assert!(
+            new.contains(SECTION) && !new.contains("shell/one.zsh"),
+            "{new}"
+        );
+        back(&machine);
+        assert_eq!(differ(&all(&machine), &before), [""; 0], "{text}");
+    }
 }
 
 #[test]

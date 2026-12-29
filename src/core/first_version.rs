@@ -27,8 +27,10 @@ use super::{App, Setup, plain};
 
 /// In the state folder: the script that puts the first version back.
 const BACK: &str = "switch-back";
-/// In the state folder until all is done, of the switch or of the way back: where the clone is.
+/// In the state folder until all is done: where the clone is.
 const BEGUN: &str = "switch-begun";
+/// The same for the way back, where it's switch-back.sh that writes it.
+const BACK_BEGUN: &str = "switch-back-begun";
 const SCRIPT: &str = include_str!("switch-back.sh");
 
 const PROGRAM: &str = ".local/bin/one";
@@ -106,19 +108,26 @@ pub struct First {
     unknown: Option<String>,
 }
 
-/// Is the first version here, or a switch from it that was stopped?
-fn is_here(setup: &Setup, zshrc: &Path) -> bool {
-    setup.state.join(BEGUN).exists()
-        || fs::read(zshrc).is_ok_and(|text| lines(&text).iter().any(|line| is_its(line)))
-}
-
 /// Does this machine come from the first version? What it looks like was the person's choice.
 pub fn was_here(setup: &Setup) -> bool {
     setup.state.join(BACK).exists()
 }
 
+/// Halfway back, some of the links are gone and not back yet: only the script knows which.
+pub fn check_back(setup: &Setup) -> io::Result<()> {
+    if !setup.state.join(BACK_BEGUN).exists() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "the way back to the first version of one-terminal was stopped halfway. Nothing was changed.\n\
+         First finish it: {}",
+        way_back(setup)
+    )))
+}
+
 /// Before a command that would write through its links.
 pub fn check_done(setup: &Setup) -> io::Result<()> {
+    check_back(setup)?;
     if !setup.state.join(BEGUN).exists() {
         return Ok(());
     }
@@ -152,37 +161,84 @@ fn is_its(line: &[u8]) -> bool {
     !line.trim_start().starts_with('#') && line.contains(LOADS)
 }
 
-/// ~/.zshrc with our section in the place of the line that loads the first version. None if there
-/// is no such line.
-pub fn without_line(text: &[u8]) -> Option<Vec<u8>> {
+/// The one line that loads the first version. None if there are more that name it, or if this one
+/// does anything else: without it, the lines around it might no longer work, and the way back only
+/// knows of one.
+fn only_line(text: &[u8]) -> Option<(usize, &str)> {
     let lines = lines(text);
-    let first = lines.iter().position(|line| is_its(line))?;
+    let mut its = (0..lines.len()).filter(|number| is_its(lines[*number]));
+    let (number, None) = (its.next()?, its.next()) else {
+        return None;
+    };
+    let goes_on = number > 0 && lines[number - 1].trim_ascii_end().ends_with(b"\\");
+    let line = std::str::from_utf8(lines[number]).ok()?;
+    let is_plain = !goes_on && folder_in(line, Path::new("/")).is_some();
+    // With the end of a line as Windows has it, which has to come back too.
+    is_plain.then_some((number, line.trim_end_matches('\n')))
+}
+
+/// ~/.zshrc with our section in the place of the line that loads the first version. None if there
+/// is no such line, or more than that.
+pub fn without_line(text: &[u8]) -> Option<Vec<u8>> {
+    let (number, _) = only_line(text)?;
+    let lines = lines(text);
     let has_section = lines
         .iter()
         .any(|line| line.starts_with(b"# >>> one-terminal"));
-    let mut new = Vec::new();
-    for (number, line) in lines.into_iter().enumerate() {
-        if number == first && !has_section {
-            new.extend(SECTION.bytes());
-        } else if !is_its(line) {
-            new.extend(line);
-        }
-    }
-    Some(new)
+    let section = if has_section { "" } else { SECTION };
+    let (before, after) = (lines[..number].concat(), lines[number + 1..].concat());
+    Some([before, section.into(), after].concat())
 }
 
-/// The clone, from the line that loads it.
+/// The clone, from a line that does nothing but load it: `source` or `.`, the path, and maybe a
+/// comment.
 fn folder_in(line: &str, home: &Path) -> Option<PathBuf> {
-    let (before, _) = line.split_once(LOADS)?;
-    let start = match before.rfind(['"', '\'']) {
-        Some(quote) => quote + 1,
-        None => before.rfind(char::is_whitespace)? + 1,
-    };
-    let folder = &before[start..];
-    let in_home = ["~/", "$HOME/", "${HOME}/"]
-        .iter()
-        .find_map(|start| folder.strip_prefix(start));
-    Some(in_home.map_or_else(|| folder.into(), |rest| home.join(rest)))
+    let line = line.trim();
+    let mut words = ["source", "."].iter();
+    let rest = words.find_map(|word| line.strip_prefix(word))?;
+    if !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    let (path, rest) = first_word(rest.trim_start(), &home.to_string_lossy())?;
+    let rest = rest.trim_start();
+    let folder = path.strip_suffix(LOADS)?;
+    (rest.is_empty() || rest.starts_with('#')).then(|| folder.into())
+}
+
+/// The first word as a shell reads it, and what comes after it. None if there is more in it than
+/// quotes and the home folder.
+fn first_word<'a>(text: &'a str, home: &str) -> Option<(String, &'a str)> {
+    let (mut word, mut quote, mut at) = (String::new(), None, 0);
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        at += c.len_utf8();
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some('\''), c) => word.push(c),
+            (None, '"' | '\'') => quote = Some(c),
+            (None, c) if c.is_whitespace() => return Some((word, rest)),
+            (None, '~') if word.is_empty() && rest.starts_with("~/") => word += home,
+            (_, '$') => {
+                let mut names = ["${HOME}/", "$HOME/", "$HOME\"/"].iter();
+                let name = names.find(|name| rest.starts_with(**name))?;
+                at += name.trim_end_matches(['/', '"']).len() - 1;
+                word += home;
+            }
+            (_, '\\') => {
+                let next = text[at..].chars().next()?;
+                // Between quotes it stands for itself before most letters.
+                if quote.is_some() && !['"', '$', '`', '\\'].contains(&next) {
+                    word.push(c);
+                }
+                word.push(next);
+                at += next.len_utf8();
+            }
+            (_, '`') => return None,
+            (None, c) if ";&|<>()[]{}*?!~".contains(c) => return None,
+            (_, c) => word.push(c),
+        }
+    }
+    quote.is_none().then_some((word, ""))
 }
 
 /// A text without comments and empty lines.
@@ -354,13 +410,17 @@ impl Syncing<'_> {
             unknown: None,
         };
         let text = fs::read(zshrc).unwrap_or_default();
-        let Some(line) = lines(&text).into_iter().find(|line| is_its(line)) else {
+        let all = lines(&text).into_iter().enumerate();
+        let its: Vec<(usize, &[u8])> = all.filter(|(_, line)| is_its(line)).collect();
+        if its.is_empty() {
             // That line goes last, so all else is done.
-            return Ok(is_here(self.setup, zshrc).then_some(first));
+            return Ok(self.setup.state.join(BEGUN).exists().then_some(first));
+        }
+        let Some((_, line)) = only_line(&text) else {
+            return Err(self.not_only_line(zshrc, &its));
         };
-        let line = String::from_utf8_lossy(line);
-        first.line = line.trim_end_matches(['\n', '\r']).to_string();
-        let folder = folder_in(&first.line, home);
+        first.line = line.to_string();
+        let folder = folder_in(line, home);
         let is_clone = |folder: &PathBuf| SIGNS.iter().all(|sign| folder.join(sign).is_file());
         let Some(folder) = folder.filter(is_clone) else {
             return Err(io::Error::other(format!(
@@ -373,6 +433,27 @@ impl Syncing<'_> {
         self.look_at_links(&mut first);
         self.look_at_settings(&mut first)?;
         Ok(Some(first))
+    }
+
+    /// Why the switch can't be made with these lines in ~/.zshrc, and what to do about it.
+    fn not_only_line(&self, zshrc: &Path, its: &[(usize, &[u8])]) -> io::Error {
+        let shown = |line: &[u8]| visible(String::from_utf8_lossy(line).trim_end());
+        let list = its.iter();
+        let list = list.map(|(number, line)| format!("  line {}: {}\n", number + 1, shown(line)));
+        let loads = |line: &[u8]| folder_in(&String::from_utf8_lossy(line), &self.setup.home);
+        let plain = its.iter().find(|(_, line)| loads(line).is_some());
+        let plain = plain.map_or_else(
+            || format!("source \"<its folder>{LOADS}\""),
+            |(_, line)| shown(line.trim_ascii_start()),
+        );
+        io::Error::other(format!(
+            "`one` replaces the first version of one-terminal only if one plain line in {} loads it, \
+             and no other line names that file. Here it's named in:\n\n{}\nNothing was changed. Put only \
+             this in the place of all that, without an `if` around it:\n\n  {plain}\n\n\
+             Then again: one init",
+            self.short(zshrc),
+            list.collect::<String>(),
+        ))
     }
 
     fn look_at_links(&self, first: &mut First) {
@@ -743,17 +824,43 @@ mod tests {
 
     #[test]
     fn finds_the_clone() {
-        let home = Path::new("/home/me");
+        let home = Path::new("/home/o'me");
         for (line, folder) in [
             (
                 "source \"/x/one-terminal/shell/one.zsh\"  # one-terminal",
                 "/x/one-terminal",
             ),
-            ("source '/x y/one/shell/one.zsh'", "/x y/one"),
-            ("  source ~/one/shell/one.zsh", "/home/me/one"),
-            (". \"$HOME/one/shell/one.zsh\"", "/home/me/one"),
+            ("source '/x y/one/shell/one.zsh'\r\n", "/x y/one"),
+            ("source \"/x/it's/shell/one.zsh\"", "/x/it's"),
+            ("source /x/it\\'s\\ one/shell/one.zsh # it's", "/x/it's one"),
+            ("\t. ~/one/shell/one.zsh", "/home/o'me/one"),
+            (". \"$HOME/one/shell/one.zsh\"", "/home/o'me/one"),
+            (". \"$HOME\"/one/shell/one.zsh", "/home/o'me/one"),
+            ("source ${HOME}/one/shell/one.zsh", "/home/o'me/one"),
         ] {
-            assert_eq!(folder_in(line, home).unwrap(), Path::new(folder), "{line}");
+            assert_eq!(
+                folder_in(line, home).as_deref(),
+                Some(Path::new(folder)),
+                "{line}"
+            );
+        }
+        for line in [
+            "[[ -r /x/shell/one.zsh ]] && source /x/shell/one.zsh",
+            "source /x/shell/one.zsh; more",
+            "source /x/shell/one.zsh;",
+            "source /x/shell/one.zsh && more",
+            "source /x/shell/one.zsh more",
+            "source /x/shell/one.zsh \\",
+            "source /x/shell/one.zsh.old",
+            "source \"/x/shell/one.zsh",
+            "source $FOLDER/shell/one.zsh",
+            "source $(pwd)/shell/one.zsh",
+            "source ~other/shell/one.zsh",
+            "source '$HOME/x'/shell/one.zsh >log",
+            "sourced /x/shell/one.zsh",
+            "cat /x/shell/one.zsh",
+        ] {
+            assert_eq!(folder_in(line, home), None, "{line}");
         }
     }
 
@@ -763,15 +870,19 @@ mod tests {
         let new =
             |text: &str| without_line(text.as_bytes()).map(|new| String::from_utf8(new).unwrap());
         assert_eq!(
-            new(&format!("a\n\n{line}")).unwrap(),
-            format!("a\n\n{SECTION}")
-        );
-        assert_eq!(
-            new(&format!("a\n{line}b\n{line}")).unwrap(),
-            format!("a\n{SECTION}b\n")
+            new(&format!("a\n\n{line}b")).unwrap(),
+            format!("a\n\n{SECTION}b")
         );
         assert_eq!(new(&format!("{SECTION}{line}")).unwrap(), SECTION);
-        assert_eq!(new(&format!("a\n# {line}")), None);
+        for text in [
+            format!("a\n# {line}"),
+            format!("{line}{line}"),
+            format!("if [[ -r /x/shell/one.zsh ]]; then\n{line}fi\n"),
+            format!("alias x='cat /x/shell/one.zsh'\n{line}"),
+            format!("[[ -r x ]] && \\\n{line}"),
+        ] {
+            assert_eq!(new(&text), None, "{text}");
+        }
     }
 
     #[test]
