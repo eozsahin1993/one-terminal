@@ -93,8 +93,16 @@ impl Syncing<'_> {
         let who = self.who(&list, &key, whom)?;
         let mut new = list.clone();
         new.set(&key, who.clone());
-        if is_folder && whom != Whom::Unsaid {
-            new.narrow(&key, &who);
+        if is_folder
+            && whom != Whom::Unsaid
+            && let Some(other) = new.narrow(&key, &who)
+        {
+            let whose = in_words(list.who(&other), None);
+            let other = visible(&other);
+            return Err(io::Error::other(format!(
+                "~/{other} is {whose}, so nothing was changed. First say who has that one, such as: \
+                 one add ~/{other} --only here"
+            )));
         }
         let alone = self.looked_after(&[&base], vec![new.clone()])?;
         let added = self.added()?;

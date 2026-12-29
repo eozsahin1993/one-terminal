@@ -199,6 +199,43 @@ fn a_folder_of_dotfiles_moves_in() {
     }
 }
 
+/// Both had the same dotfiles repo, so the links are there already on the second one.
+#[test]
+fn the_second_machine_has_the_same_links() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    with_dotfiles(&air);
+    with_dotfiles(&mini);
+    write(&mini.home("dotfiles/claude/settings.json"), "older\n");
+    for file in [SETTINGS, SCRIPT, NOTES] {
+        add(&air, file, &["--only", "here"]);
+    }
+    push(&air);
+    pull(&mini);
+    for file in [SETTINGS, SCRIPT, NOTES] {
+        assert!(mini.home(file).is_symlink(), "{file}");
+        let shown = add(&mini, file, &[]);
+        assert!(shown.contains("To get it: one pull"), "{shown}");
+        assert!(!mini.home(file).is_symlink(), "{file}");
+    }
+    pull(&mini);
+    assert_eq!(read(&mini, SETTINGS), read(&air, SETTINGS));
+    assert_eq!(mode(&mini, SCRIPT), 0o755);
+    assert_eq!(read(&mini, "dotfiles/claude/settings.json"), "older\n");
+    push(&mini);
+    pull(&air);
+
+    // What either changes gets to the other, a new file too.
+    write(&mini.home(NOTES).join("one.md"), "newer\n");
+    write(&mini.home(NOTES).join("four.md"), "four\n");
+    push(&mini);
+    pull(&air);
+    assert_eq!(read(&air, &format!("{NOTES}/one.md")), "newer\n");
+    assert_eq!(read(&air, &format!("{NOTES}/four.md")), "four\n");
+    assert_eq!(read(&air, "dotfiles/notes/one.md"), "one\n");
+}
+
 #[test]
 fn taken_out_it_stays_on_every_machine() {
     let Some([air, mini]) = machines(["air", "mini"]) else {
@@ -276,6 +313,27 @@ fn fewer_machines_and_all_again() {
     push(&air);
     pull(&mini);
     assert_eq!(read(&mini, ".inputrc"), "two\n");
+}
+
+#[test]
+fn a_folder_with_a_file_for_another_machine() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&mini.home("notes/x"), "of mini\n");
+    write(&mini.home("notes/y"), "y\n");
+    add(&mini, "notes", &[]);
+    add(&mini, "notes/x", &["--only", "here"]);
+    push(&mini);
+    pull(&air);
+    let shown = cant_add(&air, "notes", &["--only", "here"]);
+    assert!(
+        shown.contains("~/notes/x is only for mini, so nothing was"),
+        "{shown}"
+    );
+    pull(&air);
+    assert!(!air.home("notes/x").exists());
+    assert_eq!(read(&air, "notes/y"), "y\n");
 }
 
 /// Both say something about the same file, before either hears of the other.

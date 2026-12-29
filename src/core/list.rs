@@ -159,20 +159,22 @@ impl List {
         list
     }
 
-    /// Has no more machines for anything in this folder than for the folder itself.
-    pub fn narrow(&mut self, folder: &str, who: &Who) {
-        let Who::Only(names) = who else { return };
-        self.0.retain(|path, inner| {
-            if path == folder || !path.starts_with(folder) || *inner == Who::nobody() {
-                return true;
+    /// Has no more machines for anything in this folder than for the folder itself. A file in it that
+    /// is only for others can't be both, so that one comes back instead.
+    pub fn narrow(&mut self, folder: &str, who: &Who) -> Option<String> {
+        let Who::Only(names) = who else { return None };
+        for (path, inner) in &mut self.0 {
+            if !path.starts_with(folder) {
+                continue;
             }
-            if let Who::Only(inner) = inner {
-                inner.retain(|name| names.contains(name));
-                // With none left, it goes with the folder.
-                return !inner.is_empty();
+            match inner {
+                Who::All => *inner = who.clone(),
+                Who::Only(inner) if inner.is_empty() => {}
+                Who::Only(inner) if inner.is_disjoint(names) => return Some(path.clone()),
+                Who::Only(inner) => inner.retain(|name| names.contains(name)),
             }
-            false
-        });
+        }
+        None
     }
 
     /// Says nothing more about it, nor about what is in it.
@@ -324,11 +326,14 @@ mod tests {
     #[test]
     fn a_folder_for_fewer_has_nothing_in_it_for_more() {
         let mut one = list("air: ~/a/\nair, mini: ~/a/x\nall: ~/a/y\nnobody: ~/a/z\nmini: ~/b\n");
-        one.narrow("a/", &only(&["air"]));
+        assert_eq!(one.narrow("a/", &only(&["air"])), None);
         assert_eq!(
             one,
-            list("air: ~/a/\nair: ~/a/x\nnobody: ~/a/z\nmini: ~/b\n")
+            list("air: ~/a/\nair: ~/a/x\nair: ~/a/y\nnobody: ~/a/z\nmini: ~/b\n")
         );
+        // Not for air, only as the folder is.
+        let mut one = list("air: ~/a/\nmini: ~/a/x\n");
+        assert_eq!(one.narrow("a/", &only(&["air"])), Some("a/x".to_string()));
     }
 
     #[test]
