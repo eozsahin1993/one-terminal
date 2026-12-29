@@ -145,7 +145,9 @@ The first version was a model in bash: a clone of the person's repo, with links 
 
 ## Checks
 
-`./check.sh`, before each push: the same as in CI, which runs its parts. It keeps what it needs in `target/`, and installs nothing.
+`./check.sh`, before each push. It keeps what it needs in `target/`, and installs nothing.
+
+**Before a pull request is handed over, `./check.sh` has passed on a Mac on its last commit, and the pull request names that commit.** A green CI doesn't say that: for pull requests and `main` it runs `lint`, `linux` and `secrets`, on Linux only, as GitHub rarely has a free Mac. Most tests need one. A release has the checks on every system that it's for: [release.md](release.md).
 
 | Part | What |
 |---|---|
@@ -153,6 +155,6 @@ The first version was a model in bash: a clone of the person's repo, with links 
 | `test` | all tests, with the real chezmoi, Neovim, starship, fzf and zoxide, in the versions in `packaging/tools.sh` |
 | `package` | what a release publishes, made from this machine's build. `install.sh` with it, in throwaway homes and against a stand-in for GitHub, also cut off at any line |
 | `secrets` | keys, home folders and addresses in every commit, and its message, that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
-| `linux` | on Linux only: what works there |
+| `linux` | on Linux only: the tests that work there |
 
 On Linux, all of it builds, and the tests of the core, of `one status` and of the layers pass. The others need a Mac: they use Terminal's settings (`plutil`, `PlistBuddy`), and macOS's `script` for a terminal.

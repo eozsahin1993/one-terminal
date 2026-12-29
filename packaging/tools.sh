@@ -23,6 +23,7 @@ gitleaks darwin-arm64  b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a
 gitleaks darwin-x86_64 dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709 gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_x64.tar.gz
 shellcheck darwin-arm64  c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307 koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.gz
 shellcheck darwin-x86_64 5d7d970bb3b1f4bbc085bb832931732628969873df9e13678cd0204ab540fc65 koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.x86_64.tar.gz
+shellcheck linux-x86_64  11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
 gitleaks linux-x86_64  551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
 '
 here=$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)

@@ -1,4 +1,5 @@
-# Builds, tests and prepares a release: docs/release.md. By hand on a branch, that is all.
+# Checks, builds and prepares a release: docs/release.md. By hand on a branch, that is all: it's also
+# how to have the checks on every system without a release.
 # On a version tag it also publishes, once the user has set the variable PUBLISH and said yes to
 # the environment `release`.
 name: Release
@@ -34,13 +35,29 @@ jobs:
       - id: read
         run: echo "list=$(jq -c . packaging/targets.json)" >> "$GITHUB_OUTPUT"
 
+  # What of the checks works on Linux, which no release is for yet.
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: ./check.sh lint linux
+
   build:
     needs: targets
     strategy:
+      # If GitHub has no machine for one of them, the others still finish, and only that one runs again.
+      fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.targets.outputs.list) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # From when it has a machine: the wait for one doesn't count.
+    timeout-minutes: 60
     permissions:
       contents: read
     env:
@@ -49,8 +66,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
-      - run: ./check.sh test
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target "$TARGET" && rustup default stable
+      - run: ./check.sh lint test package
       - run: cargo build --release --locked --target "$TARGET"
       - run: |
           mkdir -p "built/$TARGET"
@@ -63,7 +80,7 @@ jobs:
           if-no-files-found: error
 
   prepare:
-    needs: build
+    needs: [linux, build]
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:

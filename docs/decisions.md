@@ -158,6 +158,11 @@ The core knows nothing about the operating system, so another one can be added w
 - The setup names a tool plainly; where a system calls it something else, a small table says so.
 - Tests also run the core on a second, pretend system, so the layers stay apart.
 
+## Checks
+
+- **Decided by the user:** for pull requests and `main`, GitHub runs them on Linux only, for speed. Those that need a Mac run with `./check.sh` on one of ours, before a merge.
+- **Decided by the user:** a release has them on every system that it's for, and on Linux as far as they work there. Nothing is published unless all are green. Not on Windows, as `one` doesn't run there.
+
 ## Learned from the bash model
 
 - Terminal lets only its own windows change a profile that it already has, an open window, or which profile new windows get: not a process inside herdr.
