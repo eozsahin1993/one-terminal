@@ -103,7 +103,7 @@ impl App for Terminal {
     }
 
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took> {
-        if reaches_past_home() {
+        if reaches_past_home(&["defaults", "open", "osascript"]) {
             return Ok(Took::new(
                 "left as it is: HOME isn't your own home folder, and Terminal's settings don't go by it",
             ));
@@ -191,28 +191,33 @@ impl App for Terminal {
     }
 }
 
-/// Would this change the settings of someone who only tries `one` in another home folder? macOS's
+/// Would these change something of someone who only tries `one` in another home folder? macOS's
 /// programs go by the account, whatever HOME says. Stand-ins for all of them are fine.
-fn reaches_past_home() -> bool {
-    if !finds_macos_own(env::var_os("PATH"), WITHOUT_PATH) {
-        return false;
-    }
-    let real = |home: PathBuf| home.canonicalize().ok();
-    let home = env::var_os("HOME").map(PathBuf::from).and_then(real);
-    home.is_none() || home != account_home().and_then(real)
+pub(super) fn reaches_past_home(programs: &[&str]) -> bool {
+    finds_macos_own(programs, env::var_os("PATH"), WITHOUT_PATH) && !is_own_home()
 }
 
-/// Is one of the three that change Terminal macOS's own, and no stand-in? `without`: where they are
-/// looked for if there is no PATH.
-fn finds_macos_own(path: Option<OsString>, without: &str) -> bool {
+/// Is HOME the home folder of this account?
+pub(super) fn is_own_home() -> bool {
+    let real = |home: PathBuf| home.canonicalize().ok();
+    let home = env::var_os("HOME").map(PathBuf::from).and_then(real);
+    home.is_some() && home == account_home().and_then(real)
+}
+
+/// Is one of them macOS's own, and no stand-in? `without`: where they are looked for if there is no
+/// PATH.
+fn finds_macos_own(programs: &[&str], path: Option<OsString>, without: &str) -> bool {
     let path = path.unwrap_or_else(|| without.into());
-    ["defaults", "open", "osascript"].iter().any(|program| {
+    programs.iter().any(|program| {
         env::split_paths(&path)
             .map(|folder| folder.join(program))
             .find(|file| file.is_file())
             .and_then(|file| file.canonicalize().ok())
             // Not only /usr/bin itself, so that a test can try this with stand-ins.
-            .is_some_and(|file| file.ends_with(Path::new("usr/bin").join(program)))
+            .is_some_and(|file| {
+                file.ends_with(Path::new("usr/bin").join(program))
+                    || file == Path::new("/bin").join(program)
+            })
     })
 }
 
@@ -474,14 +479,17 @@ mod tests {
             fs::write(folder.join("open"), "").unwrap();
         }
         let (macos, other) = (macos.to_str().unwrap(), other.to_str().unwrap());
-        assert!(finds_macos_own(None, macos));
-        assert!(finds_macos_own(Some(macos.into()), ""));
+        let programs = ["defaults", "open", "osascript"];
+        assert!(finds_macos_own(&programs, None, macos));
+        assert!(finds_macos_own(&programs, Some(macos.into()), ""));
+        assert!(finds_macos_own(&["ps", "kill"], Some("/bin".into()), ""));
         // A stand-in that comes first is the one that runs.
         assert!(!finds_macos_own(
+            &programs,
             Some(format!("{other}:{macos}").into()),
             macos
         ));
-        assert!(!finds_macos_own(Some(other.into()), macos));
+        assert!(!finds_macos_own(&programs, Some(other.into()), macos));
         fs::remove_dir_all(&root).unwrap();
         assert!(env::split_paths(WITHOUT_PATH).any(|folder| folder == Path::new("/usr/bin")));
     }

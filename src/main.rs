@@ -7,7 +7,7 @@ use one_terminal::apps::{Claude, Herdr, Neovim};
 use one_terminal::core::{
     App, Person, Setup, Status, Syncing, Yes, first_version, list, status, switch, themes_json,
 };
-use one_terminal::system::{Mac, Terminal};
+use one_terminal::system::{Ghostty, Mac, Terminal};
 
 const HELP: &str = "\
 one init            sets this machine up: tools, settings and theme. It shows it first, and asks
@@ -125,7 +125,8 @@ fn with_apps<T>(setup: &Setup, run: impl FnOnce(&[&dyn App]) -> T) -> T {
     let terminal = Terminal::here(setup);
     let (herdr, claude) = (Herdr::in_home(&setup.home), Claude::in_home(&setup.home));
     let neovim = Neovim::in_home(&setup.home, setup);
-    run(&[&herdr, &terminal, &neovim, &claude])
+    let ghostty = Ghostty::here(setup);
+    run(&[&herdr, &terminal, &ghostty, &neovim, &claude])
 }
 
 /// The person at the terminal.

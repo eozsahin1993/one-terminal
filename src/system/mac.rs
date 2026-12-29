@@ -6,6 +6,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::ghostty;
 use super::terminal::{FONT, FONT_TOOL};
 use super::unix;
 use crate::core::{Access, Need, System};
@@ -142,6 +143,7 @@ impl System for Mac {
             .any(|kind| self.homebrew().join(kind).join(installed).exists())
             || has_program(tool)
             || (tool == FONT_TOOL && has_font_file())
+            || (tool == ghostty::TOOL && ghostty::app().is_some())
     }
 
     fn installer(&self) -> &'static str {

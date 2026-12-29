@@ -38,6 +38,12 @@ pub trait App {
 
     fn name(&self) -> &'static str;
 
+    /// Is it on this machine? If not, nothing is said about it. An app that comes with `one` always
+    /// is.
+    fn is_here(&self, _system: &dyn System) -> bool {
+        true
+    }
+
     /// Makes the theme this app's. Changes nothing that is the person's own without keeping it.
     fn take(&self, theme: &Theme, system: &dyn System) -> io::Result<Took>;
 
@@ -50,6 +56,11 @@ pub trait App {
     /// Where that file usually is, from the home folder. It's shared under this name.
     fn place(&self) -> Option<&'static str> {
         None
+    }
+
+    /// Is this one of its settings files, from the home folder?
+    fn reads(&self, path: &str) -> bool {
+        self.place() == Some(path)
     }
 
     /// Is there a theme in this text that isn't one of ours? Then it's not to be lost.
@@ -149,6 +160,7 @@ pub fn switch(
         },
         apps: apps
             .iter()
+            .filter(|app| app.is_here(system))
             .map(|app| (app.name(), app.take(&theme, system)))
             .collect(),
     })

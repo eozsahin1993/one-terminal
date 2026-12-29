@@ -1,0 +1,6 @@
+# Your Ghostty settings. What you change here goes to your other machines with the next `one push`.
+# All that there is: https://ghostty.org/docs/config/reference
+# After a change: Cmd-Shift-, in Ghostty has the open windows take it.
+
+# The colors from `one theme`. Everything that you set here wins over them.
+theme = one-terminal

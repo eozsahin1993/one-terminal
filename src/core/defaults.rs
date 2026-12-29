@@ -18,6 +18,11 @@ pub const SKILL_FOLDER: &str = ".local/share/one/defaults/skills/one";
 pub const CO_HERDR: &str = ".config/heel/settings.md";
 pub const CO_HERDR_BEFORE: &str = ".claude/co-herdr/settings.md";
 
+/// Ghostty's settings. See `system::Ghostty` for the other places that they can be in.
+pub const GHOSTTY: &str = ".config/ghostty/config.ghostty";
+/// The one that Ghostty starts itself if there is none at all, with nothing but comments in it.
+pub const GHOSTTYS_OWN: &str = "Library/Application Support/com.mitchellh.ghostty/config.ghostty";
+
 /// A file that comes with `one`. `path` starts at the home folder.
 #[derive(Debug, PartialEq)]
 pub struct File {
@@ -31,6 +36,8 @@ pub struct Start {
     pub file: File,
     /// If one of these is there, they have settings of their own for this, and don't get ours.
     pub unless: &'static [&'static str],
+    /// Only where this tool is, which not every machine has.
+    pub needs: Option<&'static str>,
 }
 
 macro_rules! ours {
@@ -53,12 +60,16 @@ macro_rules! skill {
 
 macro_rules! start {
     ($path:literal, unless $($unless:literal),+) => {
+        start!($path, needs None, unless $($unless),+)
+    };
+    ($path:literal, needs $needs:expr, unless $($unless:literal),+) => {
         Start {
             file: File {
                 path: $path,
                 text: include_str!(concat!("../../defaults/home/", $path)),
             },
             unless: &[$($unless),+],
+            needs: $needs,
         }
     };
 }
@@ -103,6 +114,15 @@ pub const SKILL: &[File] = &[
 pub const STARTS: &[Start] = &[
     start!(".config/btop/btop.conf", unless ".config/btop/btop.conf"),
     start!(".config/fastfetch/config.jsonc", unless ".config/fastfetch/config.jsonc"),
+    // The last that Ghostty reads is the first here: the one that wins.
+    start!(
+        ".config/ghostty/config.ghostty",
+        needs Some("ghostty"),
+        unless "Library/Application Support/com.mitchellh.ghostty/config.ghostty",
+        "Library/Application Support/com.mitchellh.ghostty/config",
+        ".config/ghostty/config.ghostty",
+        ".config/ghostty/config"
+    ),
     start!(".config/git/config", unless ".config/git/config"),
     // See `co_herdrs`. The last is its first place: its installer would take ours over what is there.
     start!(
@@ -275,6 +295,15 @@ pub fn place(home: &Path, start: &Start) -> &'static str {
     }
 }
 
+/// Is there such a file, with nothing but empty lines and comments in it?
+pub fn is_blank(file: &Path) -> bool {
+    fs::read(file).is_ok_and(|text| {
+        let text = String::from_utf8_lossy(&text);
+        let mut lines = text.lines().map(str::trim);
+        lines.all(|line| line.is_empty() || line.starts_with('#'))
+    })
+}
+
 /// Has the person something of their own for this, and what?
 pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
     let has = |path: &&'static str| {
@@ -290,7 +319,8 @@ pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
                 && about.is_file()
                 && fs::read(&full).is_ok_and(|text| text == other.file.text.as_bytes())
         });
-        !empty && !started
+        let blank = *path == GHOSTTYS_OWN && is_blank(&full);
+        !empty && !started && !blank
     };
     start.unless.iter().find(|path| has(path)).copied()
 }

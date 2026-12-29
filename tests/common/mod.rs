@@ -100,6 +100,17 @@ END"#,
         for profile; do :; done
         case $* in *"set default settings"*) echo "$profile" >"$ROOT/terminal-has" ;; esac"#,
     ),
+    // What runs: lines in the file `running`, as `ps` has them. What `args-<number>` has is what a
+    // program was started with.
+    (
+        "ps",
+        r#"case "$*" in
+          "-xo pid=,etime=,comm=") cat "$ROOT/running" 2>/dev/null || : ;;
+          "-o args= -p "*) cat "$ROOT/args-$4" 2>/dev/null || : ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
+    ("kill", ""),
     (
         "defaults",
         r#"[ "$2" = com.apple.Terminal ] || exit 9
@@ -403,6 +414,7 @@ impl Machine {
         }
         let missing = STARTS
             .iter()
+            .filter(|start| start.needs.is_none())
             .filter(|start| !start.unless.iter().any(|path| self.home(path).exists()));
         for start in missing.collect::<Vec<_>>() {
             write(&self.home(start.file.path), start.file.text);

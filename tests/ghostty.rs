@@ -1,0 +1,394 @@
+//! Ghostty, which is only on some machines. Nothing here looks for the real one, or tells it anything.
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::process::Output;
+
+use common::{Machine, write};
+
+const CONFIG: &str = ".config/ghostty/config.ghostty";
+const THEME: &str = ".config/ghostty/themes/one-terminal";
+const APPLE: &str = "Library/Application Support/com.mitchellh.ghostty";
+const LINE: &str = "theme = one-terminal\n";
+
+/// A machine that has it.
+fn with_ghostty() -> Machine {
+    let machine = Machine::new();
+    machine.install("ghostty");
+    machine
+}
+
+/// Puts an app of this version somewhere, and gives its program.
+fn app(machine: &Machine, folder: &str, version: &str) -> String {
+    let contents = machine.path(folder).join("Ghostty.app/Contents");
+    let info = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+         <key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>\n"
+    );
+    write(&contents.join("Info.plist"), &info);
+    let program = contents.join("MacOS/ghostty");
+    fs::create_dir_all(contents.join("MacOS")).unwrap();
+    // Something that has been there for longer than any test runs.
+    symlink("/bin/ls", &program).unwrap();
+    program.to_str().unwrap().to_string()
+}
+
+fn said(output: Output) -> String {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// What `one theme <name>` says about Ghostty, without the spaces before the lines after the first.
+fn switched(machine: &Machine, name: &str) -> String {
+    let all = said(machine.one(&["theme", name]));
+    let mut lines = all.lines().skip_while(|line| !line.starts_with("Ghostty "));
+    let first = lines.next().unwrap_or_default();
+    let more = lines.take_while(|line| line.starts_with(' '));
+    let lines: Vec<&str> = [first.trim_start_matches("Ghostty")]
+        .into_iter()
+        .chain(more)
+        .map(str::trim)
+        .collect();
+    lines.join("\n")
+}
+
+fn read(machine: &Machine, path: &str) -> String {
+    fs::read_to_string(machine.home(path)).unwrap()
+}
+
+/// The signals that were sent since the last time.
+fn told(machine: &Machine) -> Vec<String> {
+    let calls = machine.calls().into_iter();
+    calls.filter(|call| call.starts_with("kill")).collect()
+}
+
+#[test]
+fn without_it_nothing_is_said_or_written() {
+    let machine = Machine::new();
+    assert_eq!(switched(&machine, "nord"), "");
+    assert!(!machine.home(".config/ghostty").exists());
+}
+
+#[test]
+fn a_new_one_gets_a_config_and_the_theme() {
+    let machine = with_ghostty();
+    assert_eq!(switched(&machine, "nord"), "switched, from its next start");
+    assert!(read(&machine, CONFIG).ends_with(LINE));
+    let theme = read(&machine, THEME);
+    assert!(theme.contains("\nbackground = #2e3440\n"), "{theme}");
+    assert_eq!(theme.matches("\npalette = ").count(), 16);
+
+    assert_eq!(switched(&machine, "nord"), "has it already");
+    let config = read(&machine, CONFIG);
+    assert_eq!(
+        switched(&machine, "vesper"),
+        "switched, from its next start"
+    );
+    assert_ne!(read(&machine, THEME), theme);
+    assert_eq!(read(&machine, CONFIG), config);
+    assert_eq!(told(&machine), [""; 0]);
+}
+
+#[test]
+fn a_config_of_ones_own_gets_one_line() {
+    for path in [
+        ".config/ghostty/config",
+        CONFIG,
+        &format!("{APPLE}/config"),
+        &format!("{APPLE}/config.ghostty"),
+    ] {
+        let machine = with_ghostty();
+        let mine = "font-size = 15\ntheme = Dracula\nbackground = #000000";
+        write(&machine.home(path), mine);
+        let said = switched(&machine, "nord");
+        let file = machine.home(path);
+        assert_eq!(
+            said,
+            format!(
+                "switched, from its next start\n\
+                 {} has a new line at its end: theme = one-terminal\n\
+                 Take that out, and you have your own again: Dracula\n\
+                 What your own config sets stays: background",
+                file.display()
+            )
+        );
+        let now = read(&machine, path);
+        assert!(now.starts_with(&format!("{mine}\n\n#")), "{now}");
+        assert!(now.ends_with(&format!("\n{LINE}")), "{now}");
+        // No second config beside it: Ghostty would read both.
+        assert_eq!(machine.home(CONFIG).exists(), path == CONFIG);
+
+        switched(&machine, "vesper");
+        assert_eq!(read(&machine, path), now);
+    }
+}
+
+#[test]
+fn the_last_config_that_it_reads_gets_the_line() {
+    let machine = with_ghostty();
+    let last = format!("{APPLE}/config");
+    write(&machine.home(CONFIG), "theme = Dracula\n");
+    write(&machine.home(&last), "font-size = 15\n");
+    let said = switched(&machine, "nord");
+    assert!(said.ends_with("you have your own again: Dracula"), "{said}");
+    assert_eq!(read(&machine, CONFIG), "theme = Dracula\n");
+    assert!(read(&machine, &last).ends_with(LINE));
+}
+
+#[test]
+fn a_config_that_is_a_link_stays_one() {
+    let machine = with_ghostty();
+    write(&machine.home("dotfiles/ghostty"), "font-size = 15\n");
+    fs::create_dir_all(machine.home(".config/ghostty")).unwrap();
+    symlink(machine.home("dotfiles/ghostty"), machine.home(CONFIG)).unwrap();
+    switched(&machine, "nord");
+    assert!(machine.home(CONFIG).is_symlink());
+    assert!(read(&machine, "dotfiles/ghostty").ends_with(LINE));
+}
+
+#[test]
+fn whoever_takes_the_line_out_wants_it_so() {
+    let machine = with_ghostty();
+    switched(&machine, "nord");
+    write(&machine.home(CONFIG), "font-size = 15\n");
+    let said = switched(&machine, "vesper");
+    assert!(
+        said.starts_with("left as it is: this line isn't in "),
+        "{said}"
+    );
+    write(&machine.home(CONFIG), "theme = Dracula\n");
+    let said = switched(&machine, "nord");
+    assert!(said.contains("has a theme of its own, Dracula."), "{said}");
+    assert_eq!(read(&machine, CONFIG), "theme = Dracula\n");
+
+    // With the line it takes part again.
+    write(&machine.home(CONFIG), LINE);
+    assert_eq!(
+        switched(&machine, "vesper"),
+        "switched, from its next start"
+    );
+}
+
+#[test]
+fn a_theme_in_a_file_that_the_config_loads_stays() {
+    let machine = with_ghostty();
+    write(&machine.home(CONFIG), "config-file = ?\"more/colors\"\n");
+    let more = machine.home(".config/ghostty/more/colors");
+    write(&more, "theme = Dracula\n");
+    let said = switched(&machine, "nord");
+    assert_eq!(
+        said,
+        format!(
+            "left as it is: {} has a theme of its own, Dracula. For this one, write there: theme = one-terminal",
+            more.display()
+        )
+    );
+    assert!(!read(&machine, CONFIG).contains(LINE));
+}
+
+/// Ghostty makes one with only comments if there is none, and opens that from its menu.
+#[test]
+fn its_own_empty_config_makes_way() {
+    let machine = with_ghostty();
+    let its = format!("{APPLE}/config.ghostty");
+    write(
+        &machine.home(&its),
+        "# This is the configuration file\n\n# font-size = 13\n",
+    );
+    let said = switched(&machine, "nord");
+    assert!(said.contains("had only comments in it"), "{said}");
+    assert!(!machine.home(&its).exists());
+    assert!(machine.setup.state.join("kept/1").join(&its).is_file());
+    assert!(read(&machine, CONFIG).ends_with(LINE));
+
+    // Not if there is something in it.
+    write(&machine.home(&its), "font-size = 15\n");
+    switched(&machine, "vesper");
+    assert_eq!(read(&machine, &its), "font-size = 15\n");
+}
+
+#[test]
+fn open_windows_follow() {
+    let machine = with_ghostty();
+    let program = app(&machine, "my apps", "1.4.0");
+    let runs = |lines: &[String]| write(&machine.path("running"), &lines.join("\n"));
+    let other = "  12    02:00 /bin/zsh".to_string();
+    let (one, two) = (
+        format!("   34 1-02:03:04 {program}"),
+        format!("56    10:00 {program}"),
+    );
+    runs(&[other.clone(), one.clone()]);
+    write(&machine.path("args-34"), &format!("{program}\n"));
+    assert_eq!(switched(&machine, "nord"), "switched, open windows too");
+    assert_eq!(told(&machine), ["kill -USR2 34"]);
+    // Nothing new, so nothing to read again.
+    assert_eq!(switched(&machine, "nord"), "has it already");
+    assert_eq!(told(&machine), [""; 0]);
+
+    // One that is asked to list its fonts, say, would end at that.
+    runs(&[other.clone(), one.clone(), two.clone()]);
+    write(
+        &machine.path("args-56"),
+        &format!("{program} +list-fonts\n"),
+    );
+    assert_eq!(switched(&machine, "vesper"), "switched, open windows too");
+    assert_eq!(told(&machine), ["kill -USR2 34"]);
+
+    // So would one that is only starting, or that is older than what is there by now.
+    runs(&[one.clone(), format!("78    00:01 {program}")]);
+    assert_eq!(switched(&machine, "nord"), "switched, from its next start");
+    assert_eq!(told(&machine), [""; 0]);
+    fs::remove_file(&program).unwrap();
+    write(std::path::Path::new(&program), "");
+    runs(&[one]);
+    assert_eq!(
+        switched(&machine, "vesper"),
+        "switched, from its next start"
+    );
+    assert_eq!(told(&machine), [""; 0]);
+}
+
+#[test]
+fn an_old_one_is_left_alone() {
+    let machine = with_ghostty();
+    let program = app(&machine, "home/Applications", "1.1.3");
+    let runs = format!("34    10:00 {program}\n");
+    write(&machine.path("running"), &runs);
+    assert_eq!(
+        switched(&machine, "nord"),
+        "left as it is: it's older than version 1.3. After an update: one theme nord"
+    );
+    assert!(!machine.home(".config/ghostty").exists());
+
+    // One that runs from somewhere else, while the one that is used is new.
+    fs::remove_dir_all(machine.home("Applications")).unwrap();
+    app(&machine, "home/Applications", "1.4.0");
+    let old = app(&machine, "old", "1.1.3");
+    write(&machine.path("running"), &format!("34    10:00 {old}\n"));
+    assert_eq!(switched(&machine, "nord"), "switched, from its next start");
+    assert_eq!(told(&machine), [""; 0]);
+}
+
+#[test]
+fn one_that_was_put_there_by_hand_counts() {
+    let machine = Machine::new();
+    app(&machine, "home/Applications", "1.4.0");
+    assert_eq!(switched(&machine, "nord"), "switched, from its next start");
+}
+
+fn typed(machine: &Machine, args: &[&str], answers: &str) -> String {
+    let (shown, code) = machine.typed(args, answers);
+    assert_eq!(code, 0, "{shown}");
+    shown
+}
+
+#[test]
+fn init_does_it_too_and_says_how_to_undo_it() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let shown = typed(&machine, &["init"], "y\nn\n");
+    let undo = read(&machine, ".local/state/one/undo");
+    for said in [shown, undo] {
+        assert!(
+            !said.contains("Ghostty") && !said.contains("/ghostty"),
+            "{said}"
+        );
+    }
+
+    // It came later. Its own config, which has nothing in it, doesn't count.
+    machine.install("ghostty");
+    let its = format!("{APPLE}/config.ghostty");
+    write(&machine.home(&its), "# nothing\n");
+    let shown = typed(&machine, &["init"], "y\nn\n");
+    assert!(
+        shown.contains("new files  ~/.config/ghostty/config.ghostty."),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("in herdr, Terminal, Ghostty, Neovim"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Ghostty      switched, from its next start"),
+        "{shown}"
+    );
+    assert!(machine.home(THEME).is_file());
+    assert!(!machine.home(&its).exists());
+    let undo = read(&machine, ".local/state/one/undo");
+    assert!(
+        undo.contains("\nrm ~/.config/ghostty/config.ghostty\n"),
+        "{undo}"
+    );
+    assert!(
+        undo.contains(machine.home(THEME).to_str().unwrap()),
+        "{undo}"
+    );
+    let shown = typed(&machine, &["init"], "n\n");
+    assert!(shown.contains("set up already"), "{shown}");
+}
+
+#[test]
+fn init_says_that_a_config_of_ones_own_stays() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    machine.install("ghostty");
+    let own = format!("{APPLE}/config");
+    write(&machine.home(&own), "theme = Dracula\n");
+    let shown = typed(&machine, &["init"], "y\nn\n");
+    let words: Vec<&str> = shown.split_whitespace().collect();
+    let stays = format!("stay as is ~/{own} (but its colors)");
+    assert!(words.join(" ").contains(&stays), "{shown}");
+    assert!(read(&machine, &own).starts_with("theme = Dracula\n"));
+    assert!(read(&machine, &own).ends_with(LINE));
+    let undo = read(&machine, ".local/state/one/undo");
+    let way = format!(
+        "Ghostty's: take out the line \"theme = one-terminal\" from {}, and delete {}",
+        machine.home(&own).display(),
+        machine.home(THEME).display()
+    );
+    assert!(undo.contains(&way), "{undo}");
+}
+
+#[test]
+fn what_is_set_in_it_syncs() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.install("ghostty");
+    first.github_repo("me");
+    let shown = typed(&first, &["init", "me"], "y\nn\ny\n");
+    assert!(!shown.contains("config.ghostty  "), "{shown}");
+    let mut others = [Machine::blank().unwrap(), Machine::blank().unwrap()];
+    others[0].install("ghostty");
+    for other in &mut others {
+        other.share_github(&first);
+        typed(other, &["init", "me"], "y\nn\n");
+    }
+    assert!(others[0].home(CONFIG).is_file());
+    assert!(!others[1].home(CONFIG).exists(), "without Ghostty");
+
+    let mine = read(&first, CONFIG) + "font-size = 15\n";
+    write(&first.home(CONFIG), &mine);
+    let shown = typed(&first, &["push"], "y\n");
+    assert!(shown.contains("font-size = 15"), "{shown}");
+    let program = app(&others[0], "apps", "1.4.0");
+    write(
+        &others[0].path("running"),
+        &format!("34    10:00 {program}\n"),
+    );
+    told(&others[0]);
+    for other in &others {
+        typed(other, &["pull"], "y\n");
+        assert_eq!(read(other, CONFIG), mine);
+        // Or else Ghostty would find an error in it, also if it's installed only later.
+        assert!(other.home(THEME).is_file());
+    }
+    assert_eq!(told(&others[0]), ["kill -USR2 34"]);
+    // Nothing of the theme itself.
+    let shown = typed(&others[1], &["push"], "");
+    assert!(shown.contains("nothing to send"), "{shown}");
+}

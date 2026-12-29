@@ -21,7 +21,7 @@ pub(crate) fn on_path(program: &str) -> bool {
 }
 
 /// Writes a file in one go: a stop halfway leaves the old one. A link stays a link.
-fn write(file: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write(file: &Path, text: &str) -> io::Result<()> {
     let real = match file.canonicalize() {
         Ok(real) => real,
         Err(_) => {

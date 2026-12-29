@@ -545,6 +545,7 @@ impl Syncing<'_> {
         if self.setup.home.join(path).is_dir()
             || self.live(path, None)?.is_some()
             || path == THEME
+            || start.needs.is_some_and(|tool| !self.system.has(tool))
             || instead.is_some_and(|path| path.symlink_metadata().is_ok())
         {
             return Ok(());
@@ -1148,7 +1149,7 @@ impl Syncing<'_> {
 
     /// The app that writes the theme into this file.
     fn app(&self, path: &str) -> Option<&dyn App> {
-        let app = self.apps.iter().find(|app| app.place() == Some(path));
+        let app = self.apps.iter().find(|app| app.reads(path));
         app.copied()
     }
 
@@ -1836,7 +1837,7 @@ impl Syncing<'_> {
             String::new()
         };
         for app in self.apps {
-            let its = |path: &&String| app.place() == Some(path.as_str());
+            let its = |path: &&String| app.reads(path);
             if let Some(path) = full.keys().find(its) {
                 if !from.contains_key(path) {
                     self.give_theme(*app);
