@@ -40,6 +40,13 @@ impl Font {
             .expect("it's a choice"))
     }
 
+    /// What programs call it that don't go by the name of one of its styles. The file is named after
+    /// it.
+    pub fn family(&self) -> String {
+        let (name, _) = self.file.split_once("NerdFont").unwrap_or((self.title, ""));
+        format!("{name} Nerd Font")
+    }
+
     /// The one that this tool brings.
     pub fn of(tool: &str) -> Option<Font> {
         Font::all().find(|font| font.tool == tool)
@@ -150,5 +157,6 @@ mod tests {
             assert!(!title.ends_with(|c: char| c.is_ascii_digit()), "{title}");
         }
         assert_eq!(Font::default().tool, "jetbrains-mono-nerd-font");
+        assert_eq!(Font::default().family(), "JetBrainsMono Nerd Font");
     }
 }

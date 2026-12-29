@@ -140,6 +140,17 @@ END"#,
         for profile; do :; done
         case $* in *"set default settings"*) echo "$profile" >"$ROOT/terminal-has" ;; esac"#,
     ),
+    // What runs: lines in the file `running`, as `ps` has them. What `args-<number>` has is what a
+    // program was started with.
+    (
+        "ps",
+        r#"case "$*" in
+          "-xo pid=,etime=,comm=") cat "$ROOT/running" 2>/dev/null || : ;;
+          "-o args= -p "*) cat "$ROOT/args-$4" 2>/dev/null || : ;;
+          *) exit 9 ;;
+        esac"#,
+    ),
+    ("kill", ""),
     (
         "defaults",
         r#"[ "$2" = com.apple.Terminal ] || exit 9
@@ -442,14 +453,16 @@ impl Machine {
         self.command(args).output().unwrap()
     }
 
-    /// Puts the settings that come with `one` in place, as `one init` will.
+    /// Puts the settings that come with `one` in place, as `one init` will for someone who stays with
+    /// Apple's Terminal.
     pub fn with_defaults(self) -> Self {
         for file in OURS {
             write(&self.home(file.path), file.text);
         }
         let missing = STARTS
             .iter()
-            .filter(|start| start.is_for(Editor::chosen(None)))
+            .filter(|start| start.needs.is_none() && start.is_for(Editor::chosen(None)))
+            .filter(|start| start.file.path != one_terminal::core::TERMINAL.path)
             .filter(|start| !start.unless.iter().any(|path| self.home(path).exists()));
         for start in missing.collect::<Vec<_>>() {
             write(&self.home(start.file.path), start.file.text);
@@ -632,14 +645,21 @@ impl Drop for Machine {
 
 /// Reads until `one` asks something. False if it ends without that.
 pub fn wait_for_question(one: &mut Child, shown: &mut Vec<u8>) -> bool {
-    wait_for(one, "[y/n] ", shown)
+    wait_for_one_of(one, &["[y/n] ", "[y/n/a] "], shown)
 }
 
 /// Reads until `one` shows this. False if it ends without that.
 pub fn wait_for(one: &mut Child, text: &str, shown: &mut Vec<u8>) -> bool {
+    wait_for_one_of(one, &[text], shown)
+}
+
+fn wait_for_one_of(one: &mut Child, ends: &[&str], shown: &mut Vec<u8>) -> bool {
     let start = shown.len();
     let mut byte = [0];
-    while !shown[start..].ends_with(text.as_bytes()) {
+    while !ends
+        .iter()
+        .any(|end| shown[start..].ends_with(end.as_bytes()))
+    {
         if one.stdout.as_mut().unwrap().read(&mut byte).unwrap() == 0 {
             return false;
         }

@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use super::part::{EDITOR, FONT, PROMPT, Part, SHARED, SIZE, THEME};
+use super::part::{EDITOR, FONT, PROMPT, Part, SHARED, SIZE, TERMINAL, THEME};
 use super::sync::not_as_root;
 use super::{
     Editor, Font, Person, Setup, Syncing, System, Theme, editor, first_version, plain, prompt,
@@ -89,9 +89,29 @@ pub trait App {
 
     fn name(&self) -> &'static str;
 
+    /// The tool that brings it, if not every machine has the app.
+    fn tool(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Is it on this machine, and in use? If not, it's left alone, and nothing is said about it.
-    fn is_here(&self, _system: &dyn System) -> bool {
-        true
+    fn is_here(&self, system: &dyn System) -> bool {
+        self.tool().is_none_or(|tool| system.has(tool))
+    }
+
+    /// Which choice of `one terminal` it is, if it's one.
+    fn terminal(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// For a terminal app: does `one` run in one of its windows?
+    fn inside(&self) -> bool {
+        false
+    }
+
+    /// For a terminal app: how to open it, for the person. None if they are in it.
+    fn opens(&self) -> Option<&'static str> {
+        None
     }
 
     /// Which editors it is, if it's one: then a switch to one of those gives it its colors.
@@ -116,6 +136,11 @@ pub trait App {
     /// Where that file usually is, from the home folder. It's shared under this name.
     fn place(&self) -> Option<&'static str> {
         None
+    }
+
+    /// Is this one of its settings files, from the home folder?
+    fn reads(&self, path: &str) -> bool {
+        self.place() == Some(path)
     }
 
     /// Is there a theme in this text that isn't one of ours? Then it's not to be lost.
@@ -143,6 +168,11 @@ pub trait App {
     /// for new windows: the lines for a shell that put the last such choice back.
     fn own_choice(&self) -> Option<String> {
         None
+    }
+
+    /// Its settings just came from another machine, for the first time.
+    fn came(&self) -> io::Result<()> {
+        Ok(())
     }
 
     /// Has the app take what is new in that file, if it's running.
@@ -179,7 +209,7 @@ pub struct Switched {
     to: String,
     apps: Vec<(&'static str, io::Result<Took>)>,
     /// What else there is to say, a line each.
-    more: Vec<String>,
+    pub(super) more: Vec<String>,
 }
 
 impl Switched {
@@ -213,6 +243,8 @@ impl Syncing<'_> {
             switch_font(setup, system, apps, person, name)
         } else if *part == EDITOR {
             self.switch_editor(person, name)
+        } else if *part == TERMINAL {
+            self.switch_terminal(person, name)
         } else {
             switch(part, setup, system, apps, name)
         }
@@ -293,7 +325,10 @@ fn give(
         editor = Some(Editor::here(setup)?.name);
         more = editor::notes(setup)?;
     }
-    let has_font = parts.contains(&&FONT) || parts.contains(&&SIZE);
+    // Only a terminal app has the font, and a new one gets all of it.
+    let has_font = [&FONT, &SIZE, &TERMINAL]
+        .iter()
+        .any(|part| parts.contains(part));
     let has_all = |app: &dyn App| parts.contains(&&THEME) || (has_font && app.has_font());
     let is_editor = |app: &dyn App| editor.is_some_and(|name| app.editors().contains(&name));
     let shows = |app: &&&dyn App| app.is_here(system) && (has_all(**app) || is_editor(**app));

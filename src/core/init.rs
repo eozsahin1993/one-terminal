@@ -18,10 +18,12 @@ use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::first_version::{self, First};
 use super::git::{Git, Public, SERVER};
 use super::look::switch;
-use super::part::{Choice, EDITOR, PARTS, SHARED, THEME};
+use super::part::{APPLES, Choice, EDITOR, PARTS, Part, SHARED, TERMINAL, THEME};
 use super::plain;
 use super::setup::entries;
-use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, Yes, at, write_whole};
+use super::sync::{
+    Answer, BASE, CO_HERDR, Incoming, Missing, Person, Syncing, Yes, at, write_whole,
+};
 use super::zshrc::{self, Zshrc};
 use super::{App, Editor, Need, Setup};
 
@@ -40,7 +42,7 @@ const CO_HERDR_CODE: &str = "https://github.com/eozsahin1993/herdr-heel";
 const SKILL_LINK: &str = ".claude/skills/one";
 
 /// In the state folder: what `one init` did, and how to undo it.
-const UNDO: &str = "undo";
+pub(super) const UNDO: &str = "undo";
 const NEOVIMS: &str = ".config/nvim/init.lua";
 /// What Neovim makes with that file, by itself: its plugins, above all.
 const NEOVIMS_OWN: [&str; 4] = [
@@ -149,6 +151,8 @@ impl Syncing<'_> {
         got: bool,
         lock: fs::File,
     ) -> io::Result<()> {
+        // What a setup has that they are to join later isn't known yet, so nothing is picked for it.
+        let mut picks = true;
         if address.is_some()
             && !self.setup.is_shared()
             && let Some(what) = self.cant_share()
@@ -158,6 +162,7 @@ impl Syncing<'_> {
                  have {what}: the same `one init` again\n\n"
             ))?;
             address = None;
+            picks = false;
         }
 
         let new = self.setup.repo.with_extension("new");
@@ -177,7 +182,14 @@ impl Syncing<'_> {
                 )));
             }
         }
-        let done = self.plan_and_do(person, &new, connects && address.is_some(), zshrc, got);
+        let done = self.plan_and_do(
+            person,
+            &new,
+            connects && address.is_some(),
+            zshrc,
+            got,
+            picks,
+        );
         remove(&new)?;
         let sends = done?;
         // `push` takes the lock itself.
@@ -200,6 +212,7 @@ impl Syncing<'_> {
         connects: bool,
         zshrc: &Path,
         got: bool,
+        picks: bool,
     ) -> io::Result<Option<&'static str>> {
         let setup = Setup {
             repo: if connects { new } else { &self.setup.repo }.to_path_buf(),
@@ -223,7 +236,7 @@ impl Syncing<'_> {
             person.say("nothing was changed. On each of the others first: one init\n")?;
             return Ok(None);
         }
-        let mut plan = self.plan(&repo, zshrc)?;
+        let mut plan = self.plan(&repo, zshrc, picks)?;
         let (shown, public) = match &repo {
             Repo::Setup(found, public) => (there.shown(found)?, *public),
             Repo::Empty(public) | Repo::First(public) => (String::new(), *public),
@@ -255,7 +268,19 @@ impl Syncing<'_> {
             } else {
                 "Your shared setup can hold commands that will run. Do all this?"
             };
-            if !person.ask(question)? {
+            let answer = if let Some(app) = plan.new_terminal(self.apps).map(App::name) {
+                person.ask_or(&format!(
+                    "{question} Or a: all but {app}, to stay with {APPLES}"
+                ))?
+            } else if person.ask(question)? {
+                Answer::Yes
+            } else {
+                Answer::No
+            };
+            if answer == Answer::Other {
+                plan = self.plan(&repo, zshrc, false)?;
+            }
+            if answer == Answer::No {
                 person.say(if got {
                     "nothing else was changed\n"
                 } else {
@@ -446,9 +471,16 @@ impl Syncing<'_> {
         Ok(Repo::Setup(Box::new(found), public))
     }
 
-    fn plan(&self, repo: &Repo, zshrc: &Path) -> io::Result<Plan> {
+    /// `picks`: may it pick a terminal app for them? It only does on a new machine, where nothing is
+    /// chosen yet, here or in a shared setup. All others stay with what they have.
+    fn plan(&self, repo: &Repo, zshrc: &Path, picks: bool) -> io::Result<Plan> {
         let setup = self.setup;
         let first = self.first_version(zshrc)?;
+        let picks = picks
+            && first.is_none()
+            && matches!(repo, Repo::None | Repo::Empty(_))
+            && setup.choice(&THEME)?.now().is_none()
+            && setup.choice(&TERMINAL)?.now().is_none();
         let section = zshrc::look(zshrc, &setup.home, self.system)?;
         if let (Some(_), Zshrc::Leave(why)) = (&first, &section) {
             return Err(io::Error::other(format!(
@@ -472,6 +504,13 @@ impl Syncing<'_> {
             (choice, _) => choice.now().map(String::from),
         };
         let editor = Editor::chosen(editor.as_deref());
+        if picks {
+            for tool in TERMINAL.tools(start_of(&TERMINAL)) {
+                if !self.system.has(tool) && !missing.tools.iter().any(|other| other == tool) {
+                    missing.tools.push(tool.to_string());
+                }
+            }
+        }
         let comes = &comes.unwrap_or_default();
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
@@ -490,6 +529,9 @@ impl Syncing<'_> {
         let mut starts = Vec::new();
         for start in STARTS {
             let path = start.file.path;
+            if path == TERMINAL.path && !picks {
+                continue;
+            }
             // What the first version has there, or ours in its place
             if let Some(takes) = first.as_ref().and_then(|first| first.takes_start(path)) {
                 if takes {
@@ -500,6 +542,13 @@ impl Syncing<'_> {
             if comes_with(start, comes)
                 || !start.is_for(editor)
                 || (is_co_herdrs(start) && no_co_herdr)
+            {
+                continue;
+            }
+            let comes_now = |tool| missing.tools.iter().any(|other| other == tool);
+            if start
+                .needs
+                .is_some_and(|tool| !self.system.has(tool) && !comes_now(tool))
             {
                 continue;
             }
@@ -540,8 +589,11 @@ impl Syncing<'_> {
                 chosen.shared.or(start).map(|theme| (theme, false))
             }
         };
-        // An editor whose settings start now has no colors yet.
+        // A file that `one` starts may name the theme, and an editor whose settings start now has no
+        // colors yet.
+        let starts_one = |app: &&dyn App| starts.iter().any(|start| app.reads(start.file.path));
         let again = !missing.tools.is_empty()
+            || self.apps.iter().any(starts_one)
             || starts.iter().any(|start| !start.editors.is_empty())
             || !self.undo_has(COLORS)?
             || setup.state.join(THEME_BEGUN).exists();
@@ -582,6 +634,20 @@ impl Syncing<'_> {
                     self.system.installer()
                 ),
             );
+        }
+        let picked = plan.new_terminal(self.apps);
+        let waits = |app: &dyn App| plan.later.iter().any(|tool| app.tool() == Some(tool));
+        if let Some(app) = picked {
+            let (name, when) = (app.name(), "once it's installed. Until then");
+            let text = if waits(app) {
+                format!("{name}, {when} {APPLES} has it all. To stay with that one: answer a")
+            } else {
+                format!(
+                    "{name}, for your windows from now on. {APPLES} is still there. To stay with that \
+                     one: answer a"
+                )
+            };
+            line("terminal", &text);
         }
         if !plan.later.is_empty() {
             line(
@@ -640,7 +706,17 @@ impl Syncing<'_> {
             );
         }
         if let Some((theme, _)) = plan.theme.as_ref().filter(|_| plan.first.is_none()) {
-            let apps: Vec<&str> = self.apps_to_color().iter().map(|app| app.name()).collect();
+            let apps = self.apps_to_color();
+            let apps = apps.iter().filter(|app| {
+                let comes = |start: &&Start| app.reads(start.file.path);
+                // Unless they are in it, a terminal app that isn't picked is left alone.
+                let left = picked.is_some_and(|picked| {
+                    !waits(picked) && app.terminal().is_some() && app.name() != picked.name()
+                });
+                (app.is_here(self.system) && (!left || app.inside()))
+                    || plan.starts.iter().any(comes)
+            });
+            let apps: Vec<&str> = apps.map(|app| app.name()).collect();
             line(
                 "colors",
                 &format!(
@@ -869,19 +945,18 @@ impl Syncing<'_> {
         }
         if !done.failed.is_empty() {
             return Err(io::Error::other(format!(
-                "this didn't work: {}. All else is done.\nTo go on: one init",
-                visible(&done.failed.join(", "))
+                "this didn't work: {}. All else is done.\nTo go on: one init{}",
+                visible(&done.failed.join(", ")),
+                self.without_terminal(&done.failed)?
             )));
         }
         if done.later.is_empty() {
-            person.say(&if matches!(section, Zshrc::Leave(_)) {
-                format!(
-                    "Done, but for {short}. Once the lines above are in it, a new terminal window has \
-                     it all.\n"
-                )
+            let done = if matches!(section, Zshrc::Leave(_)) {
+                format!("Done, but for {short}. First put the lines above in it.")
             } else {
-                "Done. A new terminal window has it all.\n".to_string()
-            })?;
+                "Done.".to_string()
+            };
+            person.say(&format!("{done} {}", self.where_to_go_on()?))?;
         } else {
             person.say(&format!(
                 "Done, but for what isn't installed: {}. It all works without them, with less in it. {}\n",
@@ -1172,7 +1247,7 @@ impl Syncing<'_> {
         fs::rename(&new, &file).map_err(|error| at(&file, error))
     }
 
-    fn undo_has(&self, title: &str) -> io::Result<bool> {
+    pub(super) fn undo_has(&self, title: &str) -> io::Result<bool> {
         match fs::read_to_string(self.setup.state.join(UNDO)) {
             Ok(text) => Ok(text.contains(&format!("\n{title}\n"))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
@@ -1230,6 +1305,10 @@ impl Person for Listening<'_> {
     fn ask(&mut self, question: &str) -> io::Result<bool> {
         self.person.ask(question)
     }
+
+    fn ask_or(&mut self, question: &str) -> io::Result<Answer> {
+        self.person.ask_or(question)
+    }
 }
 
 struct Outcome {
@@ -1243,6 +1322,14 @@ struct Outcome {
 }
 
 impl Plan {
+    /// The terminal app that this picks for them, if it does.
+    fn new_terminal<'a>(&self, apps: &[&'a dyn App]) -> Option<&'a dyn App> {
+        let mut starts = self.starts.iter();
+        starts.find(|start| start.file.path == TERMINAL.path)?;
+        let name = start_of(&TERMINAL);
+        apps.iter().find(|app| app.terminal() == name).copied()
+    }
+
     fn is_done(&self) -> bool {
         self.missing.tools.is_empty()
             && !self.ours
@@ -1252,6 +1339,12 @@ impl Plan {
             && !matches!(self.zshrc, Zshrc::Write(_))
             && self.first.is_none()
     }
+}
+
+/// What a new machine has of this part, if `one init` chooses for it.
+fn start_of(part: &Part) -> Option<&'static str> {
+    let start = STARTS.iter().find(|start| start.file.path == part.path)?;
+    Some(start.file.text.trim())
 }
 
 /// Does the shared setup bring this file, or one that a tool would read in its place?

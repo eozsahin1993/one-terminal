@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::part::THEME;
+use super::part::Part;
 use super::sync::{at, write_whole};
 use super::{Editor, Prompt, Setup, prompt};
 
@@ -19,6 +19,11 @@ pub const SKILL_FOLDER: &str = ".local/share/one/defaults/skills/one";
 pub const CO_HERDR: &str = ".config/heel/settings.md";
 pub const CO_HERDR_BEFORE: &str = ".claude/co-herdr/settings.md";
 
+/// Ghostty's settings. See `system::Ghostty` for the other places that they can be in.
+pub const GHOSTTY: &str = ".config/ghostty/config.ghostty";
+/// The one that Ghostty starts itself if there is none at all, with nothing but comments in it.
+pub const GHOSTTYS_OWN: &str = "Library/Application Support/com.mitchellh.ghostty/config.ghostty";
+
 /// A file that comes with `one`. `path` starts at the home folder.
 #[derive(Debug, PartialEq)]
 pub struct File {
@@ -32,6 +37,8 @@ pub struct Start {
     pub file: File,
     /// If one of these is there, they have settings of their own for this, and don't get ours.
     pub unless: &'static [&'static str],
+    /// Only where this tool is, which not every machine has.
+    pub needs: Option<&'static str>,
     /// If it's an editor's: which choices of one read it. Only a machine with one of those gets it.
     pub editors: &'static [&'static str],
 }
@@ -63,9 +70,15 @@ macro_rules! skill {
 
 macro_rules! start {
     ($path:literal, unless $($unless:literal),+) => {
-        start!($path, for editors [], unless $($unless),+)
+        start!($path, needs None, for editors [], unless $($unless),+)
+    };
+    ($path:literal, needs $needs:literal, unless $($unless:literal),+) => {
+        start!($path, needs Some($needs), for editors [], unless $($unless),+)
     };
     ($path:literal, for editors [$($editor:literal),*], unless $($unless:literal),+) => {
+        start!($path, needs None, for editors [$($editor),*], unless $($unless),+)
+    };
+    ($path:literal, needs $needs:expr, for editors [$($editor:literal),*], unless $($unless:literal),+) => {
         Start {
             file: File {
                 path: $path,
@@ -73,6 +86,7 @@ macro_rules! start {
             },
             unless: &[$($unless),+],
             editors: &[$($editor),*],
+            needs: $needs,
         }
     };
 }
@@ -112,6 +126,7 @@ pub const SKILL: &[File] = &[
     skill!("fonts.md"),
     skill!("settings.md"),
     skill!("sync.md"),
+    skill!("terminals.md"),
     skill!("themes.md"),
 ];
 
@@ -121,6 +136,15 @@ pub const SKILL: &[File] = &[
 pub const STARTS: &[Start] = &[
     start!(".config/btop/btop.conf", unless ".config/btop/btop.conf"),
     start!(".config/fastfetch/config.jsonc", unless ".config/fastfetch/config.jsonc"),
+    // The last that Ghostty reads is the first here: the one that wins.
+    start!(
+        ".config/ghostty/config.ghostty",
+        needs "ghostty",
+        unless "Library/Application Support/com.mitchellh.ghostty/config.ghostty",
+        "Library/Application Support/com.mitchellh.ghostty/config",
+        ".config/ghostty/config.ghostty",
+        ".config/ghostty/config"
+    ),
     start!(".config/git/config", unless ".config/git/config"),
     // See `co_herdrs`. The last is its first place: its installer would take ours over what is there.
     start!(
@@ -137,6 +161,8 @@ pub const STARTS: &[Start] = &[
     // Without it, `git config --global user.email` would write into the file above.
     start!(".gitconfig", unless ".gitconfig", ".config/git/config"),
     start!(".config/one/shell.zsh", unless ".config/one/shell.zsh"),
+    // Only on a new machine, and only if they don't say no: see `Plan`.
+    start!(".config/one/terminal-app", unless ".config/one/terminal-app"),
     start!(".config/one/theme", unless ".config/one/theme"),
     start!(".config/tmux/tmux.conf", unless ".config/tmux/tmux.conf", ".tmux.conf"),
     start!(
@@ -226,12 +252,12 @@ const LOCK: File = File {
 /// LazyVim writes it by itself. Only the extras in it are a choice.
 const EXTRAS: &str = ".config/nvim/lazyvim.json";
 
-/// The files that stay ours until the person changes them. Not the theme's name: that is a choice,
-/// and always the person's.
+/// The files that stay ours until the person changes them. Not the theme's name and the like: those
+/// are choices, and always the person's.
 pub fn owned() -> impl Iterator<Item = &'static File> {
     let starts = STARTS.iter().map(|start| &start.file);
     starts
-        .filter(|file| file.path != THEME.path)
+        .filter(|file| Part::at(file.path).is_none())
         .chain([&LOCK as &'static File])
 }
 
@@ -318,6 +344,15 @@ pub fn place(home: &Path, start: &Start) -> &'static str {
     }
 }
 
+/// Is there such a file, with nothing but empty lines and comments in it?
+pub fn is_blank(file: &Path) -> bool {
+    fs::read(file).is_ok_and(|text| {
+        let text = String::from_utf8_lossy(&text);
+        let mut lines = text.lines().map(str::trim);
+        lines.all(|line| line.is_empty() || line.starts_with('#'))
+    })
+}
+
 /// Has the person something of their own for this, and what?
 pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
     let has = |path: &&'static str| {
@@ -333,7 +368,8 @@ pub fn theirs(setup: &Setup, start: &Start) -> Option<&'static str> {
                 && about.is_file()
                 && fs::read(&full).is_ok_and(|text| text == other.file.text.as_bytes())
         });
-        !empty && !started
+        let blank = *path == GHOSTTYS_OWN && is_blank(&full);
+        !empty && !started && !blank
     };
     start.unless.iter().find(|path| has(path)).copied()
 }

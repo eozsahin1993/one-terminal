@@ -5,7 +5,7 @@ One theme sets the colors of herdr, the terminal app, and Claude Code's messages
 ## Switch
 
 1. Find the exact name in `one theme --json`, under `themes`. If the person's word fits several, such as "catppuccin", take the one with just that name, or else ask.
-2. Run `one theme <theme>`. In macOS's Terminal, a theme that is new there opens a window: that is how it gets its profile.
+2. Run `one theme <theme>`. In macOS's Terminal, a theme that is new there opens a window: that is how it gets its profile. In Ghostty, all open windows have it at once.
 3. Pass on what it says is left for the person to do, such as choosing the profile in a window that was open. If it fails for one app, the others have switched all the same: say which one failed, and why.
 
 It changes this machine only. `one theme shared` goes back to the theme of all machines, if there is one.

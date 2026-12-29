@@ -9,6 +9,7 @@
 | Neovim | `~/.config/nvim/`: plugins in `lua/plugins/`, the rest in `lua/config/`. If its `init.lua` loads `one/defaults/nvim/init.lua`, leave that line |
 | Vim, Helix | `~/.vimrc`, below what is there; `~/.config/helix/config.toml` |
 | git | `~/.config/git/config`, below the include. Name, email and what is only for this machine: `~/.gitconfig` |
+| Ghostty | `~/.config/ghostty/config.ghostty`, or whichever is there of `~/.config/ghostty/config` and those two names in `~/Library/Application Support/com.mitchellh.ghostty/`. If there are several, it reads that folder last, and the last one wins. Leave the line `theme = one-terminal` |
 | tmux | `~/.config/tmux/tmux.conf`, below the line that loads ours, or `~/.tmux.conf` if there is one |
 | btop, fastfetch | `~/.config/btop/btop.conf` with btop closed, as it writes it when it ends; `~/.config/fastfetch/config.jsonc` |
 | the color of the person's messages in co-herdr's sessions | `~/.config/heel/settings.md`, the line `Message color`. If `~/.claude/co-herdr` is a folder and no link, co-herdr reads the one in there |
@@ -16,8 +17,9 @@
 | theme | none by hand: see [themes.md](themes.md) |
 | font, text size | none by hand: see [fonts.md](fonts.md) |
 | which editor opens | none by hand: see [editors.md](editors.md) |
+| which terminal app | none by hand: see [terminals.md](terminals.md) |
 
-A file that is still as `one` put it there isn't sent, and gets replaced by an update of `one`. Once it's changed, it's the person's. These sync by themselves then: all in `~/.config/one/` that isn't hidden, `~/.config/nvim/` without what Neovim makes on each machine, and herdr's `config.toml` without its `[theme]` tables. So do the files for git, tmux, Vim, Helix, fastfetch and co-herdr, if `one` started them here. Any other file in the table syncs only after `one add <file>`. Never `~/.zshrc` and `~/.gitconfig`: these stay with each machine. Don't suggest `btop.conf`: btop rewrites it. A change is on the others only after it is sent and they get it: see [sync.md](sync.md). A change to a file that doesn't sync stays on this machine: say so. `one diff` names what it left out, such as a folder that is a link.
+A file that is still as `one` put it there isn't sent, and gets replaced by an update of `one`. Once it's changed, it's the person's. These sync by themselves then: all in `~/.config/one/` that isn't hidden, `~/.config/nvim/` without what Neovim makes on each machine, and herdr's `config.toml` without its `[theme]` tables. So do the files for git, tmux, Ghostty, Vim, Helix, fastfetch and co-herdr, if `one` started them here. Any other file in the table syncs only after `one add <file>`. Never `~/.zshrc` and `~/.gitconfig`: these stay with each machine. Don't suggest `btop.conf`: btop rewrites it. A change is on the others only after it is sent and they get it: see [sync.md](sync.md). A change to a file that doesn't sync stays on this machine: say so. `one diff` names what it left out, such as a folder that is a link.
 
 If there is no such file yet, make it. If it is a link, another dotfiles tool may own the file: change what it points to, and tell the person.
 
@@ -36,7 +38,8 @@ To see whether it's there, look for the name only: `grep -nEo '^ *export OPENAI_
 - the line or section in `~/.zshrc` that names `one` or one-terminal
 - the `[theme]` tables in herdr's `config.toml`
 - everything in `~/.local/share/one/`. What comes with `one` is in `defaults/` there, and each update replaces it: change the person's file from the table instead, which wins
-- `theme`, `font`, `font-size`, `prompt` and `editor` in `~/.config/one/`, and everything in `~/.local/state/one/`
+- `~/.config/ghostty/themes/one-terminal`
+- `theme`, `font`, `font-size`, `prompt`, `editor` and `terminal-app` in `~/.config/one/`, and everything in `~/.local/state/one/`
 - `~/.claude/themes/co-herdr-theme.json`, which is co-herdr's
 - `~/.config/helix/themes/one-terminal.toml`
 - Terminal's profiles that begin with `One `
@@ -50,4 +53,5 @@ To see whether it's there, look for the name only: `grep -nEo '^ *export OPENAI_
 - **A prompt of their own:** change the file in `prompt_file`. If that is null, copy `~/.local/share/one/defaults/starship.toml`, the look in use, to `~/.config/one/starship.toml` and change the copy: new windows take it. A `format` with only the parts to keep makes it short, for example `format = "$directory$git_branch$git_status$character"`. Say what you took out. Check it with `STARSHIP_CONFIG=<file> starship prompt`, if starship is installed.
 - **Shell files:** check with `zsh -n <file>`. New windows have the change; an open one needs `exec zsh`.
 - **herdr:** `herdr server reload-config` has the open windows take it.
+- **Ghostty:** check with `ghostty +validate-config`, or `/Applications/Ghostty.app/Contents/MacOS/ghostty +validate-config`. Its open windows take the change with Cmd-Shift-Comma.
 - **Tools:** `one status --json` then has a new one in `missing_tools`. `one pull` installs it, after it has asked: see [sync.md](sync.md). Without syncing, `one init` does.

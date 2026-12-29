@@ -27,7 +27,7 @@ use super::git::{Git, Public, SERVER};
 use super::list::{self, List, Who};
 use super::look::{Look, everyones, show};
 use super::merge::{Merged, merge};
-use super::part::{EDITOR, PARTS, Part, THEME};
+use super::part::{EDITOR, PARTS, Part, TERMINAL, THEME};
 use super::setup::{entries, is_base};
 use super::{App, Editor, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
@@ -64,6 +64,16 @@ pub trait Person {
 
     /// Yes or no. An error if there is no answer.
     fn ask(&mut self, question: &str) -> io::Result<bool>;
+
+    /// The same with a third answer, `a`, which the question explains.
+    fn ask_or(&mut self, question: &str) -> io::Result<Answer>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Answer {
+    Yes,
+    No,
+    Other,
 }
 
 /// How the person says yes to what `one push` and `one pull` show.
@@ -352,6 +362,9 @@ impl Syncing<'_> {
                 came.push(part);
             }
         }
+        if came.contains(&&TERMINAL) {
+            self.note_terminal(&missing.tools)?;
+        }
         if !came.is_empty() {
             person.say(&self.show(&came))?;
         }
@@ -542,7 +555,8 @@ impl Syncing<'_> {
         let mut instead = defaults::instead(path).iter();
         if self.setup.home.join(path).is_dir()
             || self.live(path, None)?.is_some()
-            || path == THEME.path
+            || Part::at(path).is_some()
+            || start.needs.is_some_and(|tool| !self.system.has(tool))
             || !start.is_for(Editor::here(self.setup)?)
             || instead.any(|path| self.setup.home.join(path).symlink_metadata().is_ok())
         {
@@ -1313,7 +1327,7 @@ impl Syncing<'_> {
 
     /// The app that writes the theme into this file.
     fn app(&self, path: &str) -> Option<&dyn App> {
-        let app = self.apps.iter().find(|app| app.place() == Some(path));
+        let app = self.apps.iter().find(|app| app.reads(path));
         app.copied()
     }
 
@@ -2051,11 +2065,18 @@ impl Syncing<'_> {
             there && paths.iter().any(|path| path == part.path)
         };
         let new: Vec<&Part> = PARTS.into_iter().filter(is_new).collect();
+        // Before any of them gets a theme.
+        for app in self.apps {
+            let has_come = |path: &String| app.reads(path) && !from.contains_key(path);
+            if full.keys().any(has_come) {
+                app.came()?;
+            }
+        }
         let report = self.take_parts(&new, &mut kept)?;
         for app in self.apps {
-            let its = |path: &&String| app.place() == Some(path.as_str());
+            let its = |path: &&String| app.reads(path);
             if let Some(path) = full.keys().find(its) {
-                if !from.contains_key(path) {
+                if !from.contains_key(path) && app.is_here(self.system) {
                     self.give_theme(*app);
                 }
                 app.reload(self.system);

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use super::part::{Choice, PARTS, Part};
 use super::{Editor, Font, defaults};
 
-/// The tools that come with `one`, by their plain names, next to those that a choice brings: the font
-/// and the editor. A person's own are in their setup.
+/// The tools that come with `one`, by their plain names, next to those that a choice brings: the
+/// font, the editor and the terminal app. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
     "git",
     "chezmoi",
@@ -31,7 +31,7 @@ const BASE_TOOLS: &[&str] = &[
 ///
 /// `folder` is the setup, the same on every machine once it is shared, with the files that the
 /// person added from elsewhere in `home`. In it:
-/// - `theme`, `font`, `font-size`, `editor`: what is chosen of each `Part`, if anything
+/// - `theme`, `font`, `font-size`, `editor`, `terminal-app`: what is chosen of each `Part`, if anything
 /// - `tools`: the person's own tools, one on a line
 /// - `files`: folders that go along, and which machines have which file. See `list`
 ///
