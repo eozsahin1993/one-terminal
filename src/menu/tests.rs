@@ -10,7 +10,7 @@ use std::{env, fs, process};
 
 use super::Key::{Backspace, Down, End, Enter, Esc, Home, Left, Letter, PageDown, Resized, Up};
 use super::*;
-use crate::core::{App, FONT, Look, Setup, System, TERMINAL, THEME, Took, defaults};
+use crate::core::{Answer, App, FONT, Look, Setup, System, TERMINAL, THEME, Took, defaults};
 
 /// A home folder, with nothing in it.
 struct Throwaway(PathBuf);
@@ -211,6 +211,10 @@ impl Person for Listener {
     fn ask(&mut self, question: &str) -> io::Result<bool> {
         self.say(question)?;
         Ok(true)
+    }
+
+    fn ask_or(&mut self, question: &str) -> io::Result<Answer> {
+        panic!("only `one init` asks that: {question}")
     }
 }
 

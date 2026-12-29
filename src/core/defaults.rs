@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::part::THEME;
+use super::part::Part;
 use super::sync::{at, write_whole};
 use super::{Editor, Prompt, Setup, prompt};
 
@@ -161,6 +161,8 @@ pub const STARTS: &[Start] = &[
     // Without it, `git config --global user.email` would write into the file above.
     start!(".gitconfig", unless ".gitconfig", ".config/git/config"),
     start!(".config/one/shell.zsh", unless ".config/one/shell.zsh"),
+    // Only on a new machine, and only if they don't say no: see `Plan`.
+    start!(".config/one/terminal-app", unless ".config/one/terminal-app"),
     start!(".config/one/theme", unless ".config/one/theme"),
     start!(".config/tmux/tmux.conf", unless ".config/tmux/tmux.conf", ".tmux.conf"),
     start!(
@@ -250,12 +252,12 @@ const LOCK: File = File {
 /// LazyVim writes it by itself. Only the extras in it are a choice.
 const EXTRAS: &str = ".config/nvim/lazyvim.json";
 
-/// The files that stay ours until the person changes them. Not the theme's name: that is a choice,
-/// and always the person's.
+/// The files that stay ours until the person changes them. Not the theme's name and the like: those
+/// are choices, and always the person's.
 pub fn owned() -> impl Iterator<Item = &'static File> {
     let starts = STARTS.iter().map(|start| &start.file);
     starts
-        .filter(|file| file.path != THEME.path)
+        .filter(|file| Part::at(file.path).is_none())
         .chain([&LOCK as &'static File])
 }
 

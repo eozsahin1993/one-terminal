@@ -58,6 +58,16 @@ pub trait Person {
 
     /// Yes or no. An error if there is no answer.
     fn ask(&mut self, question: &str) -> io::Result<bool>;
+
+    /// The same with a third answer, `a`, which the question explains.
+    fn ask_or(&mut self, question: &str) -> io::Result<Answer>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Answer {
+    Yes,
+    No,
+    Other,
 }
 
 /// How the person says yes to what `one push` and `one pull` show.
@@ -564,7 +574,7 @@ impl Syncing<'_> {
         let mut instead = defaults::instead(path).iter();
         if self.setup.home.join(path).is_dir()
             || self.live(path, None)?.is_some()
-            || path == THEME.path
+            || Part::at(path).is_some()
             || start.needs.is_some_and(|tool| !self.system.has(tool))
             || !start.is_for(Editor::here(self.setup)?)
             || instead.any(|path| self.setup.home.join(path).symlink_metadata().is_ok())

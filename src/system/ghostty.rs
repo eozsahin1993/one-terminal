@@ -197,9 +197,16 @@ impl App for Ghostty<'_> {
         Some(TOOL)
     }
 
+    fn terminal(&self) -> Option<&'static str> {
+        Some(TOOL)
+    }
+
+    fn inside(&self) -> bool {
+        env::var_os("TERM_PROGRAM").is_some_and(|name| name == TOOL)
+    }
+
     fn opens(&self) -> Option<&'static str> {
-        let inside = env::var_os("TERM_PROGRAM").is_some_and(|name| name == TOOL);
-        (!inside).then_some(
+        (!self.inside()).then_some(
             "To open Ghostty: open -a Ghostty, or from your Applications. The first time, macOS asks if you want to",
         )
     }

@@ -4,6 +4,7 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::Path;
 
 use common::{Machine, complaint, said, terminal, write};
 
@@ -284,13 +285,12 @@ fn init_does_it_too_and_says_how_to_undo_it() {
     let Some(machine) = Machine::blank() else {
         return;
     };
-    let shown = typed(&machine, &["init"], "y\nn\n");
+    // Apple's Terminal it is.
+    let shown = typed(&machine, &["init"], "a\nn\n");
+    let done = shown.split("[y/n/a]").nth(1).unwrap().to_string();
     let undo = read(&machine, ".local/state/one/undo");
-    for said in [shown, undo] {
-        assert!(
-            !said.contains("Ghostty") && !said.contains("/ghostty"),
-            "{said}"
-        );
+    for said in [done, undo] {
+        assert!(!said.to_lowercase().contains("ghostty"), "{said}");
     }
 
     // It came later. Its own config, which has nothing in it, doesn't count.
@@ -351,7 +351,7 @@ fn what_is_set_in_it_syncs() {
     };
     first.install("ghostty");
     first.github_repo("me");
-    let shown = typed(&first, &["init", "me"], "y\nn\ny\n");
+    let shown = typed(&first, &["init", "me"], "a\nn\ny\n");
     assert!(!shown.contains("config.ghostty  "), "{shown}");
     let mut others = [Machine::blank().unwrap(), Machine::blank().unwrap()];
     others[0].install("ghostty");
@@ -391,7 +391,7 @@ fn a_line_that_was_taken_out_elsewhere_stays_out() {
     };
     first.install("ghostty");
     first.github_repo("me");
-    typed(&first, &["init", "me"], "y\nn\ny\n");
+    typed(&first, &["init", "me"], "a\nn\ny\n");
     // One that has the line too, one without Ghostty, and one that is new.
     let mut others = [(); 3].map(|()| Machine::blank().unwrap());
     for (number, other) in others.iter_mut().enumerate() {
@@ -579,7 +579,7 @@ fn a_terminal_for_all_machines() {
         return;
     };
     first.github_repo("me");
-    typed(&first, &["init", "me"], "y\nn\ny\n");
+    typed(&first, &["init", "me"], "a\nn\ny\n");
     said(first.one(&["terminal", "ghostty"]));
     let mut second = Machine::blank().unwrap();
     second.share_github(&first);
@@ -629,4 +629,191 @@ fn a_terminal_for_all_machines() {
     let undo = read(&third, ".local/state/one/undo");
     assert!(undo.contains(" ghostty"), "{undo}");
     assert!(undo.contains(&format!("\nrm ~/{THEME}\n")), "{undo}");
+}
+
+const PICK: &str = ".config/one/terminal-app";
+
+/// What `one init` says, without the breaks in its lines.
+fn words(shown: &str) -> String {
+    let words: Vec<&str> = shown.split_whitespace().collect();
+    words.join(" ")
+}
+
+#[test]
+fn a_new_machine_gets_it() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let shown = typed(&machine, &["init"], "y\nn\n");
+    let said = words(&shown);
+    for line in [
+        ", ghostty, with Homebrew",
+        "terminal Ghostty, for your windows from now on. Apple's Terminal is still there. To stay with \
+         that one: answer a",
+        // Not Terminal, as nothing says that this is one of its windows.
+        "in herdr, Ghostty, Neovim",
+        "Do all this? Or a: all but Ghostty, to stay with Apple's Terminal [y/n/a]",
+        "Ghostty switched, from its next start",
+        "Done. Go on in Ghostty, which has it all. To open Ghostty: open -a Ghostty",
+    ] {
+        assert!(said.contains(line), "{line}: {shown}");
+    }
+    assert!(!said.contains("a new profile"), "{shown}");
+    assert_eq!(read(&machine, PICK), "ghostty\n");
+    assert!(read(&machine, CONFIG).ends_with(LINE));
+    let undo = read(&machine, ".local/state/one/undo");
+    assert!(undo.contains(&format!("\nrm ~/{PICK}\n")), "{undo}");
+    let shown = typed(&machine, &["init"], "n\n");
+    assert!(shown.contains("set up already"), "{shown}");
+}
+
+/// The same list and the same question, and nothing of it is there afterwards.
+#[test]
+fn a_new_machine_can_stay_with_apples() {
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    let shown = typed(&machine, &["init"], "a\nn\n");
+    assert!(shown.contains("a new profile, One Tokyo Night"), "{shown}");
+    assert!(
+        shown.contains("Done. A new terminal window has it all.\n"),
+        "{shown}"
+    );
+    let calls = machine.calls();
+    let installs = calls.iter().find(|call| call.starts_with("brew ")).unwrap();
+    assert!(
+        installs.contains("herdr") && !installs.contains("ghostty"),
+        "{installs}"
+    );
+    assert!(!machine.home(PICK).exists() && !machine.home(".config/ghostty").exists());
+    let status = machine.status();
+    assert!(!status.contains("terminal"), "{status}");
+    // It isn't asked again.
+    let shown = typed(&machine, &["init"], "n\n");
+    assert!(shown.contains("set up already"), "{shown}");
+    assert!(!shown.contains("Ghostty"), "{shown}");
+}
+
+/// Who has a theme has run `one` before.
+#[test]
+fn whoever_runs_one_already_stays_with_what_they_have() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    write(&first.home(".config/one/theme"), "nord\n");
+    first.github_repo("me");
+    let shown = typed(&first, &["init", "me"], "y\nn\ny\n");
+    // A new machine beside it is the same as it.
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    let joined = typed(&second, &["init", "me"], "y\nn\n");
+    for (machine, shown) in [(&first, shown), (&second, joined)] {
+        assert!(!shown.to_lowercase().contains("ghostty"), "{shown}");
+        assert!(!machine.home(PICK).exists());
+        assert!(shown.contains("a new profile, One Nord"), "{shown}");
+        assert!(
+            shown.contains("Done. A new terminal window has it all.\n"),
+            "{shown}"
+        );
+    }
+}
+
+/// Without Homebrew, the setup that it is to join has to wait. Nobody knows yet what that has.
+#[test]
+fn a_machine_that_joins_later_doesnt_choose_for_the_others() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    write(&first.home(".config/one/theme"), "nord\n");
+    first.github_repo("me");
+    typed(&first, &["init", "me"], "y\nn\ny\n");
+    let mut second = Machine::bare().unwrap();
+    second.share_github(&first);
+    let shown = typed(&second, &["init", "me"], "n\nn\ny\n");
+    assert!(shown.contains("Your setup repo has to wait"), "{shown}");
+    assert!(shown.contains("Do all this? [y/n] y"), "{shown}");
+    assert!(!shown.contains("Ghostty"), "{shown}");
+    assert!(!second.home(PICK).exists());
+}
+
+/// The repo of the first new machine has it for all that come after it.
+#[test]
+fn the_choice_of_init_is_for_all_machines() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    let repo = first.github_repo("me");
+    typed(&first, &["init", "me"], "y\nn\ny\n");
+    assert!(repo.exists());
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    let shown = typed(&second, &["init", "me"], "y\nn\n");
+    assert!(shown.contains("Do all this? [y/n]"), "{shown}");
+    assert!(shown.contains("Done. Go on in Ghostty"), "{shown}");
+    assert_eq!(read(&second, PICK), "ghostty\n");
+}
+
+#[test]
+fn without_it_apples_terminal_is_set_up() {
+    // Homebrew can't get it.
+    let Some(machine) = Machine::blank() else {
+        return;
+    };
+    fs::rename(machine.path("bin/brew"), machine.path("brew")).unwrap();
+    let script =
+        "case \"$*\" in *ghostty*) echo no >&2; exit 1 ;; esac\nexec \"$ROOT/brew\" \"$@\"";
+    machine.program("brew", script);
+    let (shown, code) = machine.typed(&["init"], "y\nn\n");
+    assert_eq!(code, 1, "{shown}");
+    let failed = "this didn't work: ghostty. All else is done.\nTo go on: one init\n\
+                  Until Ghostty is here, Apple's Terminal has it all. To do without Ghostty: one terminal apple\n";
+    assert!(shown.contains(failed), "{shown}");
+    assert!(shown.contains("a new profile, One Tokyo Night"), "{shown}");
+    assert!(machine.status().contains("ghostty"), "{}", machine.status());
+    let shown = said(machine.one(&["terminal", "apple"]));
+    assert!(shown.starts_with("apple, on this machine only"), "{shown}");
+    let status = machine.status();
+    assert!(!status.contains("ghostty"), "{status}");
+
+    // There is no Homebrew, and they don't want it.
+    let Some(machine) = Machine::bare() else {
+        return;
+    };
+    let shown = typed(&machine, &["init"], "n\nn\ny\n");
+    let said = words(&shown);
+    for line in [
+        "terminal Ghostty, once it's installed. Until then Apple's Terminal has it all.",
+        "in herdr, Terminal, Neovim",
+        "a new profile, One Tokyo Night",
+        "Done, but for what isn't installed: ",
+    ] {
+        assert!(said.contains(line), "{line}: {shown}");
+    }
+    assert!(!said.contains("Go on in"), "{shown}");
+}
+
+/// From another app, "a new window" would be one of that.
+#[test]
+fn the_end_of_init_says_where_to_go_on() {
+    let end = |from: Option<&str>, choice: &str| {
+        let machine = with_ghostty();
+        write(&machine.home(PICK), &format!("{choice}\n"));
+        let from = from.map(|app| ("TERM_PROGRAM", Path::new(app)));
+        let (shown, code) = machine.typed_with(&["init"], "y\n", from.as_slice());
+        assert_eq!(code, 0, "{shown}");
+        shown
+    };
+    let new_window = "A new terminal window has it all.\n";
+    let ghostty = "Go on in Ghostty, which has it all.\nTo open Ghostty: open -a Ghostty";
+    let apples = "Go on in Terminal, which has it all.\nTo open Terminal: open -a Terminal";
+    for (from, choice, says) in [
+        (Some("Apple_Terminal"), "ghostty", ghostty),
+        (Some("ghostty"), "ghostty", new_window),
+        (Some("Apple_Terminal"), "apple", new_window),
+        (Some("iTerm.app"), "apple", apples),
+        (None, "apple", new_window),
+    ] {
+        let shown = end(from, choice);
+        assert!(shown.contains(says), "{from:?}, {choice}: {shown}");
+    }
 }

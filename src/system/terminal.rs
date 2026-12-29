@@ -99,6 +99,21 @@ impl App for Terminal<'_> {
         "Terminal"
     }
 
+    fn terminal(&self) -> Option<&'static str> {
+        TERMINAL.default
+    }
+
+    fn inside(&self) -> bool {
+        self.inside
+    }
+
+    /// Only from the window of another app. herdr and tmux don't say which one they are in.
+    fn opens(&self) -> Option<&'static str> {
+        let app = env::var_os("TERM_PROGRAM").filter(|_| env::var_os("HERDR_ENV").is_none())?;
+        let is_other = app != "Apple_Terminal" && app != "tmux";
+        is_other.then_some("To open Terminal: open -a Terminal, or from your Applications")
+    }
+
     /// Every Mac has it. But whoever has their windows in another app now doesn't want one of
     /// Terminal's opened for a new profile.
     fn is_here(&self, system: &dyn System) -> bool {

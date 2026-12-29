@@ -10,6 +10,8 @@
   <sub>herdr, Neovim, Claude Code and the shell, in four of the 49 themes</sub>
 </p>
 
+`one` doesn't build a terminal. It takes good tools that are there, such as [Ghostty](https://ghostty.org), [herdr](https://herdr.dev) and [starship](https://starship.rs), and sets them up to fit together. You choose the parts, and `one` keeps them the same on all your Macs.
+
 ## Install
 
 For macOS. There is no release yet: until then, Rust builds it from the source. If you don't have Rust: `brew install rust`.
@@ -25,7 +27,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 ## What you get
 
-- **The tools**: [herdr](https://herdr.dev), Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
+- **The tools**: Ghostty for the windows, herdr, Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
 - **One theme for everything**, switched with one command. The font, the text size, the prompt, the editor and the terminal app too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
@@ -33,7 +35,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 ## On your first Mac
 
-`one init` installs what is missing, starts the settings, and adds one section to your `~/.zshrc`. Nothing leaves the Mac. A new window has it all. Then type `one` to make it yours.
+`one init` installs what is missing, starts the settings, and adds one section to your `~/.zshrc`. Nothing leaves the Mac. At the end it says where to go on: open Ghostty, and it has it all. To stay with Apple's Terminal, answer `a` when it asks. Then type `one` to make it all yours.
 
 To share it with your other Macs, [make a private repo](https://github.com/new?name=one-terminal-live&visibility=private) with the name `one-terminal-live`, and leave it empty. Then:
 
@@ -131,13 +133,14 @@ All of them run inside the terminal, and have the colors of `one theme`. A setup
 
 ## Terminal app
 
-Your windows are in the Terminal that comes with macOS, or in [Ghostty](https://ghostty.org):
+A new Mac gets [Ghostty](https://ghostty.org), unless you say at `one init` that you stay with the Terminal that comes with macOS. If you have used `one` before, you keep the one that you have. To switch:
 
 ```sh
 one terminal ghostty
+one terminal apple
 ```
 
-That installs Ghostty if it isn't there, and gives it your theme, font and text size. From then on, all its open windows change at once when you switch one of them, also from within herdr. herdr, the shell and Neovim are the same in both. `one terminal apple` goes back.
+The first installs Ghostty if it isn't there, and gives it your theme, font and text size. From then on, all its open windows change at once when you switch one of them, also from within herdr. herdr, the shell and Neovim are the same in both.
 
 If you have Ghostty already, your config stays yours: `one` adds one line at its end, which names a theme of its own, and what you set yourself wins. Take that line out, and `one` leaves Ghostty alone.
 

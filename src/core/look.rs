@@ -99,7 +99,17 @@ pub trait App {
         self.tool().is_none_or(|tool| system.has(tool))
     }
 
-    /// For a terminal app: how to open it, for the person.
+    /// Which choice of `one terminal` it is, if it's one.
+    fn terminal(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// For a terminal app: does `one` run in one of its windows?
+    fn inside(&self) -> bool {
+        false
+    }
+
+    /// For a terminal app: how to open it, for the person. None if they are in it.
     fn opens(&self) -> Option<&'static str> {
         None
     }

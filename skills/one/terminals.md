@@ -1,6 +1,6 @@
 # Terminal apps
 
-The app that the windows are in: `apple` is the Terminal that comes with macOS, `ghostty` is [Ghostty](https://ghostty.org). herdr, the shell and Neovim are the same in both.
+The app that the windows are in: `apple` is the Terminal that comes with macOS, `ghostty` is [Ghostty](https://ghostty.org). herdr, the shell and Neovim are the same in both. A new Mac gets Ghostty at `one init`, unless the person answers `a` there. A Mac that had `one` before stays with what it has.
 
 ## Switch
 
