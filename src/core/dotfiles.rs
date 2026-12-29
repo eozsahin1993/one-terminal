@@ -93,6 +93,9 @@ impl Syncing<'_> {
         let who = self.who(&list, &key, whom)?;
         let mut new = list.clone();
         new.set(&key, who.clone());
+        if is_folder && whom != Whom::Unsaid {
+            new.narrow(&key, &who);
+        }
         let alone = self.looked_after(&[&base], vec![new.clone()])?;
         let added = self.added()?;
         let by_itself = self.by_itself(&self.looked_after(&[&base], vec![list.clone()])?)?;

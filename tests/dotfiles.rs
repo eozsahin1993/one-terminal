@@ -409,6 +409,76 @@ fn a_list_that_cant_be_read() {
     assert!(!mini.home(".inputrc").exists());
 }
 
+/// The one that goes back may not even have the file.
+#[test]
+fn going_back_gives_nothing_to_more_machines() {
+    let Some([air, mini, work]) = machines(["air", "mini", "work"]) else {
+        return;
+    };
+    // The list before knows nothing of it, or has it for more.
+    write(&air.home(".inputrc"), "one\n");
+    write(&air.home(".other"), "one\n");
+    add(&air, ".other", &["--only", "here"]);
+    push(&air);
+    pull(&mini);
+    add(&mini, ".other", &[]);
+    pull(&mini);
+    push(&mini);
+    pull(&work);
+    pull(&air);
+    add(&air, ".inputrc", &["--only", "here"]);
+    add(&air, ".other", &["--only", "here"]);
+    push(&air);
+    pull(&work);
+    for _ in 0..2 {
+        typed(&work, &["back"], "y\n");
+        push(&work);
+        write(&air.home(".inputrc"), "secret\n");
+        write(&air.home(".other"), "secret\n");
+        pull(&air);
+        push(&air);
+        for machine in [&mini, &work] {
+            let shown = pull(machine);
+            assert!(!shown.contains("secret"), "{shown}");
+            assert!(!machine.home(".inputrc").exists());
+        }
+        assert_eq!(read(&mini, ".other"), "one\n");
+        assert!(!work.home(".other").exists());
+        let list = read(&work, LIST);
+        assert!(
+            list.contains("\nair: ~/.inputrc\nair: ~/.other\n"),
+            "{list}"
+        );
+    }
+    // All again, while one of them had gone back.
+    typed(&work, &["back"], "y\n");
+    add(&air, ".inputrc", &["--everywhere"]);
+    push(&air);
+    pull(&work);
+    assert_eq!(read(&work, ".inputrc"), "secret\n");
+    assert!(typed(&work, &["diff"], "").contains("nothing was changed"));
+}
+
+/// Someone deletes the list by hand, in the repo.
+#[test]
+fn a_list_that_is_gone() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    add(&air, ".inputrc", &["--only", "here"]);
+    push(&air);
+    pull(&mini);
+    air.git(&air.path("other"), &["pull", "-q"]);
+    fs::remove_file(air.other("files")).unwrap();
+    air.send_from_other();
+    pull(&mini);
+    assert!(!mini.home(".inputrc").exists());
+    push(&mini);
+    pull(&air);
+    assert!(read(&air, LIST).contains("air: ~/.inputrc"));
+}
+
 /// Killed after the link went, and before the copy came.
 #[test]
 fn stopped_while_a_link_becomes_a_file() {

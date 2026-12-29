@@ -143,6 +143,38 @@ impl List {
         }
     }
 
+    /// This older list, but with nothing for more machines than `now` has it for.
+    pub fn no_wider(&self, now: &List) -> List {
+        let mut list = self.clone();
+        for path in self.0.keys().chain(now.0.keys()) {
+            let (Who::Only(names), then) = (now.who(path), self.who(path)) else {
+                continue;
+            };
+            let is_within = matches!(then, Who::Only(then) if then.is_subset(names));
+            // What was taken out since may come back as it was.
+            if !names.is_empty() && !is_within {
+                list.0.insert(path.clone(), Who::Only(names.clone()));
+            }
+        }
+        list
+    }
+
+    /// Has no more machines for anything in this folder than for the folder itself.
+    pub fn narrow(&mut self, folder: &str, who: &Who) {
+        let Who::Only(names) = who else { return };
+        self.0.retain(|path, inner| {
+            if path == folder || !path.starts_with(folder) || *inner == Who::nobody() {
+                return true;
+            }
+            if let Who::Only(inner) = inner {
+                inner.retain(|name| names.contains(name));
+                // With none left, it goes with the folder.
+                return !inner.is_empty();
+            }
+            false
+        });
+    }
+
     /// Says nothing more about it, nor about what is in it.
     pub fn forget(&mut self, path: &str) {
         let folder = format!("{}/", path.trim_end_matches('/'));
@@ -276,6 +308,27 @@ mod tests {
         );
         one.forget("a");
         assert!(one.is_empty());
+    }
+
+    #[test]
+    fn an_older_list_gives_nothing_to_more() {
+        let now = list("air: ~/x\nair: ~/y\nall: ~/n/\nair: ~/n/x\nnobody: ~/z\n");
+        let then = list("air, mini: ~/x\nair: ~/z\nall: ~/m/\n");
+        assert_eq!(
+            then.no_wider(&now),
+            list("air: ~/x\nair: ~/y\nair: ~/n/x\nair: ~/z\nall: ~/m/\n")
+        );
+        assert_eq!(now.no_wider(&now), now);
+    }
+
+    #[test]
+    fn a_folder_for_fewer_has_nothing_in_it_for_more() {
+        let mut one = list("air: ~/a/\nair, mini: ~/a/x\nall: ~/a/y\nnobody: ~/a/z\nmini: ~/b\n");
+        one.narrow("a/", &only(&["air"]));
+        assert_eq!(
+            one,
+            list("air: ~/a/\nair: ~/a/x\nnobody: ~/a/z\nmini: ~/b\n")
+        );
     }
 
     #[test]

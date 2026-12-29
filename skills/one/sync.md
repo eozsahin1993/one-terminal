@@ -18,7 +18,7 @@ If the person says that a file isn't for all their machines, such as "not on my 
 - `one add <file>` on another machine: that one has it too. Then `one pull` there gets it, and `one push` tells the others.
 - `one add <file> --everywhere`: all have it.
 
-`one files` lists who has what. Say that such a file is still in their private repo, and in the copy of it on each machine: the others only don't put it in place. A machine that had the file before keeps it as it is, so if it must not be there, the person deletes it there. An older version of `one` doesn't know this and gets every file, so all machines need the new one first.
+`one back` doesn't change who has a file, once that was sent: these commands do. `one files` lists who has what. Say that such a file is still in their private repo, and in the copy of it on each machine: the others only don't put it in place. A machine that had the file before keeps it as it is, so if it must not be there, the person deletes it there. An older version of `one` doesn't know this and gets every file, so all machines need the new one first.
 
 ## Take a file out
 

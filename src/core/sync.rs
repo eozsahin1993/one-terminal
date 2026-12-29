@@ -373,10 +373,7 @@ impl Syncing<'_> {
         let base = self.files_at(refs.get(BASE))?;
         // After `one back`, this machine started from an older version. So only what was changed
         // since then counts as changed here, and going back doesn't.
-        let mut start = match refs.get(BACK).or(refs.get(BASE)) {
-            Some(commit) => self.git().files(commit)?,
-            None => Files::new(),
-        };
+        let mut start = self.began_with(refs)?;
         // What isn't left alone any more is new here: that it's missing doesn't mean that it was
         // deleted.
         let known = [&start, &base, &theirs];
@@ -400,7 +397,7 @@ impl Syncing<'_> {
             theirs,
             here: here.files,
             merged,
-            had: self.files_at(refs.get(BACK).or(refs.get(BASE)))?,
+            had: self.began_with(refs)?,
             alone,
         })
     }
@@ -727,7 +724,7 @@ impl Syncing<'_> {
         leave(&mut here.files, &merged.files, &alone);
         self.keep_if_rewritten(person, &refs, &here.files, &mut merged)?;
 
-        let had = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
+        let had = self.began_with(&refs)?;
         let news = diff_incoming(&here.files, &merged.files, &had);
         if !news.is_empty() {
             person.say(&format!(
@@ -833,9 +830,10 @@ impl Syncing<'_> {
             ));
         };
         let now = refs.get(BACK).unwrap_or(base);
-        let was = git.files(now)?;
+        let was = self.began_with(&refs)?;
         let shared_now = git.files(base)?;
-        let list = self.list_here(&List::of(&shared_now)?)?;
+        let list_now = List::of(&shared_now)?;
+        let list = self.list_here(&list_now)?;
         let mut alone = self.left_alone(&[&was, &shared_now], vec![list.clone()])?;
         let mut here = self.here(&[&was, &shared_now], &alone)?;
         self.leave_ours(&mut here.files, &mut was.clone(), &Files::new());
@@ -847,6 +845,7 @@ impl Syncing<'_> {
         });
         keep.retain(|path| !only_here.contains(path));
         let undoes_unsent = !keep.is_empty();
+        let mut stays_for = false;
         let shared = was.clone();
         let (goal, mut to) = if undoes_unsent {
             (now.clone(), was)
@@ -856,7 +855,8 @@ impl Syncing<'_> {
                 let Some(before) = git.parents(&commit)?.into_iter().next() else {
                     return person.say("this is the first version of your setup\n");
                 };
-                let files = git.files(&before)?;
+                let mut files = git.files(&before)?;
+                stays_for |= no_wider(&mut files, &list_now)?;
                 if changed(&files, &was).iter().any(|path| !alone.has(path)) {
                     break (before, files);
                 }
@@ -864,6 +864,11 @@ impl Syncing<'_> {
             }
         };
         self.accept(&to)?;
+        if stays_for {
+            person.say(
+                "Which machines have which file stays as it is: one add changes that, for all of them\n",
+            )?;
+        }
         // It's for whom both say: the version that is here, and the one that comes back.
         let list_then = List::of(&to)?;
         alone.lists.push(list_then.clone());
@@ -1097,6 +1102,14 @@ impl Syncing<'_> {
         Ok(self.list(NAME)?.into_iter().next())
     }
 
+    /// The version that this machine started from: the shared one, or an older one after `one back`.
+    fn began_with(&self, refs: &Refs) -> io::Result<Files> {
+        let mut files = self.files_at(refs.get(BACK).or(refs.get(BASE)))?;
+        let base = self.files_at(refs.get(BASE))?;
+        no_wider(&mut files, &List::of(&base)?)?;
+        Ok(files)
+    }
+
     /// Which machines have which files, as it is here. `known` is what it was when it was last
     /// shared: that counts if it's gone here, or else all files would go to all machines.
     pub(super) fn list_here(&self, known: &List) -> io::Result<List> {
@@ -1111,7 +1124,12 @@ impl Syncing<'_> {
     fn list_after(&self, start: &Files, theirs: &Files) -> io::Result<List> {
         let start = List::of(start)?;
         let here = self.list_here(&start)?;
-        Ok(list::merge(&start, &here, &List::of(theirs)?))
+        // `one` never takes it away. If someone did, that doesn't make all files for all machines.
+        let theirs = match theirs.contains_key(list::PATH) {
+            true => List::of(theirs)?,
+            false => start.clone(),
+        };
+        Ok(list::merge(&start, &here, &theirs))
     }
 
     /// Names what other machines have and this one doesn't get. Only once, or if someone here wants
@@ -2339,6 +2357,18 @@ fn leave(here: &mut Files, to: &Files, alone: &Alone) {
     here.retain(|path, _| !alone.has(path));
     let theirs = to.iter().filter(|(path, _)| alone.has(path));
     here.extend(theirs.map(|(path, file)| (path.clone(), file.clone())));
+}
+
+/// Going back must not give a file to a machine that it isn't for any more: whoever goes back may
+/// not even have it. Says if that changed anything.
+fn no_wider(files: &mut Files, now: &List) -> io::Result<bool> {
+    let then = List::of(files)?;
+    let list = then.no_wider(now);
+    let is_other = list != then;
+    if is_other {
+        files.insert(list::PATH.to_string(), list.file());
+    }
+    Ok(is_other)
 }
 
 /// Two lists aren't put together line by line, but as `list` says. What was taken out of the setup

@@ -46,7 +46,7 @@ Some people won't want to give their settings away at all, or to let a tool into
   - `one add` on a link asks, and puts a plain copy in its place, as `one init` does. The link is kept, and what it leads to isn't touched.
   - Some files are only for some machines: `one add <file> --only here`. On another machine, `one add <file>` adds that one. So nobody has to know the names of machines, or write a list. `--only <names>` and `--everywhere` change it from anywhere.
   - Which machine has what is in `~/.config/one/files`, which syncs. A machine gets its name there the first time that it's needed: what macOS calls it, with a number if that is taken.
-  - Where the list can't be read, or two machines changed it, a file goes to too few machines and never to too many.
+  - Where the list can't be read, or two machines changed it, a file goes to too few machines and never to too many. `one back` doesn't undo it either, once it was sent: whoever goes back may not even have the file. `one add` does.
   - Such a file is in the same private repo, and so in the copy of the repo on each machine. `one` only doesn't put it in place, nor show it. Leaving it out of that copy would protect nothing: each machine can read the repo anyway. The README says so.
   - `one remove` takes a file out of the setup, and leaves it on every machine. To delete it everywhere, delete the file and `one push`.
 - **What syncs by itself**, without `one add`, once it isn't as `one` put it there. For the files in [defaults.md](defaults.md):
