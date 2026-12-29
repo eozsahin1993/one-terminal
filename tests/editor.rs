@@ -221,10 +221,11 @@ fn tmux_keeps_its_keys() {
     }
     assert!(machine.use_tool("tmux"));
     let keys = |env: &str| {
+        // From inside its folder: a socket's whole path may only have about 100 letters.
         let line = format!(
-            "unset TMUX VISUAL EDITOR _ONE_EDITOR; export TERM=xterm-256color {env}; \
-             tmux -S ~/tmux.sock -f ~/.config/tmux/tmux.conf new -d 'sleep 20' \\; show -gv status-keys; \
-             tmux -S ~/tmux.sock kill-server"
+            "unset TMUX VISUAL EDITOR _ONE_EDITOR; export TERM=xterm-256color {env}; cd; \
+             tmux -S tmux.sock -f ~/.config/tmux/tmux.conf new -d 'sleep 20' \\; show -gv status-keys; \
+             tmux -S tmux.sock kill-server"
         );
         said(machine.shell(&line))
     };
