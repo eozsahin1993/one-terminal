@@ -297,6 +297,42 @@ fn a_font_that_macos_doesnt_find_isnt_used() {
     assert_eq!(terminal(&machine, NEW_WINDOWS), "One Nord");
 }
 
+/// A Terminal that runs takes a while to hear of one that was deleted and is back.
+#[test]
+fn a_font_that_terminal_hasnt_heard_of_yet() {
+    let machine = Machine::new();
+    said(machine.one(&["theme", "nord"]));
+    write(&machine.path("font-is-late"), "");
+    let in_terminal = |args: &[&str]| {
+        let mut command = machine.command(args);
+        command.env("TERM_PROGRAM", "Apple_Terminal");
+        command.output().unwrap()
+    };
+    let switched = said(in_terminal(&["font", "hack"]));
+    assert!(
+        switched.contains("Terminal     switched, open windows too\n"),
+        "{switched}"
+    );
+    assert_eq!(new_windows(&machine), has("HackNF-Regular", "12"));
+
+    // If it never does, or can't be told, as from herdr, all stays as it was.
+    write(&machine.path("terminal-knows-no-new-font"), "");
+    for output in [
+        in_terminal(&["font", "meslo"]),
+        machine.one(&["font", "fira-code"]),
+    ] {
+        assert_eq!(output.status.code(), Some(1));
+        let failed = String::from_utf8(output.stdout).unwrap();
+        assert!(failed.contains("yet, so new windows stay as"), "{failed}");
+        assert_eq!(new_windows(&machine), has("HackNF-Regular", "12"));
+    }
+    // The next time it works, with a new profile.
+    fs::remove_file(machine.path("font-is-late")).unwrap();
+    let switched = said(machine.one(&["font", "fira-code"]));
+    assert!(switched.contains("One Nord + Fira Code (2)"), "{switched}");
+    assert_eq!(new_windows(&machine), has("FiraCodeNF-Reg", "12"));
+}
+
 /// Only Terminal could change it back, and it's the person's by then.
 #[test]
 fn a_profile_that_someone_gave_another_font() {

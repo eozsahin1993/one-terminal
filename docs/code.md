@@ -62,6 +62,7 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 - **Is it there?** (`has` in `mac.rs`): its file is in one of macOS's two font folders. If Homebrew has it and it isn't there, macOS is asked, as a person can have Homebrew put fonts elsewhere.
 - **Someone deleted the file**: Homebrew still takes the font for installed, so it's told to install it again.
 - **Before Terminal gets one**, macOS is asked for it by name. Terminal would take another font without a word.
+- **A Terminal that runs** may not know a font yet that was deleted and is back, though macOS finds it for a new program. The new profile then comes in with another one, which `one` sees. From one of Terminal's own windows it gives that profile the font as soon as Terminal knows it. Else new windows stay as they were, and `one` says so.
 
 To add a font: a line in `fonts.txt`, and one in `LICENSES.md`, from the text that comes with the font. A test holds the two together. `tests/new-mac/run.sh` installs all of them on a Mac that is thrown away, and asks macOS for each.
 
