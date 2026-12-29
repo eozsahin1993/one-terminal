@@ -384,6 +384,83 @@ fn what_is_set_in_it_syncs() {
     assert!(shown.contains("nothing to send"), "{shown}");
 }
 
+/// By the list of who has which file, like all else in the setup.
+#[test]
+fn a_config_only_for_some_machines() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    typed(&first, &["init", "me"], "y\nn\ny\n");
+    let next = || {
+        let mut machine = Machine::blank().unwrap();
+        machine.share_github(&first);
+        machine.install("ghostty");
+        typed(&machine, &["init", "me"], "y\nn\n");
+        machine
+    };
+    let second = next();
+    let ours = read(&second, CONFIG);
+    let row = |machine: &Machine| {
+        let files = typed(machine, &["files"], "");
+        let mut lines = files.lines();
+        let row = lines.find(|line| line.starts_with(&format!("~/{CONFIG} ")));
+        row.unwrap_or_default().to_string()
+    };
+    assert_eq!(row(&first), "", "it's ours, so it doesn't go along");
+
+    let mine = format!("{ours}font-size = 15\n");
+    write(&first.home(CONFIG), &mine);
+    assert!(row(&first).ends_with("for all machines, not sent yet"));
+    let place = first.home(CONFIG);
+    let place = place.to_str().unwrap();
+    typed(&first, &["add", place, "--only", "here"], "y\n");
+    assert!(row(&first).contains("only for "), "{}", row(&first));
+    typed(&first, &["push"], "y\n");
+    let shown = typed(&second, &["pull"], "y\n");
+    assert!(!shown.contains("font-size = 15"), "{shown}");
+    assert!(row(&second).contains("only for "), "{}", row(&second));
+    for machine in [&second, &next()] {
+        assert_eq!(read(machine, CONFIG), ours);
+        assert!(switched(machine, "nord").starts_with("switched"));
+        write(&machine.home(CONFIG), &format!("{ours}font-size = 9\n"));
+        let shown = typed(machine, &["push"], "n\n");
+        assert!(shown.contains("nothing to send"), "{shown}");
+        write(&machine.home(CONFIG), &ours);
+    }
+
+    typed(&first, &["add", place, "--everywhere"], "y\n");
+    typed(&first, &["push"], "y\n");
+    typed(&second, &["pull"], "y\n");
+    assert_eq!(read(&second, CONFIG), mine);
+
+    // Taken out, it stays on both, and no change of it goes along.
+    typed(&first, &["remove", place], "");
+    typed(&first, &["push"], "y\n");
+    typed(&second, &["pull"], "y\n");
+    for machine in [&first, &second] {
+        assert_eq!(read(machine, CONFIG), mine);
+        assert_eq!(row(machine), "");
+        write(&machine.home(CONFIG), &format!("{mine}font-size = 9\n"));
+        let shown = typed(machine, &["push"], "n\n");
+        assert!(shown.contains("nothing to send"), "{shown}");
+    }
+
+    // The choice of the app is `one`'s own, and so for all.
+    let pick = first.home(PICK);
+    let pick = pick.to_str().unwrap();
+    let files = typed(&first, &["files"], "");
+    let line = files.lines().find(|line| line.contains(PICK)).unwrap();
+    assert!(line.ends_with("for all machines"), "{line}");
+    let (shown, code) = first.typed(&["add", pick, "--only", "here"], "");
+    assert!(
+        code == 1 && shown.contains("so all machines have the same one"),
+        "{shown}"
+    );
+    let (shown, code) = first.typed(&["remove", pick], "");
+    assert!(code == 1 && shown.contains("can't be taken out"), "{shown}");
+}
+
 #[test]
 fn a_line_that_was_taken_out_elsewhere_stays_out() {
     let Some(first) = Machine::blank() else {

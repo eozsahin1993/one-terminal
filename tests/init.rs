@@ -1439,6 +1439,107 @@ fn two_untouched() -> Option<(Machine, Machine)> {
     Some((first, second))
 }
 
+/// Not even with the very first setup, nor in what that shows.
+#[test]
+fn what_isnt_for_a_new_machine() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    let tmux = ".config/tmux/tmux.conf";
+    let ours = read(&first, tmux);
+    for (file, more) in [
+        (".claude/mine.json", &["--only", "here"][..]),
+        (tmux, &["--only", "here"]),
+        (".inputrc", &[]),
+    ] {
+        write(&first.home(file), &format!("of {file}\n"));
+        let place = first.home(file);
+        sync(&first, &[&["add", place.to_str().unwrap()], more].concat());
+    }
+    sync(&first, &["push"]);
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    let shown = init(&second, &["me"], "y\ny\n");
+    assert!(
+        shown.contains("so not here: ~/.claude/mine.json"),
+        "{shown}"
+    );
+    assert!(!shown.contains("of .claude"), "{shown}");
+    assert!(!second.home(".claude/mine.json").exists());
+    assert_eq!(
+        read(&second, tmux),
+        ours,
+        "it starts with ours, as if there was none"
+    );
+    assert_eq!(read(&second, ".inputrc"), "of .inputrc\n");
+    assert!(second.status().ends_with("up to date\n"));
+}
+
+/// Settings of an editor that are only for another machine: this one has ours, as if they weren't
+/// there, and nothing of its own goes to the other.
+#[test]
+fn settings_of_an_editor_for_another_machine() {
+    for (editor, file, own) in [
+        ("vim", ".vimrc", "set number\n"),
+        (
+            "helix",
+            ".config/helix/config.toml",
+            "theme = \"one-terminal\"\n[editor]\nline-number = \"relative\"\n",
+        ),
+    ] {
+        let Some(first) = Machine::blank() else {
+            return;
+        };
+        first.github_repo("me");
+        init(&first, &["me"], "y\ny\ny\n");
+        sync(&first, &["editor", editor]);
+        sync(&first, &["push"]);
+        let next = || {
+            let mut machine = Machine::blank().unwrap();
+            machine.share_github(&first);
+            init(&machine, &["me"], "y\ny\ny\n");
+            machine
+        };
+        let second = next();
+        let ours = read(&second, file);
+        write(&first.home(file), own);
+        let place = first.home(file);
+        let place = place.to_str().unwrap();
+        sync(&first, &["add", place, "--only", "here"]);
+        sync(&first, &["push"]);
+
+        let shown = sync(&second, &["pull"]);
+        assert!(shown.contains(&format!("stays here: ~/{file}")), "{shown}");
+        assert_eq!(read(&second, file), ours);
+        assert_eq!(read(&next(), file), ours, "a new machine has ours");
+        write(&second.home(file), &format!("{ours}\n"));
+        assert!(sync(&second, &["push"]).contains("nothing to send"));
+        write(&second.home(file), &ours);
+
+        if editor == "vim" {
+            // One for all, in a place where Vim only looks without the first.
+            let other = first.home(".vim/vimrc");
+            write(&other, "set hidden\n");
+            sync(&first, &["add", other.to_str().unwrap()]);
+            sync(&first, &["push"]);
+            sync(&second, &["pull"]);
+            assert_eq!(read(&second, ".vim/vimrc"), "set hidden\n");
+            assert!(!second.home(file).exists(), "ours hides the one that came");
+        }
+        assert!(sync(&second, &["push"]).contains("nothing to send"));
+
+        // It wants the same after all.
+        sync(&second, &["add", second.home(file).to_str().unwrap()]);
+        sync(&second, &["pull"]);
+        assert_eq!(read(&second, file), own);
+        sync(&second, &["push"]);
+        sync(&first, &["pull"]);
+        assert_eq!(read(&first, file), own);
+    }
+}
+
 fn sync(machine: &Machine, args: &[&str]) -> String {
     let (shown, code) = machine.typed(args, "y\ny\n");
     assert_eq!(code, 0, "{args:?}: {shown}");

@@ -1,4 +1,4 @@
-//! `one diff`, `one push`, `one pull`, `one back` and `one add`, between two pretend machines with
+//! `one diff`, `one push`, `one pull`, `one back` and plain `one add`, between two pretend machines with
 //! a bare repo as their server. Above all: whatever goes wrong, no file is lost.
 
 mod common;
@@ -548,10 +548,9 @@ fn what_cant_be_added() {
         (".zshrc", "each machine keeps its own ~/.zshrc"),
         (".gitconfig", "only for this machine"),
         (".netrc", "made for keys or passwords"),
-        ("dotfiles", "a folder"),
-        (".x", "a link"),
-        (".linked/x", "a link"),
-        ("nothing", "No such file"),
+        (".config/one", "too much in it"),
+        (".linked/x", "is a link, to ~/dotfiles"),
+        ("nothing", "there is no ~/nothing"),
         ("../outside", "isn't in your home folder"),
         (".local/state/one/lock", "its own records"),
     ] {

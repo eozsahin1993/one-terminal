@@ -8,6 +8,9 @@ use super::files::NEOVIM;
 use super::sync::at;
 use super::{App, Setup, System};
 
+/// In the state folder, while a copy is being put in place: where. Any path may be one.
+const UNDER_WAY: &str = "copy-begun";
+
 /// Beside the place: a copy that isn't whole yet, and one that is.
 fn beside(place: &Path) -> [PathBuf; 2] {
     [".one-copying", ".one-copy"].map(|end| {
@@ -22,6 +25,8 @@ pub fn make_plain(setup: &Setup, system: &dyn System, path: &str) -> io::Result<
     let place = setup.home.join(path);
     let real = place.canonicalize().map_err(|error| at(&place, error))?;
     let [copying, copied] = beside(&place);
+    let begun = setup.state.join(UNDER_WAY);
+    fs::write(&begun, path).map_err(|error| at(&begun, error))?;
     remove(system, &copying)?;
     copy(system, &real, &real, &copying)?;
     fs::rename(&copying, &copied).map_err(|error| at(&copied, error))?;
@@ -31,7 +36,8 @@ pub fn make_plain(setup: &Setup, system: &dyn System, path: &str) -> io::Result<
     fs::rename(&copied, &place).map_err(|error| {
         _ = fs::rename(&kept, &place);
         at(&place, error)
-    })
+    })?;
+    fs::remove_file(&begun).map_err(|error| at(&begun, error))
 }
 
 /// Where the parts of the setup are that could be links.
@@ -43,7 +49,9 @@ fn places(apps: &[&dyn App]) -> Vec<&'static str> {
 /// After a stop: the copy takes the place if the link is gone already. Before anything else is put
 /// there.
 pub fn mend(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<()> {
-    for path in places(apps) {
+    let begun = setup.state.join(UNDER_WAY);
+    let added = fs::read_to_string(&begun).ok();
+    for path in places(apps).into_iter().chain(added.as_deref()) {
         let place = setup.home.join(path);
         let [copying, copied] = beside(&place);
         // Half a copy is in nobody's way: if it can't go, the next copy says why.
@@ -61,6 +69,9 @@ pub fn mend(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result
             fs::create_dir_all(kept.parent().expect("it's in `kept`"))?;
             fs::rename(&copied, &kept).map_err(|error| at(&kept, error))?;
         }
+    }
+    if added.is_some() {
+        fs::remove_file(&begun).map_err(|error| at(&begun, error))?;
     }
     Ok(())
 }

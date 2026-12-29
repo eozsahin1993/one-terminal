@@ -43,7 +43,14 @@ Some people won't want to give their settings away at all, or to let a tool into
   - In the repo is only what the person changed or added, and small choices such as the names of the theme and the font. No program, no themes, no copies of our defaults. Who changes nothing has a repo with only the names of the theme and the terminal app in it, and still gets the full look on every machine.
   - A file that `one` starts from its defaults stays ours until the person changes it: an update of `one` brings its new version, and it isn't sent. Once they change it, it's theirs: it wins, it syncs, and no update touches it. Made the same as ours again, it is ours again, and goes from the repo.
   - `one` tells them apart by comparing with what it put on that machine last, by whichever version.
-- Files that the person adds with `one add <file>` go along too.
+- Files and folders that the person adds with `one add <file>` go along too. In a folder, so do new files, but no hidden ones.
+- **`one` can replace a dotfiles repo.** The user, about their own: "I am hoping we can migrate those to one-terminal". How, **decided while building it, and not by the user yet:**
+  - `one add` on a link asks, and puts a plain copy in its place, as `one init` does. The link is kept, and what it leads to isn't touched. If that is only for some machines and the copy would be for more, both leave the link.
+  - Some files are only for some machines: `one add <file> --only here`. On another machine, `one add <file>` adds that one. So nobody has to know the names of machines, or write a list. `--only <names>` and `--everywhere` change it from anywhere.
+  - Which machine has what is in `~/.config/one/files`, which syncs. A machine gets its name there the first time that it's needed: what macOS calls it, with four random characters after it, such as `air-x7kd`. Two Macs may be called the same and not know of each other yet, and each would get what is only for the other one.
+  - Where the list can't be read, or two machines changed it, a file goes to too few machines and never to too many. If two machines each say that the same file is only for them, it's for the one that sent it first, as there is one place for it, and the other one keeps its own. What is said of a file counts more than what is said of its folder: who opens the folder on another machine, without knowing of it, doesn't get that file. What was only for some and is taken out isn't for all once it's added again. `one back` never undoes that something is only for some, sent or not: whoever goes back may not even have the file, and in a folder that is for all it would go to all. `one add` does. And an old version of a file doesn't come back for a machine that it wasn't for then.
+  - Such a file is in the same private repo, and so in the copy of the repo on each machine. `one` only doesn't put it in place, nor show it. Leaving it out of that copy would protect nothing: each machine can read the repo anyway. The README says so.
+  - `one remove` takes a file out of the setup, and leaves it on every machine. To delete it everywhere, delete the file and `one push`.
 - **What syncs by itself**, without `one add`, once it isn't as `one` put it there. For the files in [defaults.md](defaults.md):
 
   | File | Syncs |
@@ -89,7 +96,9 @@ As git's, where git has a word for it.
 | `one status` | how this machine differs from the others |
 | `one pull` | gets the newest setup and installs what's missing. It asks before both |
 | `one diff` | what you changed here |
-| `one add <file>` | has one more file go with the setup |
+| `one add <file>` | has one more file or folder go with the setup. `--only here`, `--only <machines>` and `--everywhere` say which machines have it |
+| `one remove <file>` | has it go with the setup no more. It stays on every machine |
+| `one files` | what is in the setup, and which machines have it |
 | `one push` | shows what would be sent, asks, and sends it: see Sync. Its commits don't carry the machine's own git address |
 | `one back` | undoes the last change to your setup, on this machine only. It shows what it would put back, and asks. Then `one push` keeps it so for all, `one pull` leaves it. Again: one further |
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
@@ -235,7 +244,7 @@ How it works: [code.md](code.md).
 
 ## Later
 
-- Once sync works, `one` should be able to replace a dotfiles repo as well, and take over someone's own chezmoi repo. That needs settings that go to some machines only, and templates and scripts, which `one pull` refuses for now.
+- `one` should be able to take over someone's own chezmoi repo. That needs templates and scripts, which `one pull` refuses for now.
 
 ## Open
 

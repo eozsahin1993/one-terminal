@@ -1,6 +1,6 @@
 ---
 name: one
-description: Change this machine's terminal settings and run `one`, the command that keeps them the same on all of a person's machines. Use when the person asks to switch or list terminal themes, fonts, prompts or editors, move to Ghostty or back to Apple's Terminal, change the text size, their prompt, shell aliases, herdr, Neovim or command line tools, or set a shell variable or an API key, asks whether this machine is up to date or the same as the others, or wants a dotfile synced.
+description: Change this machine's terminal settings and run `one`, the command that keeps them the same on all of a person's machines. Use when the person asks to switch or list terminal themes, fonts, prompts or editors, move to Ghostty or back to Apple's Terminal, change the text size, their prompt, shell aliases, herdr, Neovim or command line tools, or set a shell variable or an API key, asks whether this machine is up to date or the same as the others, or wants a dotfile synced, on all machines or only on some.
 ---
 
 # one
@@ -12,7 +12,12 @@ description: Change this machine's terminal settings and run `one`, the command 
 | `one` | a menu to look at all this and to switch it, for people: tell them of it if they want to choose for themselves. Without a terminal, as you have it, it prints the help |
 | `one status`, `one status --json` | how this machine differs from the others. Changes nothing |
 | `one diff` | what was changed here and not sent. Changes nothing |
-| `one add <file>` | syncs one more file from now on. Read [sync.md](sync.md) before this and all below |
+| `one files` | what is synced, and which machines have it. Changes nothing |
+| `one add <file>` | syncs one more file or folder from now on. Read [sync.md](sync.md) before this and all below |
+| `one add <file> --only here` | the same, but no other machine gets it. If it was for all, it no longer is |
+| `one add <file> --only <machines>` | only these have it, by the names in `one files`, with commas between them |
+| `one add <file> --everywhere` | all machines have it again |
+| `one remove <file>` | syncs it no more. It stays where it is, on all machines |
 | `one push --show` | what would be sent to the person's private repo, and so to all their machines, with a code. Changes nothing |
 | `one push --yes <code>` | sends exactly that |
 | `one pull --show` | what is new from the other machines, with a code. Changes nothing |

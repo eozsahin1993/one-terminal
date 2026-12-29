@@ -302,14 +302,17 @@ impl Syncing<'_> {
         if let Some(first) = &plan.first {
             links.retain(|path| !first.has_link(path));
         }
+        if self.setup.is_shared() {
+            for path in std::mem::take(&mut links) {
+                match self.keeps_link(&path)? {
+                    Some(why) => person.say(&format!("\n~/{path} stays a link: {why}\n"))?,
+                    None => links.push(path),
+                }
+            }
+        }
         if !links.is_empty() && person.ask(&self.about_links(&links)?)? {
             for path in &links {
-                let how = format!(
-                    "rm -rf ~/{path} && ln -s {} ~/{path}",
-                    quoted(&self.leads(path)?)
-                );
-                self.undo("## Links that are plain files now. This deletes what you changed in them since", &how)?;
-                if let Err(error) = plain::make_plain(self.setup, self.system, path) {
+                if let Err(error) = self.make_plain(path) {
                     person.say(&format!("{error}\n~/{path} stays a link\n"))?;
                 }
             }
@@ -486,7 +489,6 @@ impl Syncing<'_> {
                 self.short(zshrc)
             )));
         }
-        let nothing = Files::new();
         let (own, comes) = match repo {
             Repo::Setup(found, _) => (found.tools(), Some(found.files())),
             _ => {
@@ -496,8 +498,8 @@ impl Syncing<'_> {
                 (tools, None)
             }
         };
-        let mut missing = self.missing(own, comes)?;
-        let editor = match (setup.choice(&EDITOR)?, comes) {
+        let mut missing = self.missing(own, comes.as_ref())?;
+        let editor = match (setup.choice(&EDITOR)?, &comes) {
             (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
             (choice, _) => choice.now().map(String::from),
         };
@@ -509,7 +511,7 @@ impl Syncing<'_> {
                 }
             }
         }
-        let comes = comes.unwrap_or(&nothing);
+        let comes = &comes.unwrap_or_default();
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
         // Its installer would take its settings for an older version of itself.
@@ -1029,7 +1031,22 @@ impl Syncing<'_> {
         person.say(&format!("{short} loads it all now\n"))
     }
 
-    fn leads(&self, path: &str) -> io::Result<PathBuf> {
+    /// Puts a copy in the place of a link.
+    pub(super) fn make_plain(&self, path: &str) -> io::Result<()> {
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+        let place = match path.chars().all(is_plain) {
+            true => path.to_string(),
+            false => quoted(Path::new(path)),
+        };
+        let leads = quoted(&self.leads(path)?);
+        self.undo(
+            "## Links that are plain files now. This deletes what you changed in them since",
+            &format!("rm -rf ~/{place} && ln -s {leads} ~/{place}"),
+        )?;
+        plain::make_plain(self.setup, self.system, path)
+    }
+
+    pub(super) fn leads(&self, path: &str) -> io::Result<PathBuf> {
         let full = self.setup.home.join(path);
         full.canonicalize().map_err(|error| at(&full, error))
     }

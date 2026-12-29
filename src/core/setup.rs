@@ -33,10 +33,12 @@ const BASE_TOOLS: &[&str] = &[
 /// person added from elsewhere in `home`. In it:
 /// - `theme`, `font`, `font-size`, `editor`, `terminal-app`: what is chosen of each `Part`, if anything
 /// - `tools`: the person's own tools, one on a line
+/// - `files`: folders that go along, and which machines have which file. See `list`
 ///
 /// `state` is this machine's own and never sent. In it:
 /// - the same files as in the setup, for each `Part` that this machine has a choice of its own of
 /// - `added`: files that go with the next `one push`, by their place in the home folder
+/// - `name`: what `files` calls this machine, once it needs a name
 /// - `kept/`: files as they were before `one` replaced them, in numbered folders
 ///
 /// `repo` is a git repo, there after `one init`. See `sync`.
