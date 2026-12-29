@@ -44,6 +44,17 @@ fn changed_here() {
 }
 
 #[test]
+fn nothing_from_a_file_gets_to_the_terminal_as_it_is() {
+    let machine = Machine::synced();
+    write(&machine.setup.folder.join("theme"), "nord\x1b[2J\n");
+    write(&machine.setup.state.join("font"), "hack\x1b[2J\n");
+    write(&machine.setup.folder.join("tools"), "bat\nx\x1b[2J\n");
+    let status = machine.status();
+    assert!(!status.contains('\x1b'), "{status:?}");
+    assert_eq!(status.matches("\\u{1b}[2J").count(), 3, "{status}");
+}
+
+#[test]
 fn a_missing_tool() {
     let machine = Machine::synced();
     write(&machine.other("tools"), "bat\nsome/tap/wget\n");

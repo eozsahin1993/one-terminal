@@ -6,6 +6,7 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 |---|---|
 | `src/main.rs` | the commands: one line in `run` and one in `HELP` for each |
 | `src/core/` | the setup, and one file per command or topic. `init.rs` and `zshrc.rs` set a machine up, and `first_version.rs` replaces the bash model. `System` is all it asks of an operating system |
+| `src/menu/` | `one` alone: the menu, from the parts. It uses the core as the commands do, and knows nothing of the two below |
 | `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
 | `src/system/` | one file per operating system |
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
@@ -35,9 +36,20 @@ A machine's own theme, font, text size, prompt and editor aren't in the setup fo
 
 ## Parts
 
-What people swap, such as the theme and the font, is a `Part` in `src/core/part.rs`: its file, its command, its default and its choices. All else goes over the list `PARTS`: `one status`, `one push`, `one pull`, `one back`, `--json`, and going back to everyone's. What is chosen now is a `Look` (`src/core/look.rs`), and each app gets all of it, so that switching one part keeps the others.
+What people swap, such as the theme and the font, is a `Part` in `src/core/part.rs`: its file, its command, its default and its choices. All else goes over the list `PARTS`: `one status`, `one push`, `one pull`, `one back`, `--json`, the menu, and going back to everyone's. What is chosen now is a `Look` (`src/core/look.rs`), and each app gets all of it, so that switching one part keeps the others.
 
-To add a part: a `Part` in `PARTS`, a field in `Look` with what the apps need of it, and its commands in `src/main.rs` and in the skill. If something has to be installed for a choice, `tools` in the `Part` says so.
+To add a part: a `Part` in `PARTS`, a field in `Look` with what the apps need of it, and its commands in `src/main.rs` and in the skill. If something has to be installed for a choice, `tools` in the `Part` says so, and `Syncing::swap` in `look.rs` then needs a branch that does it.
+
+The menu shows it by itself: `about` says what the part is, and `choice` what there is to know about each of its choices, and what it looks like, if a terminal can show that.
+
+## The menu
+
+`one` alone, if both ends are a terminal, and else the help. `src/menu/mod.rs` has what each key does, `draw.rs` the rows for any size of window, `paint.rs` the colors, and `tasks.rs` the rows for syncing. The terminal itself is the trait `Screen`, so the tests in `src/menu/tests.rs` type into a pretend one. The real one is `src/system/tty.rs`.
+
+- **It changes nothing on its own.** A swap is `Syncing::swap`, as for `one theme nord`, and the rows for syncing run `one pull` and the like. So something new is a command first.
+- **It gives the terminal back** as soon as the command that it runs has something to say or to ask, such as before Homebrew installs something. Then any key goes back to the menu.
+- **It opens at once**, in a few milliseconds: the parts are read from files. Git is asked after that, for the rows below, and the server never (`last_known` in `status.rs`).
+- **The terminal is always as it was before**, also after Ctrl-C, a closed window or a crash: `put_back` in `tty.rs`. The menu itself only uses the 16 colors that every terminal has, so it fits any theme. Only the pictures of themes have more, where the terminal says that it can show them.
 
 ## Themes
 
@@ -167,4 +179,4 @@ The first version was a model in bash: a clone of the person's repo, with links 
 | `secrets` | keys, home folders and addresses in every commit, and its message, that `origin/main` doesn't have: `.gitleaks.toml`. Only what is committed |
 | `linux` | on Linux only: the tests that work there |
 
-On Linux, all of it builds, and the tests of the core, of `one status` and of the layers pass. The others need a Mac: they use Terminal's settings (`plutil`, `PlistBuddy`), and macOS's `script` for a terminal.
+On Linux, all of it builds, and the tests of the core, of the menu with a pretend terminal, of `one status` and of the layers pass. The others need a Mac: they use Terminal's settings (`plutil`, `PlistBuddy`), and macOS's `script` for a terminal.

@@ -6,7 +6,7 @@ use std::io;
 use super::git::{Fetched, Git, SERVER};
 use super::part::{Choice, PARTS, Part, THEME};
 use super::sync::{BASE, changed_here};
-use super::{App, Setup, System, defaults, json};
+use super::{App, Setup, System, defaults, json, visible};
 
 #[derive(Debug, PartialEq)]
 pub struct Status {
@@ -43,18 +43,27 @@ pub enum Version {
 }
 
 pub fn status(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Status> {
+    look(setup, system, apps, true)
+}
+
+/// The same without asking the server, so at once: that part is as of the last time.
+pub fn last_known(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Status> {
+    look(setup, system, apps, false)
+}
+
+fn look(setup: &Setup, system: &dyn System, apps: &[&dyn App], ask: bool) -> io::Result<Status> {
     let mut missing_tools = setup.tools()?;
     missing_tools.retain(|tool| !system.has(tool));
     let choices = PARTS.map(|part| Ok((part, setup.choice(part)?)));
     Ok(Status {
         choices: choices.into_iter().collect::<io::Result<_>>()?,
         missing_tools,
-        old_defaults: setup.home.join(defaults::FOLDER).is_dir() && !defaults::has_ours(setup),
-        sync: sync(setup, system, apps)?,
+        old_defaults: setup.is_set_up() && !defaults::has_ours(setup),
+        sync: sync(setup, system, apps, ask)?,
     })
 }
 
-fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Sync> {
+fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App], ask: bool) -> io::Result<Sync> {
     if !setup.is_shared() {
         return Ok(Sync::Off);
     }
@@ -62,7 +71,11 @@ fn sync(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::Result<Syn
         return Err(io::Error::other(how));
     }
     let git = Git::new(&setup.repo);
-    let fetched = git.fetch_for_status(system)?;
+    let fetched = if ask {
+        git.fetch_for_status(system)?
+    } else {
+        Fetched::Before(git.last_fetch())
+    };
     let refs = git.refs()?;
     let version = match (refs.get(BASE), refs.get(SERVER)) {
         (base, Some(server)) if base == Some(server) => Version::Compared { to_get: 0 },
@@ -99,6 +112,7 @@ impl Status {
                     Fetched::WantsLogin => "wants-login",
                     Fetched::NotFound => "not-found",
                     Fetched::NotReached => "not-reached",
+                    Fetched::Before(_) => "not-asked",
                 }),
                 word(match version {
                     Version::Compared { .. } => "compared",
@@ -139,15 +153,16 @@ impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         for (part, choice) in &self.choices {
             let label = part.label();
-            let shared = choice.shared.as_deref().or(part.default);
-            match (choice.own.as_deref(), shared) {
+            // From files that may have come from anywhere, as all names below.
+            let shared = choice.shared.as_deref().or(part.default).map(visible);
+            match (choice.own.as_deref().map(visible), shared) {
                 // Without syncing there are no others.
                 (Some(own), Some(shared)) if own != shared && self.sync != Sync::Off => writeln!(
                     f,
                     "{label:<8} {own} on this machine, {shared} on the others"
                 )?,
                 _ => match choice.now() {
-                    Some(name) => writeln!(f, "{label:<8} {name}")?,
+                    Some(name) => writeln!(f, "{label:<8} {}", visible(name))?,
                     None if **part == THEME => writeln!(f, "{label:<8} none chosen: one theme")?,
                     // Then it's as `one` starts with it, or as the app has it.
                     None => {}
@@ -157,7 +172,7 @@ impl fmt::Display for Status {
         if self.missing_tools.is_empty() {
             writeln!(f, "tools    all installed")?;
         } else {
-            let missing = self.missing_tools.join(", ");
+            let missing = visible(&self.missing_tools.join(", "));
             // Without a setup there is nothing to pull.
             let hint = match self.sync {
                 Sync::Off => "one init",
@@ -189,6 +204,9 @@ impl fmt::Display for Sync {
                 write_changed(f, changed)?;
                 match fetched {
                     Fetched::Yes => {}
+                    Fetched::Before(_) => {
+                        writeln!(f, "version  as of the last time that the server was asked")?
+                    }
                     Fetched::WantsLogin => {
                         writeln!(f, "version  couldn't look: the server wants a login")?
                     }
@@ -227,6 +245,6 @@ fn write_changed(f: &mut fmt::Formatter, changed: &[String]) -> fmt::Result {
     if changed.is_empty() {
         return Ok(());
     }
-    let changed = changed.join(", ");
+    let changed = visible(&changed.join(", "));
     writeln!(f, "changed  only here: {changed}  (one diff, one push)")
 }

@@ -7,7 +7,7 @@
 //!   `one <part> shared` goes back to everyone's.
 //!
 //! A new part is a `Part` below, in `PARTS`, and a command in `main`. All else here follows: what
-//! `one status`, `one push`, `one pull`, `one back` and `--json` do with it.
+//! `one status`, `one push`, `one pull`, `one back`, `--json` and the menu do with it.
 
 use std::io;
 use std::ops::RangeInclusive;
@@ -24,9 +24,14 @@ pub static THEME: Part = Part {
     path: ".config/one/theme",
     key: "theme",
     word: "theme",
+    about: "The colors of everything in the terminal: your shell, your editor, herdr and Claude Code.",
     command: "one theme",
     default: None,
     choices: Choices::Names(|| Theme::all().map(|theme| theme.name).collect()),
+    choice: |name| About {
+        shows: Theme::named(name).map_or(Shows::Nothing, Shows::Theme),
+        ..About::default()
+    },
     tools: |_| vec![],
 };
 
@@ -35,9 +40,16 @@ pub static FONT: Part = Part {
     path: ".config/one/font",
     key: "font",
     word: "font",
+    about: "The letters in your terminal. All of these are made for code.",
     command: "one font",
     default: Some("jetbrains-mono"),
     choices: Choices::Names(|| Font::all().map(|font| font.name).collect()),
+    choice: |name| About {
+        title: Font::named(name).map_or("", |font| font.title),
+        text: "A font can't be shown before your terminal has it. Pictures of all of them: \
+               https://www.nerdfonts.com/font-downloads",
+        ..About::default()
+    },
     tools: |name| vec![Font::chosen(name).tool],
 };
 
@@ -47,9 +59,11 @@ pub static SIZE: Part = Part {
     path: ".config/one/font-size",
     key: "font_size",
     word: "font size",
+    about: "How large the letters are. Without a choice, it's as you have it in your terminal app.",
     command: "one font size",
     default: None,
     choices: Choices::Numbers(8..=40),
+    choice: |_| About::default(),
     tools: |_| vec![],
 };
 
@@ -58,9 +72,18 @@ pub static PROMPT: Part = Part {
     path: ".config/one/prompt",
     key: "prompt",
     word: "prompt",
+    about: "What stands before each command that you type: the folder you are in, for one.",
     command: "one prompt",
     default: Some("two-lines"),
     choices: Choices::Names(|| Prompt::all().map(|prompt| prompt.name).collect()),
+    choice: |name| {
+        let prompt = Prompt::chosen(Some(name));
+        About {
+            text: prompt.about,
+            shows: Shows::Prompt(prompt.sample),
+            ..About::default()
+        }
+    },
     tools: |_| vec![],
 };
 
@@ -69,9 +92,18 @@ pub static EDITOR: Part = Part {
     path: ".config/one/editor",
     key: "editor",
     word: "editor",
+    about: "What opens a file when you type `n`, and what git and other tools open for you to write in.",
     command: "one editor",
     default: Some("lazyvim"),
     choices: Choices::Names(|| Editor::all().map(|editor| editor.name).collect()),
+    choice: |name| {
+        let editor = Editor::chosen(Some(name));
+        About {
+            title: editor.title,
+            text: editor.about,
+            ..About::default()
+        }
+    },
     tools: |name| Editor::chosen(name).tools.to_vec(),
 };
 
@@ -87,10 +119,14 @@ pub struct Part {
     pub key: &'static str,
     /// What people call it.
     pub word: &'static str,
+    /// What it is, for someone who has never heard of it.
+    pub about: &'static str,
     pub command: &'static str,
     /// What it is before anyone has chosen.
     pub default: Option<&'static str>,
     choices: Choices,
+    /// About one of those.
+    choice: fn(&str) -> About,
     /// The tools that have to be there for this choice, or for none.
     tools: fn(Option<&str>) -> Vec<&'static str>,
 }
@@ -99,6 +135,26 @@ pub struct Part {
 enum Choices {
     Names(fn() -> Vec<&'static str>),
     Numbers(RangeInclusive<u32>),
+}
+
+/// What there is to know about a choice, for someone who picks one.
+#[derive(Debug, Default)]
+pub struct About {
+    /// What it's called, if that isn't its name here.
+    pub title: &'static str,
+    /// In plain words.
+    pub text: &'static str,
+    pub shows: Shows,
+}
+
+/// What it looks like.
+#[derive(Debug, Default)]
+pub enum Shows {
+    #[default]
+    Nothing,
+    Theme(Theme),
+    /// As a terminal gets it.
+    Prompt(&'static str),
 }
 
 /// What is chosen of a part.
@@ -152,6 +208,18 @@ impl Part {
         Err(io::Error::other(format!("no {word} \"{shown}\". {help}")))
     }
 
+    /// All there is to choose from.
+    pub fn names(&self) -> Vec<String> {
+        match &self.choices {
+            Choices::Names(names) => names().into_iter().map(String::from).collect(),
+            Choices::Numbers(range) => range.clone().map(|number| number.to_string()).collect(),
+        }
+    }
+
+    pub fn about(&self, name: &str) -> About {
+        (self.choice)(name)
+    }
+
     /// The tools that have to be there for this choice, or for none. Only those get installed.
     pub fn tools(&self, name: Option<&str>) -> Vec<&'static str> {
         (self.tools)(name)
@@ -188,10 +256,12 @@ impl Part {
         Ok(format!("{list}\n\nnow: {}\n", self.now(setup)?))
     }
 
-    /// What is chosen now, and for which machines.
+    /// What is chosen now, and for which machines. In words, for a terminal.
     pub fn now(&self, setup: &Setup) -> io::Result<String> {
         let choice = setup.choice(self)?;
-        Ok(match (&choice.own, &choice.shared) {
+        // The shared one came from another machine, and may be anything.
+        let shown = |name: Option<String>| name.map(|name| visible(&name));
+        Ok(match (&shown(choice.own), &shown(choice.shared)) {
             // Without syncing there are no other machines.
             (Some(name), _) | (None, Some(name)) if !setup.is_shared() => name.clone(),
             (Some(own), Some(shared)) => format!("{own}, on this machine only. Shared: {shared}"),
@@ -271,6 +341,7 @@ mod tests {
             assert_eq!(Part::at(part.path), Some(part));
             assert_eq!(part.path, format!(".config/one/{}", part.file));
             assert!(part.default.is_none_or(|name| part.check(name).is_ok()));
+            assert!(part.names().iter().all(|name| part.check(name).is_ok()));
             assert!(part.check(SHARED).is_err());
         }
         // `one font size` is a command.

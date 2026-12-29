@@ -6,7 +6,10 @@ use std::path::Path;
 
 use super::part::{EDITOR, FONT, PROMPT, Part, SHARED, SIZE, THEME};
 use super::sync::not_as_root;
-use super::{Editor, Font, Setup, System, Theme, editor, plain, prompt};
+use super::{
+    Editor, Font, Person, Setup, Syncing, System, Theme, editor, first_version, plain, prompt,
+    switch_font,
+};
 
 /// What an app is to look like.
 #[derive(Debug, Clone, PartialEq)]
@@ -183,6 +186,37 @@ impl Switched {
     pub fn all_well(&self) -> bool {
         self.apps.iter().all(|(_, took)| took.is_ok())
     }
+
+    /// A line each, and those about an app with its name, or with "" for more about the same one.
+    pub fn lines(&self) -> Vec<(Option<&'static str>, String)> {
+        let mut lines: Vec<_> = self.to.lines().map(|line| (None, line.into())).collect();
+        for (app, took) in &self.apps {
+            match took {
+                Ok(took) => {
+                    lines.push((Some(*app), took.what.clone()));
+                    lines.extend(took.notes.iter().map(|note| (Some(""), note.clone())));
+                }
+                Err(error) => lines.push((Some(*app), format!("failed: {error}"))),
+            }
+        }
+        lines.extend(self.more.iter().map(|line| (None, line.clone())));
+        lines
+    }
+}
+
+impl Syncing<'_> {
+    /// `one <part> <choice>`: switches this machine, and first installs what that takes.
+    pub fn swap(&self, part: &Part, person: &mut dyn Person, name: &str) -> io::Result<Switched> {
+        let (setup, system, apps) = (self.setup, self.system, self.apps);
+        first_version::check_done(setup)?;
+        if *part == FONT {
+            switch_font(setup, system, apps, person, name)
+        } else if *part == EDITOR {
+            self.switch_editor(person, name)
+        } else {
+            switch(part, setup, system, apps, name)
+        }
+    }
 }
 
 /// Switches this machine to another choice of a part, or with `shared` back to everyone's.
@@ -309,20 +343,11 @@ fn give(
 
 impl fmt::Display for Switched {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        writeln!(f, "{}", self.to)?;
-        for (app, took) in &self.apps {
-            match took {
-                Ok(took) => {
-                    writeln!(f, "{app:<12} {}", took.what)?;
-                    for note in &took.notes {
-                        writeln!(f, "{:<12} {note}", "")?;
-                    }
-                }
-                Err(error) => writeln!(f, "{app:<12} failed: {error}")?,
+        for (app, line) in self.lines() {
+            match app {
+                Some(app) => writeln!(f, "{app:<12} {line}")?,
+                None => writeln!(f, "{line}")?,
             }
-        }
-        for line in &self.more {
-            writeln!(f, "{line}")?;
         }
         Ok(())
     }
