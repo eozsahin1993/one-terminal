@@ -233,6 +233,8 @@ impl System for Mac {
             .env_remove("CI")
             .status()?;
         if status.success() && self.no_installer().is_none() {
+            // It ends with commands to type.
+            println!("\nYou can skip Homebrew's next steps above: `one` puts it on your PATH.");
             return Ok(());
         }
         Err(io::Error::other(

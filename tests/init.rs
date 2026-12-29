@@ -693,6 +693,7 @@ fn a_mac_with_nothing_on_it() {
     let shown = init(&machine, &["me"], "y\ny\ny\ny\n");
     assert!(shown.contains("asks for your Mac's password"), "{shown}");
     assert!(shown.contains("Homebrew's own question"), "{shown}");
+    assert!(shown.contains("skip Homebrew's next steps"), "{shown}");
     assert!(
         shown.contains("Done. A new terminal window has it all"),
         "{shown}"
