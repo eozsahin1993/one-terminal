@@ -64,7 +64,9 @@ From then on, `one push` sends what you changed, and `one pull` gets it on the o
 | `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
 | `one pull` | shows what is new from them, asks, and gets it |
-| `one add <file>` | has one more file go along |
+| `one add <file>` | has one more file or folder go along. With `--only here`, no other Mac gets it |
+| `one files` | lists what goes along, and which Macs have it |
+| `one remove <file>` | has it go along no more. It stays where it is, on all your Macs |
 | `one back` | undoes the last change |
 
 Nothing runs in the background: things happen when you ask for them.
@@ -102,6 +104,23 @@ A font that you tried stays installed. To take one away: `brew uninstall font-ha
 `one prompt blocks` switches the prompt, and `one prompt shared` goes back to the one of all your Macs. Open windows have it from their next prompt. All four are looks of [starship](https://starship.rs) in the terminal's own colors, so they fit any theme.
 
 To make your own, start from the one in use: `cp ~/.local/share/one/defaults/starship.toml ~/.config/one/`. Your file wins over all of these from then on, in new windows, and syncs.
+
+## Your own dotfiles
+
+`one` can take the place of a dotfiles repo. Add what you want on all your Macs, a file or a whole folder:
+
+```sh
+one add ~/.inputrc
+one add ~/notes
+one push
+```
+
+- **A link** into your dotfiles folder: `one add` asks, and puts a plain copy in its place. The folder that it led to stays as it is.
+- **Only for some Macs**: `one add ~/.claude/settings.json --only here`. To have it on another one as well, run `one add ~/.claude/settings.json` there, and `one pull`. `--everywhere` has it on all again.
+- **To see it all**: `one files`.
+- **To take something out**: `one remove ~/notes`. It stays on each Mac, and just isn't kept the same any more.
+
+A file that is only for some Macs is never put in place on the others. It is still in the same private repo, with the names of those Macs, and each Mac has a copy of that repo in `~/.local/share/one/`. So this keeps your settings apart, but it isn't a place for secrets. Update `one` on all your Macs before you use it: a version from before this doesn't know about it, and gets every file.
 
 ## What is synced, and what never leaves your Mac
 

@@ -1,0 +1,423 @@
+//! `one add`, `one remove` and `one files`: someone's own dotfiles move into the setup, and each
+//! machine gets what is meant for it. Above all: nothing gets to a machine that it isn't for.
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+
+use common::{Machine, write};
+
+const LIST: &str = ".config/one/files";
+const SETTINGS: &str = ".claude/settings.json";
+const SCRIPT: &str = ".claude/line.sh";
+const NOTES: &str = ".config/tasks/notes";
+
+/// Machines of these names with the same setup, or None if there is no chezmoi to test with.
+fn machines<const N: usize>(names: [&str; N]) -> Option<[Machine; N]> {
+    let first = Machine::synced();
+    let mut all: Vec<Machine> = (1..N).map(|_| first.next()).collect();
+    all.insert(0, first);
+    for (machine, name) in all.iter().zip(names) {
+        write(&machine.path("name"), &format!("{name}\n"));
+        if !machine.use_chezmoi() {
+            return None;
+        }
+    }
+    all[1..].iter().for_each(|machine| _ = pull(machine));
+    all.try_into().ok()
+}
+
+fn read(machine: &Machine, file: &str) -> String {
+    fs::read_to_string(machine.home(file)).unwrap()
+}
+
+fn typed(machine: &Machine, args: &[&str], answers: &str) -> String {
+    let (shown, code) = machine.typed(args, answers);
+    assert_eq!(code, 0, "{args:?}: {shown}");
+    shown
+}
+
+fn stopped(machine: &Machine, args: &[&str], answers: &str) -> String {
+    let (shown, code) = machine.typed(args, answers);
+    assert_eq!(code, 1, "{args:?}: {shown}");
+    shown
+}
+
+fn pull(machine: &Machine) -> String {
+    typed(machine, &["pull"], "y\n")
+}
+
+fn push(machine: &Machine) -> String {
+    typed(machine, &["push"], "y\ny\n")
+}
+
+/// `one add`, and yes if it asks.
+fn add(machine: &Machine, file: &str, more: &[&str]) -> String {
+    let file = machine.home(file);
+    typed(
+        machine,
+        &[&["add", file.to_str().unwrap()], more].concat(),
+        "y\n",
+    )
+}
+
+fn cant_add(machine: &Machine, file: &str, more: &[&str]) -> String {
+    let file = machine.home(file);
+    stopped(
+        machine,
+        &[&["add", file.to_str().unwrap()], more].concat(),
+        "n\n",
+    )
+}
+
+fn remove(machine: &Machine, file: &str) -> String {
+    typed(
+        machine,
+        &["remove", machine.home(file).to_str().unwrap()],
+        "",
+    )
+}
+
+fn mode(machine: &Machine, file: &str) -> u32 {
+    let about = fs::metadata(machine.home(file)).unwrap();
+    about.permissions().mode() & 0o777
+}
+
+/// A folder of dotfiles, and the links that lead into it from where programs look.
+fn with_dotfiles(machine: &Machine) {
+    let own = |file: &str| machine.home("dotfiles").join(file);
+    write(&own("claude/settings.json"), "{\"theme\": \"mine\"}\n");
+    write(&own("claude/line.sh"), "#!/bin/sh\necho line\n");
+    write(&own("notes/one.md"), "one\n");
+    write(&own("notes/two.md"), "two\n");
+    write(&own("notes/old/three.md"), "three\n");
+    let set = |file: &str, mode| {
+        fs::set_permissions(own(file), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set("claude/line.sh", 0o755);
+    set("notes/two.md", 0o600);
+    fs::create_dir_all(machine.home(".claude")).unwrap();
+    fs::create_dir_all(machine.home(".config/tasks")).unwrap();
+    symlink(own("claude/settings.json"), machine.home(SETTINGS)).unwrap();
+    symlink(own("claude/line.sh"), machine.home(SCRIPT)).unwrap();
+    symlink(own("notes"), machine.home(NOTES)).unwrap();
+}
+
+#[test]
+fn a_folder_of_dotfiles_moves_in() {
+    let Some([air, mini, work]) = machines(["air", "mini", "work"]) else {
+        return;
+    };
+    with_dotfiles(&air);
+    let shown = add(&air, SETTINGS, &["--only", "here"]);
+    assert!(shown.contains("a link to ~/dotfiles/claude"), "{shown}");
+    assert!(shown.contains("only for air (this one)"), "{shown}");
+    add(&air, SCRIPT, &["--only", "here"]);
+    let shown = add(&air, NOTES, &[]);
+    assert!(shown.contains("for all machines"), "{shown}");
+    for file in [SETTINGS, SCRIPT, NOTES] {
+        assert!(!air.home(file).is_symlink(), "{file}");
+    }
+    assert_eq!(read(&air, SETTINGS), "{\"theme\": \"mine\"}\n");
+    // What they led to is as it was.
+    assert_eq!(
+        read(&air, "dotfiles/claude/settings.json"),
+        read(&air, SETTINGS)
+    );
+    assert_eq!(read(&air, "dotfiles/notes/old/three.md"), "three\n");
+
+    let files = typed(&air, &["files"], "");
+    let has = |files: &str, place: &str, about: &str| {
+        let line = files.lines().find(|line| line.starts_with(place));
+        assert!(line.is_some_and(|line| line.contains(about)), "{files}");
+    };
+    has(
+        &files,
+        "~/.claude/settings.json",
+        "only for air (this one), not sent yet",
+    );
+    has(
+        &files,
+        "~/.config/tasks/notes/",
+        "for all machines, 3 files, not sent yet",
+    );
+    let shown = push(&air);
+    assert!(
+        shown.contains("only for air: ~/.claude/line.sh, ~/.claude/settings.json\n"),
+        "{shown}"
+    );
+    assert!(!typed(&air, &["files"], "").contains("not sent"));
+
+    // Neither the file nor what is in it gets to a machine that it isn't for.
+    let shown = pull(&work);
+    assert!(shown.contains("only for other machines"), "{shown}");
+    assert!(
+        !shown.contains("mine") && !shown.contains("echo line"),
+        "{shown}"
+    );
+    assert!(!work.home(".claude").exists());
+    assert_eq!(read(&work, &format!("{NOTES}/old/three.md")), "three\n");
+    assert_eq!(mode(&work, &format!("{NOTES}/two.md")), 0o600);
+    assert!(pull(&work).ends_with("up to date\n"));
+    assert!(!pull(&work).contains("only for other"), "said once");
+    assert!(typed(&work, &["diff"], "").contains("nothing was changed"));
+    assert!(push(&work).contains("nothing to send"));
+    has(
+        &typed(&work, &["files"], ""),
+        "~/.claude/line.sh",
+        "only for air",
+    );
+
+    // This one too.
+    pull(&mini);
+    assert!(!mini.home(SETTINGS).exists());
+    let shown = add(&mini, SETTINGS, &[]);
+    assert!(shown.contains("only for air, mini (this one)"), "{shown}");
+    assert!(shown.contains("To get it: one pull"), "{shown}");
+    add(&mini, SCRIPT, &[]);
+    let shown = pull(&mini);
+    assert!(shown.contains("echo line"), "it can run: {shown}");
+    assert_eq!(read(&mini, SETTINGS), read(&air, SETTINGS));
+    assert_eq!(mode(&mini, SCRIPT), 0o755);
+    push(&mini);
+    pull(&air);
+
+    // From now on they go around, and so do new files in the folder.
+    write(&air.home(SETTINGS), "{\"theme\": \"newer\"}\n");
+    push(&air);
+    write(&mini.home(NOTES).join("four.md"), "four\n");
+    push(&mini);
+    pull(&mini);
+    assert_eq!(read(&mini, SETTINGS), "{\"theme\": \"newer\"}\n");
+    let shown = pull(&work);
+    assert!(!shown.contains("newer"), "{shown}");
+    assert!(!work.home(".claude").exists());
+    pull(&air);
+    for machine in [&air, &work] {
+        assert_eq!(read(machine, &format!("{NOTES}/four.md")), "four\n");
+    }
+}
+
+#[test]
+fn taken_out_it_stays_on_every_machine() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    write(&air.home("notes/a.md"), "a\n");
+    add(&air, ".inputrc", &[]);
+    add(&air, "notes", &[]);
+    push(&air);
+    pull(&mini);
+
+    remove(&air, ".inputrc");
+    let shown = remove(&air, "notes");
+    assert!(shown.contains("It stays where it is"), "{shown}");
+    assert!(typed(&air, &["files"], "").contains("taken out, not sent yet"));
+    let shown = push(&air);
+    assert!(
+        shown.contains("taken out, but it stays where it is"),
+        "{shown}"
+    );
+    pull(&mini);
+    for machine in [&air, &mini] {
+        assert_eq!(read(machine, ".inputrc"), "one\n");
+        assert_eq!(read(machine, "notes/a.md"), "a\n");
+        let files = typed(machine, &["files"], "");
+        assert!(
+            !files.contains("inputrc") && !files.contains("notes"),
+            "{files}"
+        );
+        write(&machine.home("notes/b.md"), "b\n");
+        write(&machine.home(".inputrc"), "two\n");
+        assert!(push(machine).contains("nothing to send"));
+    }
+    assert!(
+        stopped(
+            &mini,
+            &["remove", mini.home(".inputrc").to_str().unwrap()],
+            ""
+        )
+        .contains("isn't part")
+    );
+
+    // And back in: the other one had a version of its own by then.
+    write(&air.home(".inputrc"), "three\n");
+    add(&air, ".inputrc", &[]);
+    push(&air);
+    pull(&mini);
+    assert_eq!(read(&mini, ".inputrc"), "three\n");
+}
+
+#[test]
+fn fewer_machines_and_all_again() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    add(&air, ".inputrc", &[]);
+    push(&air);
+    pull(&mini);
+    let shown = add(&air, ".inputrc", &["--only", "here"]);
+    assert!(shown.contains("has it already keeps its file"), "{shown}");
+    write(&air.home(".inputrc"), "two\n");
+    push(&air);
+    let shown = pull(&mini);
+    assert!(!shown.contains("two"), "{shown}");
+    assert_eq!(read(&mini, ".inputrc"), "one\n");
+    // Without the list, it isn't for all.
+    fs::remove_file(mini.home(LIST)).unwrap();
+    let shown = typed(&mini, &["pull"], "y\n");
+    assert!(!shown.contains("two"), "{shown}");
+    assert_eq!(read(&mini, ".inputrc"), "one\n");
+
+    add(&air, ".inputrc", &["--everywhere"]);
+    push(&air);
+    pull(&mini);
+    assert_eq!(read(&mini, ".inputrc"), "two\n");
+}
+
+/// Both say something about the same file, before either hears of the other.
+#[test]
+fn two_say_who_has_it() {
+    let Some([air, mini, other]) = machines(["air", "mac", "mac"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    add(&air, ".inputrc", &["--only", "here"]);
+    push(&air);
+    pull(&mini);
+    pull(&other);
+    add(&mini, ".inputrc", &[]);
+    push(&mini);
+    // Two that are called the same have two names.
+    let shown = add(&other, ".inputrc", &[]);
+    assert!(shown.contains("mac-2 (this one)"), "{shown}");
+    push(&other);
+    let shown = typed(&other, &["files"], "");
+    assert!(
+        shown.contains("only for air, mac, mac-2 (this one)"),
+        "{shown}"
+    );
+    // By its name, from another machine.
+    pull(&air);
+    add(&air, ".inputrc", &["--only", "here,mac"]);
+    push(&air);
+    write(&air.home(".inputrc"), "two\n");
+    push(&air);
+    pull(&mini);
+    pull(&other);
+    assert_eq!(read(&mini, ".inputrc"), "two\n");
+    assert!(!other.home(".inputrc").exists());
+}
+
+#[test]
+fn undone_again() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    add(&air, ".inputrc", &["--only", "here"]);
+    push(&air);
+    remove(&air, ".inputrc");
+    push(&air);
+    typed(&air, &["back"], "y\n");
+    assert_eq!(read(&air, ".inputrc"), "one\n");
+    push(&air);
+    pull(&mini);
+    assert!(!mini.home(".inputrc").exists());
+}
+
+#[test]
+fn what_cant_go_along() {
+    let machine = Machine::synced();
+    let home = |file: &str| machine.home(file);
+    let secret = format!("export TOKEN=ghp_{}\n", "a1B2".repeat(9));
+    write(&home("dotfiles/keys"), &secret);
+    symlink(home("dotfiles/keys"), home(".keys")).unwrap();
+    symlink(home("gone"), home(".broken")).unwrap();
+    write(&home(".netrc"), "x\n");
+    symlink(home(".netrc"), home(".by-another-name")).unwrap();
+    write(&home("mixed/fine"), "x\n");
+    write(&home("mixed/keys"), &secret);
+    write(&home("repo/.git/HEAD"), "x\n");
+    for number in 0..301 {
+        write(&home(&format!("many/{number}")), "x\n");
+    }
+    write(&home(".inputrc"), "x\n");
+    for (file, more, says) in [
+        (".keys", &[][..], "would leave this machine"),
+        (".broken", &[], "a link to something that isn't there"),
+        (".by-another-name", &[], "made for keys or passwords"),
+        ("mixed", &[], "would leave this machine"),
+        ("repo", &[], "a git repo of its own"),
+        ("many", &[], "301 files"),
+        (
+            ".config/one/theme",
+            &["--only", "here"],
+            "all machines have the same",
+        ),
+        (LIST, &["--only", "here"], "there is no"),
+        (".inputrc", &["--only", "nowhere"], "no machine \"nowhere\""),
+    ] {
+        let shown = cant_add(&machine, file, more);
+        assert!(shown.contains(says), "{file}: {shown}");
+        assert!(!shown.contains("a1B2"), "{shown}");
+    }
+    assert!(home(".keys").is_symlink());
+    assert!(!home(LIST).exists());
+    // A link needs a yes from someone.
+    write(&home("dotfiles/x"), "x\n");
+    symlink(home("dotfiles/x"), home(".x")).unwrap();
+    let output = machine.one(&["add", home(".x").to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    typed(&machine, &["add", home(".x").to_str().unwrap()], "n\n");
+    assert!(home(".x").is_symlink());
+    assert!(typed(&machine, &["diff"], "").contains("nothing was changed"));
+    for args in [
+        &["add"][..],
+        &["add", "x", "--only"],
+        &["add", "--only", "here"],
+        &["remove"],
+        &["add", "x", "--al"],
+    ] {
+        assert_eq!(machine.one(args).status.code(), Some(2), "{args:?}");
+    }
+}
+
+/// It can't tell who gets what, so nobody gets anything.
+#[test]
+fn a_list_that_cant_be_read() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    add(&air, ".inputrc", &["--only", "here"]);
+    push(&air);
+    write(&air.home(LIST), "air ~/.inputrc\n");
+    for command in ["push", "pull", "diff", "files"] {
+        let shown = stopped(&air, &[command], "");
+        assert!(shown.contains("Nothing was changed"), "{command}: {shown}");
+    }
+    // From the server.
+    air.git(&air.path("other"), &["pull", "-q"]);
+    write(&air.other("files"), "air ~/.inputrc\n");
+    air.send_from_other();
+    let shown = stopped(&mini, &["pull"], "y\n");
+    assert!(shown.contains("Nothing was changed"), "{shown}");
+    assert!(!mini.home(".inputrc").exists());
+}
+
+/// Killed after the link went, and before the copy came.
+#[test]
+fn stopped_while_a_link_becomes_a_file() {
+    let machine = Machine::synced();
+    write(&machine.home(".x.one-copy"), "mine\n");
+    write(&machine.setup.state.join("copy-begun"), ".x");
+    typed(&machine, &["diff"], "");
+    typed(&machine, &["push"], "");
+    assert_eq!(read(&machine, ".x"), "mine\n");
+    assert!(!machine.home(".x.one-copy").exists());
+    assert!(!machine.setup.state.join("copy-begun").exists());
+}

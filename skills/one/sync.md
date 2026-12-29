@@ -8,6 +8,22 @@ The files stay where they are in the home folder. `one push` sends what changed 
 2. Run `one add <file>`. It looks for keys itself: don't search or print the file to do that. If it stops at one, tell the person the line's number and what it says, and see "Keys and passwords" in [settings.md](settings.md). The person moves the key, not you. Don't work around it. If it is no key, only they can say so: they run the same command in a terminal, which asks. Never answer that for them.
 3. Run `one diff`, and show the result. It isn't sent yet.
 
+A folder goes along with all in it, and new files too, but not hidden ones. If it stops at a link, only the person can go on: they run the same command in a terminal, which asks whether to put a copy in its place. Don't do that by hand.
+
+## Only for some machines
+
+If the person says that a file isn't for all their machines, such as "not on my work laptop", never add it without `--only`, not even for a moment: once it's sent, the others get it with their next `one pull`.
+
+- `one add <file> --only here`: only this machine has it.
+- `one add <file>` on another machine: that one has it too. Then `one pull` there gets it, and `one push` tells the others.
+- `one add <file> --everywhere`: all have it.
+
+`one files` lists who has what. Say that such a file is still in their private repo, and in the copy of it on each machine: the others only don't put it in place. A machine that had the file before keeps it as it is, so if it must not be there, the person deletes it there. An older version of `one` doesn't know this and gets every file, so all machines need the new one first.
+
+## Take a file out
+
+`one remove <file>` has it sync no more, and it stays on every machine. What was sent stays in the history of the repo. If the person wants it gone from all machines, they delete the file and send that instead.
+
 `one` knows only the usual forms of keys. If the person says that a file has a secret in it, believe them and not the check.
 
 ## Send

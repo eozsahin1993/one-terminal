@@ -279,12 +279,7 @@ impl Syncing<'_> {
         }
         if !links.is_empty() && person.ask(&self.about_links(&links)?)? {
             for path in &links {
-                let how = format!(
-                    "rm -rf ~/{path} && ln -s {} ~/{path}",
-                    quoted(&self.leads(path)?)
-                );
-                self.undo("## Links that are plain files now. This deletes what you changed in them since", &how)?;
-                if let Err(error) = plain::make_plain(self.setup, self.system, path) {
+                if let Err(error) = self.make_plain(path) {
                     person.say(&format!("{error}\n~/{path} stays a link\n"))?;
                 }
             }
@@ -944,7 +939,22 @@ impl Syncing<'_> {
         person.say(&format!("{short} loads it all now\n"))
     }
 
-    fn leads(&self, path: &str) -> io::Result<PathBuf> {
+    /// Puts a copy in the place of a link.
+    pub(super) fn make_plain(&self, path: &str) -> io::Result<()> {
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
+        let place = match path.chars().all(is_plain) {
+            true => path.to_string(),
+            false => quoted(Path::new(path)),
+        };
+        let leads = quoted(&self.leads(path)?);
+        self.undo(
+            "## Links that are plain files now. This deletes what you changed in them since",
+            &format!("rm -rf ~/{place} && ln -s {leads} ~/{place}"),
+        )?;
+        plain::make_plain(self.setup, self.system, path)
+    }
+
+    pub(super) fn leads(&self, path: &str) -> io::Result<PathBuf> {
         let full = self.setup.home.join(path);
         full.canonicalize().map_err(|error| at(&full, error))
     }

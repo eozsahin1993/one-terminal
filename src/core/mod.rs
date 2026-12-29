@@ -3,6 +3,7 @@
 mod chezmoi;
 pub mod defaults;
 mod diff;
+mod dotfiles;
 mod files;
 pub mod first_version;
 mod font;
@@ -10,6 +11,7 @@ mod git;
 mod init;
 mod json;
 mod keys;
+mod list;
 mod look;
 mod merge;
 mod part;
@@ -28,6 +30,7 @@ use std::path::Path;
 use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
+pub use dotfiles::Whom;
 pub use font::{Font, switch_font};
 pub use git::Fetched;
 pub use look::{App, Look, Switched, Took, switch};
@@ -72,6 +75,11 @@ pub trait System {
     /// Makes a link at `to` that leads to `from`. Fails if something is there.
     fn link(&self, _from: &Path, _to: &Path) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// What people call this machine.
+    fn name(&self) -> String {
+        "machine".to_string()
     }
 
     /// What installs the tools here.

@@ -107,6 +107,12 @@ mv "$ROOT/brew" "$ROOT/homebrew/bin/brew"
 END"#,
     ),
     ("uname", "echo arm64"),
+    // What the machine is called. The file `name` gives it another one.
+    (
+        "scutil",
+        r#"[ "$*" = "--get LocalHostName" ] || exit 9
+        cat "$ROOT/name" 2>/dev/null || echo Test-Mac"#,
+    ),
     // Asked if there is no such font, it says so for those whose file isn't there, and for all with
     // the file `fonts-are-off`.
     (

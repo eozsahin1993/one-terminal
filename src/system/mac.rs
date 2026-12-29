@@ -325,6 +325,15 @@ impl System for Mac {
     fn link(&self, from: &Path, to: &Path) -> io::Result<()> {
         unix::link(from, to)
     }
+
+    /// As in System Settings, under Sharing.
+    fn name(&self) -> String {
+        let mut ask = Command::new("scutil");
+        let output = ask.args(["--get", "LocalHostName"]).output();
+        output.map_or(String::new(), |output| {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        })
+    }
 }
 
 #[cfg(test)]

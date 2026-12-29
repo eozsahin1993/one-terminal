@@ -1348,6 +1348,36 @@ fn two_untouched() -> Option<(Machine, Machine)> {
     Some((first, second))
 }
 
+/// Not even with the very first setup, nor in what that shows.
+#[test]
+fn what_isnt_for_a_new_machine() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    for (file, more) in [
+        (".claude/mine.json", &["--only", "here"][..]),
+        (".inputrc", &[]),
+    ] {
+        write(&first.home(file), &format!("of {file}\n"));
+        let place = first.home(file);
+        sync(&first, &[&["add", place.to_str().unwrap()], more].concat());
+    }
+    sync(&first, &["push"]);
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    let shown = init(&second, &["me"], "y\ny\n");
+    assert!(
+        shown.contains("so not here: ~/.claude/mine.json"),
+        "{shown}"
+    );
+    assert!(!shown.contains("of .claude"), "{shown}");
+    assert!(!second.home(".claude/mine.json").exists());
+    assert_eq!(read(&second, ".inputrc"), "of .inputrc\n");
+    assert!(second.status().ends_with("up to date\n"));
+}
+
 fn sync(machine: &Machine, args: &[&str]) -> String {
     let (shown, code) = machine.typed(args, "y\ny\n");
     assert_eq!(code, 0, "{args:?}: {shown}");

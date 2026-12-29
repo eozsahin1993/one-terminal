@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use one_terminal::apps::{Claude, Herdr, Neovim};
 use one_terminal::core::{
-    App, FONT, PROMPT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Yes,
+    App, FONT, PROMPT, Person, SIZE, Setup, Status, Switched, Syncing, System, THEME, Whom, Yes,
     first_version, list_prompts, parts_json, prompts_json, status, switch, switch_font,
 };
 use one_terminal::system::{Mac, Terminal};
@@ -19,7 +19,12 @@ one diff            what was changed on this machine
 one push            shows that, asks, and sends it to your other machines
 one pull            gets what is new from them. It asks first
 one back            undoes the last change, on this machine only
-one add <file>      has a file of yours go with the setup
+one add <file>      has a file or a folder of yours go with the setup
+one add <file> --only here  the same, but no other machine gets it
+one add <file> --only <machines>  only for these, by the names in one files
+one add <file> --everywhere  for all machines again
+one remove <file>   has it go with the setup no more. It stays where it is, on all machines
+one files           what is in your setup, and which machines have it
 one push --show     only shows it, with a code for exactly that. For agents
 one push --yes <code>  sends it, if it is still the same
 one pull --show     only shows what one pull would change here, with a code
@@ -87,7 +92,17 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         ["init", place] if !place.starts_with('-') => {
             sync(|syncing| syncing.init(&mut Typing, Some(place), false))?
         }
-        ["add", file] => sync(|syncing| syncing.add(&mut Typing, file))?,
+        ["add", rest @ ..] if let Some((files, whom)) = to_add(rest) => {
+            for file in files {
+                sync(|syncing| syncing.add(&mut Typing, file, whom))?;
+            }
+        }
+        ["remove", files @ ..] if are_files(files) => {
+            for file in files {
+                sync(|syncing| syncing.remove(&mut Typing, file))?;
+            }
+        }
+        ["files"] => sync(|syncing| syncing.files(&mut Typing))?,
         ["theme"] => print(&THEME.list(&setup()?)?)?,
         ["theme", "--json"] => print(&parts_json(&[&THEME], &setup()?)?)?,
         ["theme", name] => {
@@ -125,6 +140,27 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn are_files(args: &[&str]) -> bool {
+    !args.is_empty() && !args.iter().any(|arg| arg.starts_with("--"))
+}
+
+/// The files after `one add`, and for which machines they are. None if it isn't said right.
+fn to_add<'a>(args: &[&'a str]) -> Option<(Vec<&'a str>, Whom<'a>)> {
+    let mut files = args.to_vec();
+    let mut whom = Whom::Unsaid;
+    if let Some(at) = files.iter().position(|arg| arg.starts_with("--")) {
+        whom = match files.remove(at) {
+            "--everywhere" => Whom::Everyone,
+            "--only" if at < files.len() => match files.remove(at) {
+                "here" => Whom::Here,
+                names => Whom::Only(names),
+            },
+            _ => return None,
+        };
+    }
+    are_files(&files).then_some((files, whom))
 }
 
 /// Does it for this machine, and says what came of it in each app.
