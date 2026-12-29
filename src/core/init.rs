@@ -42,6 +42,9 @@ const SKILL_LINK: &str = ".claude/skills/one";
 
 /// In the state folder: what `one init` did, and how to undo it.
 const UNDO: &str = "undo";
+const NEOVIMS: &str = ".config/nvim/init.lua";
+const NEOVIMS_OWN: &str = "Neovim's plugins, which it gets by itself with that file: \
+    rm -rf ~/.local/share/nvim ~/.local/state/nvim ~/.cache/nvim ~/.config/nvim/lazy-lock.json";
 pub(super) const COLORS: &str = "## Colors";
 pub(super) const NEW_FILES: &str = "## New files, with what you have added since";
 const SHARED_FILES: &str = "## Files from your shared setup. Delete the new ones, and put the copies back: of each file the first, which is the oldest";
@@ -727,6 +730,9 @@ impl Syncing<'_> {
             }
             // Before it's done, here and below: or else a stop in between would leave it unsaid.
             self.undo(NEW_FILES, &format!("rm ~/{path}"))?;
+            if path == NEOVIMS && !self.setup.home.join(".local/share/nvim").exists() {
+                self.undo(NEW_FILES, NEOVIMS_OWN)?;
+            }
             match defaults::put_start(self.setup, start) {
                 Ok(true) => started.push(path),
                 Ok(false) => {}
