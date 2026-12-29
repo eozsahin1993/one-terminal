@@ -220,11 +220,12 @@ fn tmux_keeps_its_keys() {
         return;
     }
     assert!(machine.use_tool("tmux"));
+    // By its name only: with the whole path to this folder it can be too long for a socket.
     let keys = |env: &str| {
         let line = format!(
-            "unset TMUX VISUAL EDITOR _ONE_EDITOR; export TERM=xterm-256color {env}; \
-             tmux -S ~/tmux.sock -f ~/.config/tmux/tmux.conf new -d 'sleep 20' \\; show -gv status-keys; \
-             tmux -S ~/tmux.sock kill-server"
+            "unset TMUX VISUAL EDITOR _ONE_EDITOR; export TERM=xterm-256color {env}; cd ~; \
+             tmux -S tmux.sock -f ~/.config/tmux/tmux.conf new -d 'sleep 20' \\; show -gv status-keys; \
+             tmux -S tmux.sock kill-server"
         );
         said(machine.shell(&line))
     };
