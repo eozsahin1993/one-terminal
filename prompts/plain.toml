@@ -1,0 +1,13 @@
+# Only the folder's name and a sign, which is red after a command that failed. No icons, no git.
+# For a prompt of your own, copy this to ~/.config/one/starship.toml, which wins.
+add_newline = false
+format = "$directory$character"
+
+[directory]
+format = "[$path]($style) "
+style = "none"
+truncation_length = 1
+
+[character]
+success_symbol = "[❯](none)"
+error_symbol = "[❯](red)"

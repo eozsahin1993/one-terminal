@@ -4,9 +4,9 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use super::part::{FONT, Part, SHARED, SIZE, THEME};
+use super::part::{FONT, PROMPT, Part, SHARED, SIZE, THEME};
 use super::sync::not_as_root;
-use super::{Font, Setup, System, Theme, plain};
+use super::{Font, Setup, System, Theme, plain, prompt};
 
 /// What an app is to look like.
 #[derive(Debug, Clone, PartialEq)]
@@ -257,6 +257,19 @@ fn give(
     apps: &[&dyn App],
     mut to: String,
 ) -> io::Result<Switched> {
+    // The prompt is starship's, with or without a theme. Everything else is for the apps.
+    let mut done = Vec::new();
+    let more = Vec::new();
+    if parts.contains(&&PROMPT) {
+        done.push(("starship", prompt::take(setup, system)));
+    }
+    if parts.iter().all(|part| **part == PROMPT) {
+        return Ok(Switched {
+            to,
+            apps: done,
+            more,
+        });
+    }
     let shows =
         |app: &&&dyn App| app.is_here(system) && (parts.contains(&&THEME) || app.has_font());
     let apps: Vec<&&dyn App> = apps.iter().filter(shows).collect();
@@ -268,8 +281,8 @@ fn give(
         );
         return Ok(Switched {
             to,
-            apps: vec![],
-            more: vec![],
+            apps: done,
+            more,
         });
     };
     let take = |app: &&&dyn App| {
@@ -279,10 +292,11 @@ fn give(
         }
         (app.name(), took)
     };
+    done.extend(apps.iter().map(take));
     Ok(Switched {
         to,
-        apps: apps.iter().map(take).collect(),
-        more: vec![],
+        apps: done,
+        more,
     })
 }
 

@@ -22,9 +22,8 @@ impl Syncing<'_> {
             name.to_string()
         };
         TERMINAL.check(&chosen)?;
-        let app = TERMINAL
-            .tool(Some(&chosen))
-            .and_then(|tool| self.app_of(tool));
+        let tools = TERMINAL.tools(Some(&chosen));
+        let app = tools.first().and_then(|tool| self.app_of(tool));
         if let Some((tool, app)) = app {
             if !self.system.has(tool) {
                 self.get_terminal(person, tool, app, name)?;

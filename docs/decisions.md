@@ -9,7 +9,7 @@ Omarchy for macOS. `one` installs what's missing, and keeps every machine the sa
 **Decided by the user: a strong default, and each part can be swapped.** In their words: "I think we should have a strong default but stil give people the chance to plug and play so it feels like a terminal builder + sync". So:
 
 - What comes with `one` is complete by itself. Who never chooses anything has a good terminal.
-- Each part can be swapped on its own, and the others stay: the theme, the font, the text size and the terminal app now, later the prompt and the editor.
+- Each part can be swapped on its own, and the others stay: the theme, the font, the text size, the prompt and the terminal app now, later the editor.
 - No packs of presets: one good default that people tweak.
 - All parts go by the same rules, see [Parts](#parts), so there is only one thing to learn.
 
@@ -46,7 +46,7 @@ Some people won't want to give their settings away at all, or to let a tool into
 
   | File | Syncs |
   |---|---|
-  | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `terminal-app`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
+  | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `prompt`, `terminal-app`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
   | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json`, and with `lazyvim.json` once it has extras in it, as LazyVim writes the rest by itself. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
   | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
   | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/ghostty/config.ghostty`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
@@ -71,9 +71,9 @@ Some people won't want to give their settings away at all, or to let a tool into
   # <<< one-terminal <<<
   ```
 
-- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme, font, text size or terminal app, once for each. It refuses a repo that is public.
-- `one pull` keeps a machine's own theme, font, text size and terminal app, and else switches to the shared ones.
-- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme, the font, the text size or the terminal app does: these run nothing. It asks before it installs one.
+- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme, font, text size, prompt or terminal app, once for each. It refuses a repo that is public.
+- `one pull` keeps a machine's own theme, font, text size, prompt and terminal app, and else switches to the shared ones.
+- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme, the font, the text size, the prompt or the terminal app does: these run nothing. It asks before it installs one.
 
 ## Commands
 
@@ -92,6 +92,7 @@ As git's, where git has a word for it.
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
 | `one font [<font>]` | the same for the font. It installs the one that is picked, after saying so |
 | `one font size [<number>]` | the same for the size of the text |
+| `one prompt [<prompt>]` | the same for the look of the prompt |
 | `one terminal [<terminal>]` | the same for the app that the windows are in: `apple` or `ghostty` |
 
 - Everything happens when the user asks for it: no background sync.
@@ -114,7 +115,7 @@ As git's, where git has a word for it.
 
 ## Parts
 
-What people can swap: the theme, the font, the text size and the terminal app, and later more.
+What people can swap: the theme, the font, the text size, the prompt and the terminal app, and later more.
 
 - `one <part>` lists the choices and says which one is on. `one <part> <choice>` switches, on this machine only. `one <part> shared` goes back to everyone's. `--json` says it for agents.
 - A choice for one machine never leaves it, unless `one push` asks and the person says yes. `one pull` keeps it.
@@ -137,6 +138,13 @@ What people can swap: the theme, the font, the text size and the terminal app, a
 - The size is a part of its own, as a font that one likes on every machine may need another size on each. Until someone chooses one, it's the one that they have in their terminal.
 - A font that is no longer used stays installed: someone may use it elsewhere.
 
+## Prompt
+
+- **Decided by the user:** a few looks of starship, and no other prompt programs. Four to start with: `two-lines`, which `one` starts with, `blocks`, `omarchy` and `plain`.
+- They take their colors from the terminal's own 16, so any theme fits, and their icons from Nerd Fonts, so any of our fonts does.
+- A starship.toml of the person's own wins, and stays. `one prompt` says so.
+- Open shells have another one from their next prompt, without doing anything more for it at each prompt.
+
 ## Terminal app
 
 Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) can be picked. **Open, for the user:** which of the two a new Mac should have. The user leaves it open: "if we wanna use gomhosty behind the scenes if it makes it better sure".
@@ -148,7 +156,7 @@ Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) c
 - Going back to `apple` takes nothing away: the undo notes say how.
 - Ghostty from version 1.3 on. Older ones don't read the file that `one` starts, and end if they are told to read their settings again.
 
-What is better in which, for someone with a new Mac. Looked up in Ghostty 1.4's docs and code on 2026-12-28, and tried on a Mac that was thrown away:
+What is better in which, for someone with a new Mac. Looked up in Ghostty 1.4's docs and code on 2026-12-28, not yet tried on a real Mac:
 
 | | Apple's Terminal | Ghostty |
 |---|---|---|

@@ -127,7 +127,7 @@ impl Setup {
                 Some(own) => Some(own),
                 None => shared(part)?,
             };
-            tools.extend(part.tool(name.as_deref()).map(String::from));
+            tools.extend(part.tools(name.as_deref()).into_iter().map(String::from));
         }
         for tool in own {
             if !tools.contains(&tool) {

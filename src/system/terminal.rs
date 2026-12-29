@@ -103,8 +103,8 @@ impl App for Terminal<'_> {
     /// Terminal's opened for a new profile.
     fn is_here(&self, system: &dyn System) -> bool {
         let choice = self.setup.choice(&TERMINAL).unwrap_or_default();
-        let other = TERMINAL.tool(choice.now());
-        self.inside || !other.is_some_and(|tool| system.has(tool))
+        let other = TERMINAL.tools(choice.now());
+        self.inside || other.is_empty() || !other.iter().all(|tool| system.has(tool))
     }
 
     /// Only if a profile of ours is the choice by then.

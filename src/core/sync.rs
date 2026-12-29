@@ -364,11 +364,10 @@ impl Syncing<'_> {
         let mut came = Vec::new();
         for part in PARTS {
             let choice = self.setup.choice(part)?;
-            let is_new = |tool: &str| missing.tools.iter().any(|other| other == tool);
-            if let Some(tool) = choice.now().and_then(|name| part.tool(Some(name)))
-                && is_new(tool)
-                && self.system.has(tool)
-            {
+            let tools = choice.now().map(|name| part.tools(Some(name)));
+            let tools = tools.unwrap_or_default();
+            let is_new = |tool: &&str| missing.tools.iter().any(|other| other == tool);
+            if tools.iter().any(is_new) && tools.iter().all(|tool| self.system.has(tool)) {
                 came.push(part);
             }
         }
@@ -1965,9 +1964,10 @@ impl Syncing<'_> {
             let name = everyones(part, self.setup)?.unwrap_or_default();
             if let Err(error) = part.check(&name) {
                 report += &format!("the {word} stays as it was: {error}\n");
-            } else if part
-                .tool(Some(&name))
-                .is_some_and(|tool| !self.system.has(tool))
+            } else if !part
+                .tools(Some(&name))
+                .iter()
+                .all(|tool| self.system.has(tool))
             {
                 report += &format!("{word}: {name}, once it's installed here\n");
             } else {
