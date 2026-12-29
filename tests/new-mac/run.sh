@@ -267,7 +267,11 @@ person font-gone 180 type 'one status' 'one theme nord #picture' 'one font hack 
 check "a font that was deleted is missing" shows font-gone "missing: hack-nerd-font"
 check "JetBrains Mono takes its place" shows font-gone "Hack isn't installed, so this has JetBrains Mono for now"
 check "one font gets it again" test -e "$HOME/Library/Fonts/HackNerdFont-Regular.ttf"
+check "nothing failed" shows_no font-gone "failed"
 check "the letters are Hack's again" letters_are HackNF-Regular 16
+person font-back 60 type 'one theme gruvbox'
+check "also in a profile from before" window_has "One Gruvbox + Hack 16"
+check "with Hack's letters" letters_are HackNF-Regular 16
 start_window all-fonts 22x76 "$here/fonts.sh" "$one" "$here/../../fonts/fonts.txt" "$out/all-fonts.log"
 wait_window all-fonts 900
 check "Terminal shows each of them" bash -c "! grep -A5 FAILED '$out/all-fonts.log'"

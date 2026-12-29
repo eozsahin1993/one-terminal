@@ -42,6 +42,8 @@ const WITHOUT_PATH: &str = "/usr/bin:/bin";
 
 /// How long Terminal may take, to take a profile in or to change its windows.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// For `GIVE_FONT`.
+const FONT_PATIENCE: Duration = Duration::from_secs(15);
 
 /// For new windows, and those that are open.
 const CHANGE_WINDOWS: &str = r#"
@@ -54,6 +56,22 @@ on run {profile}
         set current settings of aTab to settings set profile
       end repeat
     end repeat
+  end tell
+end run"#;
+
+/// Gives a profile its font, as soon as Terminal has heard of that.
+const GIVE_FONT: &str = r#"
+on run {profile, theFont, theSize}
+  tell application "Terminal"
+    set ours to settings set profile
+    repeat 10 times
+      try
+        set font name of ours to theFont
+      end try
+      if font name of ours is theFont then exit repeat
+      delay 1
+    end repeat
+    set font size of ours to theSize as integer
   end tell
 end run"#;
 
@@ -125,7 +143,8 @@ impl App for Terminal {
         if is_new {
             fs::create_dir_all(&self.files)?;
             let file = self.files.join(format!("{profile}.terminal"));
-            fs::write(&file, make(look, &profile, &settings))?;
+            let size = size_for(look, &settings);
+            fs::write(&file, make(look, size, &profile, &settings))?;
             run(Command::new("open").args(["-a", "Terminal"]).arg(&file))?;
             let start = Instant::now();
             while !has(&settings, &profile) {
@@ -138,10 +157,27 @@ impl App for Terminal {
                 thread::sleep(Duration::from_millis(50));
                 settings = self::settings()?;
             }
+            // One that runs may not have heard yet of a font that was deleted and is back.
+            if !fits(look, &settings, &profile) && self.inside {
+                let mut give = Command::new("osascript");
+                give.args(["-e", GIVE_FONT, &profile, look.font.postscript])
+                    .arg(size.round().to_string())
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                system.run_within(&mut give, FONT_PATIENCE)?;
+                let start = Instant::now();
+                settings = self::settings()?;
+                while !fits(look, &settings, &profile) && start.elapsed() < PATIENCE {
+                    thread::sleep(Duration::from_millis(50));
+                    settings = self::settings()?;
+                }
+            }
             if !fits(look, &settings, &profile) {
                 return Err(io::Error::other(format!(
-                    "it took the profile {profile} in with another font or size than the chosen \
-                     one, so new windows have the one from before"
+                    "it doesn't know the font {} yet, so new windows stay as they were. Run this \
+                     again in a moment, or after you have quit Terminal and opened it again",
+                    look.font.title
                 )));
             }
         }
@@ -350,25 +386,32 @@ fn profile_in<'a>(settings: &'a str, name: &str) -> Option<Vec<(&'a str, &'a str
     get(&all, name).map(|profile| entries(profile, 3))
 }
 
-/// The profile for a look. All but its colors and font is as in the profile that the person has
-/// now: the size of the windows, the keyboard, and so on. The size of the letters too, if none is
-/// chosen.
-fn make(look: &Look, name: &str, settings: &str) -> String {
-    let theme = &look.theme;
+/// What is in the profile that new windows have now.
+fn profile_now(settings: &str) -> Vec<(&str, &str)> {
     let root = entries(settings, 1);
     let now = get(&root, CHOICES[0]).and_then(|name| {
         name.trim()
             .strip_prefix("<string>")?
             .strip_suffix("</string>")
     });
-    let base = now.and_then(|name| profile_in(settings, name));
-    let base = base.unwrap_or_default();
+    let now = now.and_then(|name| profile_in(settings, name));
+    now.unwrap_or_default()
+}
 
+/// The size of the letters. As the person has them now, if none is chosen.
+fn size_for(look: &Look, settings: &str) -> f64 {
     let size = look.size.map(f64::from).or_else(|| {
-        let archive = unarchived(get(&base, "Font")?)?;
+        let archive = unarchived(get(&profile_now(settings), "Font")?)?;
         size_in(&archive)
     });
-    let size = size.unwrap_or(12.0);
+    size.unwrap_or(12.0)
+}
+
+/// The profile for a look. All but its colors and font is as in the profile that the person has
+/// now: the size of the windows, the keyboard, and so on.
+fn make(look: &Look, size: f64, name: &str, settings: &str) -> String {
+    let theme = &look.theme;
+    let base = profile_now(settings);
     let mut plist = String::from(PLIST);
     let mut add = |key: &str, value: &str| {
         plist += &format!("\t<key>{key}</key>\n\t{}\n", value.trim());

@@ -119,6 +119,12 @@ END"#,
           [ -e "$HOME/Library/Fonts/$file" ] || [ -e "$ROOT/fonts-elsewhere/$file" ] && echo false || echo true
           exit ;;
         esac
+        case $* in *"set font name"*)
+          [ ! -e "$ROOT/terminal-knows-no-new-font" ] || exit 0
+          font=$(plutil -extract Font raw "$HOME/.local/state/one/terminal/$3.terminal")
+          plutil -insert "Window Settings.$3.Font" -data "$font" "$ROOT/terminal.plist"
+          exit ;;
+        esac
         for profile; do :; done
         case $* in *"set default settings"*) echo "$profile" >"$ROOT/terminal-has" ;; esac"#,
     ),
@@ -138,6 +144,8 @@ END"#,
         r#"[ "$1 $2" = "-a Terminal" ] || exit 9
         profile=":Window Settings:$(plutil -extract name raw "$3")"
         /usr/libexec/PlistBuddy -c "Add '$profile' dict" -c "Merge '$3' '$profile'" "$ROOT/terminal.plist"
+        # One that runs may not have heard of a new font yet.
+        [ ! -e "$ROOT/font-is-late" ] || /usr/libexec/PlistBuddy -c "Delete '$profile:Font'" "$ROOT/terminal.plist"
         # One that runs writes its own choice too, whatever it is in the settings by then.
         [ -e "$ROOT/terminal-has" ] || exit 0
         for key in Default Startup; do
