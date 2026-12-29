@@ -274,7 +274,7 @@ fn first() -> Option<Machine> {
     let text = fs::read_to_string(&herdr).unwrap();
     write(
         &herdr,
-        &text.replace("sidebar_width = 28", "sidebar_width = 30"),
+        &text.replace("sidebar_width = 32", "sidebar_width = 30"),
     );
     for (file, line) in [
         (".config/nvim/init.lua", "-- changed\n"),
@@ -1178,7 +1178,7 @@ fn an_update_where_one_file_was_changed() {
     init(&first, &["me"], "y\ny\ny\n");
     as_an_older_version(&first);
     let herdr = ".config/herdr/config.toml";
-    let mine = read(&first, herdr).replace("sidebar_width = 28", "sidebar_width = 50");
+    let mine = read(&first, herdr).replace("sidebar_width = 32", "sidebar_width = 50");
     write(&first.home(herdr), &mine);
     let (shown, code) = first.typed(&["pull"], "");
     assert_eq!(code, 0, "{shown}");
@@ -1222,7 +1222,7 @@ fn an_update_where_one_file_was_changed() {
     assert_eq!(code, 0, "{shown}");
     let now = read(&second, herdr);
     assert!(
-        now.contains("sidebar_width = 28") && now.contains("tokyo-night"),
+        now.contains("sidebar_width = 32") && now.contains("tokyo-night"),
         "{now}"
     );
     assert!(

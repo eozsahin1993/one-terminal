@@ -20,7 +20,7 @@ rows = [["state_icon", "workspace"]]
 [ui.sidebar.agents]
 row_gap = 1
 rows = [
-  ["state_icon", { token = "workspace", bold = true }, { token = "machine", dim = true, rules = [{ equals = "Local", hide = true }] }],
+  ["state_icon", { token = "workspace", bold = true }, "$project"],
   [{ token = "state_text", rules = [{ equals = "blocked", hide = true }, { equals = "working", hide = true }, { equals = "done", hide = true }, { equals = "idle", hide = true }] }],  # in place of $need
   ["$working"],
 ]
@@ -28,7 +28,7 @@ rows = [
 # A narrow sidebar, the panes' names in their frames, and the plan limits at the
 # right of the tabs.
 [ui]
-sidebar_width = 28
+sidebar_width = 32
 sidebar_max_width = 60
 show_agent_labels_on_pane_borders = true
 tab_bar_right = [{ type = "command", command = "~/.local/bin/coh bar", interval_seconds = 5, timeout_seconds = 4 }]

@@ -485,7 +485,7 @@ fn what_someone_added_comes_along() {
         "return {}\n".to_string()
     });
     change(&machine, "herdr.toml", |text| {
-        text.replace("sidebar_width = 28", "sidebar_width = 40")
+        text.replace("sidebar_width = 32", "sidebar_width = 40")
     });
     save(&machine, "mine");
     // Only on this machine, and not saved
