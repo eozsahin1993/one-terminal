@@ -20,10 +20,8 @@ use super::git::{Git, Public, SERVER};
 use super::look::switch;
 use super::part::{APPLES, Choice, EDITOR, PARTS, Part, SHARED, TERMINAL, THEME};
 use super::plain;
-use super::setup::entries;
-use super::sync::{
-    Answer, BASE, CO_HERDR, Incoming, Missing, Person, Syncing, Yes, at, write_whole,
-};
+use super::setup::{HEEL, entries};
+use super::sync::{Answer, BASE, Incoming, Missing, Person, Syncing, Yes, at, write_whole};
 use super::zshrc::{self, Zshrc};
 use super::{App, Editor, Need, Setup};
 
@@ -37,7 +35,11 @@ const NAME: &str = "one-terminal-live";
 /// GitHub's form for it, filled in.
 const FORM: &str = "https://github.com/new?name=one-terminal-live&visibility=private";
 
-const CO_HERDR_CODE: &str = "https://github.com/eozsahin1993/herdr-heel";
+const HEELS_CODE: &str = "https://github.com/eozsahin1993/herdr-heel";
+/// Where its own installer puts it, so `heel uninstall` takes it away from there.
+const HEELS_FOLDER: &str = ".local/share/heel";
+/// Where `one` put it when it was co-herdr. One that is there stays there.
+const HEELS_FOLDER_BEFORE: &str = "co-herdr";
 
 const SKILL_LINK: &str = ".claude/skills/one";
 
@@ -523,7 +525,7 @@ impl Syncing<'_> {
         let needs = self.system.no_git().is_some() || !self.system.has("herdr");
         if missing.co_herdr && needs && (self.system.no_git().is_some() || !later.is_empty()) {
             missing.co_herdr = false;
-            later.push(CO_HERDR.to_string());
+            later.push(HEEL.to_string());
         }
         let mut theirs = Vec::new();
         let mut starts = Vec::new();
@@ -788,7 +790,7 @@ impl Syncing<'_> {
             && let Err(error) = self.install_co_herdr(person)
         {
             person.say(&format!("{error}\n"))?;
-            failed.push(CO_HERDR.to_string());
+            failed.push(HEEL.to_string());
         }
 
         if let Some(new) = new {
@@ -808,7 +810,7 @@ impl Syncing<'_> {
             self.take_over(person, first, &plan.starts, zshrc)
                 .map_err(|error| self.half_switched(&error))?;
         }
-        let has_co_herdr = self.system.has(CO_HERDR);
+        let has_co_herdr = self.system.has(HEEL);
         let co_herdrs = STARTS.iter().filter(|start| {
             is_co_herdrs(start) && has_co_herdr && defaults::theirs(self.setup, start).is_none()
         });
@@ -1065,23 +1067,40 @@ impl Syncing<'_> {
 
     fn about_co_herdr(&self) -> String {
         format!(
-            "\nco-herdr has Claude Code sessions work as a team in herdr. {} doesn't have it. Its own \
-             installer changes this:\n  \
-             ~/co-herdr               its code, from {CO_HERDR_CODE}\n  \
-             ~/.local/bin/coh         a link to its program\n  \
-             ~/.config/heel/          its settings, and links to its role and dashboard. Up to version 0.3\n                           \
-             that is ~/.claude/co-herdr\n  \
+            "\nHeel, co-herdr before, has Claude Code sessions work as a team in herdr. {} doesn't have \
+             it. Its own installer changes this:\n  \
+             {:<24} its code, from {HEELS_CODE}\n  \
+             ~/.local/bin/heel        a link to its program\n  \
+             ~/.config/heel/          its settings, and links to its role and dashboard\n  \
              ~/.local/state/heel/     what it remembers about this machine\n  \
              ~/.claude/               links to its skills and colors, and herdr's own skill. What is in the\n                           \
-             way is kept, as <name>.before-co-herdr\n  \
+             way is kept, as <name>.before-heel\n  \
              ~/.claude/settings.json  a hook that tells herdr what Claude is doing. A copy is kept\n\
-             Install co-herdr?",
-            self.system.installer()
+             Install Heel?",
+            self.system.installer(),
+            self.short(&self.heels_folder().0)
         )
     }
 
+    /// Where Heel's code goes, or is already, as after a stop halfway. And is it there?
+    fn heels_folder(&self) -> (PathBuf, bool) {
+        let is_heel = |folder: &PathBuf| {
+            let mut programs = ["bin/heel", "bin/coh"].iter();
+            folder.join("install.sh").is_file()
+                && programs.any(|program| folder.join(program).is_file())
+        };
+        let [new, before] =
+            [HEELS_FOLDER, HEELS_FOLDER_BEFORE].map(|folder| self.setup.home.join(folder));
+        if is_heel(&before) {
+            return (before, true);
+        }
+        let is_there = is_heel(&new);
+        (new, is_there)
+    }
+
     fn install_co_herdr(&self, person: &mut dyn Person) -> io::Result<()> {
-        let folder = self.setup.home.join("co-herdr");
+        let (folder, is_there) = self.heels_folder();
+        let short = self.short(&folder);
         let run = |command: &mut Command, what: &str| -> io::Result<()> {
             match command.stdin(Stdio::null()).status() {
                 Ok(status) if status.success() => Ok(()),
@@ -1089,29 +1108,37 @@ impl Syncing<'_> {
                 Err(error) => Err(io::Error::new(error.kind(), format!("{what}: {error}"))),
             }
         };
-        let is_new = folder.symlink_metadata().is_err();
-        if !is_new && !(folder.join("bin/coh").is_file() && folder.join("install.sh").is_file()) {
-            return Err(io::Error::other(
-                "~/co-herdr is there already, and isn't co-herdr, so it's left alone",
-            ));
+        if !is_there && folder.symlink_metadata().is_ok() {
+            return Err(io::Error::other(format!(
+                "{short} is there already, and isn't Heel, so it's left alone"
+            )));
         }
         self.begin(CO_HERDR_BEGUN, "")?;
         self.undo(
-            "## co-herdr",
-            "How to take it away: ~/co-herdr/docs/commands.md, under Uninstalling",
+            "## Heel",
+            &format!(
+                "To take it away: heel uninstall. More: {short}/docs/commands.md, under Uninstalling"
+            ),
         )?;
-        if is_new {
+        if !is_there {
             // Beside its place first: half a clone would be in the way the next time.
-            let new = self.setup.state.join("co-herdr.new");
+            let new = self.setup.state.join("heel.new");
             remove(&new)?;
+            remove(&self.setup.state.join("co-herdr.new"))?; // from when it was called that
+            // As its get.sh does. A branch that GitHub no longer has would keep `heel uninstall` from
+            // taking the folder away.
             let mut clone = Command::new("git");
-            clone.args(["clone", "--quiet", CO_HERDR_CODE]).arg(&new);
-            run(&mut clone, "getting co-herdr")?;
+            clone.args(["clone", "--quiet", "--single-branch", "--branch", "main"]);
+            clone.arg(HEELS_CODE).arg(&new);
+            run(&mut clone, "getting Heel")?;
+            if let Some(parent) = folder.parent() {
+                fs::create_dir_all(parent)?;
+            }
             fs::rename(&new, &folder).map_err(|error| at(&folder, error))?;
         }
         run(
             &mut Command::new(folder.join("install.sh")),
-            "co-herdr's installer",
+            "Heel's installer",
         )?;
         // Begun, but not done: the hook is for the next time.
         if !self.system.has("herdr") {
@@ -1123,7 +1150,7 @@ impl Syncing<'_> {
         if self.setup.home.join(hooks).is_file() {
             let kept = self.keep(hooks, &self.setup.home.join(hooks), &mut None)?;
             self.undo(
-                "## co-herdr",
+                "## Heel",
                 &format!("~/{hooks} as it was before: {}", self.short(&kept)),
             )?;
         }
@@ -1133,7 +1160,7 @@ impl Syncing<'_> {
             "herdr's hook for Claude Code",
         )?;
         self.end(CO_HERDR_BEGUN)?;
-        person.say("co-herdr is installed\n")
+        person.say("Heel is installed\n")
     }
 
     /// Is Claude Code here, without anything by that name?

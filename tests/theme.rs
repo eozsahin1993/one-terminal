@@ -60,7 +60,7 @@ fn lists_the_themes_as_json() {
 #[test]
 fn switches_every_app() {
     let machine = Machine::new();
-    write(&machine.home(".claude/themes/co-herdr-theme.json"), "{}");
+    write(&machine.home(".claude/themes/heel-theme.json"), "{}");
     assert_eq!(
         said(machine.one(&["theme", "tokyo-night"])),
         "\
@@ -75,8 +75,8 @@ Terminal     switched, from its next start
              Also kept in {before}
              Until then, in each window: Cmd-I, then Profile > One Tokyo Night
 Neovim       left as it is: it doesn't load the setup that comes with `one`
-Claude Code  your messages follow herdr, through co-herdr
-             Open chats too, within a minute, while co-herdr's report is open.
+Claude Code  your messages follow herdr, through Heel
+             Open chats too, within a minute, while Heel's report is open.
 "
         .replace(
             "{before}",
@@ -105,8 +105,8 @@ Claude Code  your messages follow herdr, through co-herdr
         "tokyo-night"
     );
     assert!(machine.status().starts_with("theme    tokyo-night\n"));
-    // co-herdr's own file is left to it.
-    let claude = machine.home(".claude/themes/co-herdr-theme.json");
+    // Heel's own file is left to it.
+    let claude = machine.home(".claude/themes/heel-theme.json");
     assert_eq!(fs::read_to_string(claude).unwrap(), "{}");
 }
 
@@ -188,10 +188,10 @@ fn no_shared_theme_to_go_back_to() {
 fn apps_that_are_not_installed() {
     let machine = Machine::new();
     machine.uninstall("herdr");
-    fs::remove_file(machine.path("bin/coh")).unwrap();
+    fs::remove_file(machine.path("bin/heel")).unwrap();
     let said = said(machine.one(&["theme", "nord"]));
     assert!(said.contains("herdr        not installed\n"), "{said}");
-    assert!(said.contains("co-herdr, which isn't installed\n"), "{said}");
+    assert!(said.contains("Heel, which isn't installed\n"), "{said}");
     assert!(!machine.home(CONFIG).exists());
     assert_eq!(terminal(&machine, "Default Window Settings"), "One Nord");
 }

@@ -11,9 +11,11 @@ use super::ghostty;
 use super::unix;
 use crate::core::{Access, Font, Need, System};
 
-/// The programs of tools that have another name.
+/// The programs of tools that have another name. Any one of them will do.
 const PROGRAMS: &[(&str, &str)] = &[
-    ("co-herdr", "coh"),
+    ("heel", "heel"),
+    // Up to version 0.3, when it was co-herdr
+    ("heel", "coh"),
     ("helix", "hx"),
     ("neovim", "nvim"),
     ("ripgrep", "rg"),
@@ -139,12 +141,15 @@ fn says(program: &str, arg: &str) -> Option<String> {
 
 /// Is there such a program that didn't come with macOS?
 fn has_program(tool: &str) -> bool {
-    let other = PROGRAMS.iter().find(|(name, _)| *name == tool);
-    let program = other.map_or(tool, |(_, program)| program);
+    let others = PROGRAMS.iter().filter(|(name, _)| *name == tool);
+    let mut programs: Vec<&str> = others.map(|(_, program)| *program).collect();
+    if programs.is_empty() {
+        programs.push(tool);
+    }
     let path = env::var_os("PATH").unwrap_or_default();
     env::split_paths(&path)
         .filter(|folder| !OF_MACOS.iter().any(|macos| folder == Path::new(macos)))
-        .any(|folder| folder.join(program).is_file())
+        .any(|folder| programs.iter().any(|name| folder.join(name).is_file()))
 }
 
 /// Is the font where Homebrew puts it, or a person by hand?

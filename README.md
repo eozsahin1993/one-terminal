@@ -165,7 +165,7 @@ A file that is only for some Macs is never put in place on the others. It is sti
 
 ## What is synced, and what never leaves your Mac
 
-Without a repo, nothing leaves it. With one, only what you changed or added goes there: in `~/.config/one/`, `~/.config/nvim/` and herdr's settings, in those of git, tmux, Ghostty, Vim, Helix, fastfetch and co-herdr if `one` started them, and what you `one add`. [The whole list](docs/decisions.md#sync).
+Without a repo, nothing leaves it. With one, only what you changed or added goes there: in `~/.config/one/`, `~/.config/nvim/` and herdr's settings, in those of git, tmux, Ghostty, Vim, Helix, fastfetch and Heel if `one` started them, and what you `one add`. [The whole list](docs/decisions.md#sync).
 
 - `~/.zshrc` and `~/.gitconfig` never go: they often have keys in them, and each Mac's own paths.
 - `one push` shows what it would send, and asks. It stops at what looks like a key or a password. It knows the usual forms, not every secret, so do look.
@@ -181,7 +181,7 @@ Without a repo, nothing leaves it. With one, only what you changed or added goes
 ## Good to know
 
 - Only macOS for now.
-- `one init` asks whether you want [co-herdr](https://github.com/eozsahin1993/herdr-heel), which has Claude Code sessions work as a team. It is what brings the theme to Claude Code. Without it, all else works.
+- `one init` asks whether you want [Heel](https://github.com/eozsahin1993/herdr-heel), co-herdr before, which has Claude Code sessions work as a team. It is what brings the theme to Claude Code. Without it, all else works.
 - To work on `one` itself: [docs/code.md](docs/code.md) says how it is built, `./check.sh` runs all checks, and [docs/decisions.md](docs/decisions.md) says what is decided and why.
 
 ## Thanks
