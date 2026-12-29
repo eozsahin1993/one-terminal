@@ -256,12 +256,15 @@ pub fn remember(setup: &Setup, path: &str, text: &str) -> io::Result<()> {
     write_whole(&to, &setup.state, text.as_bytes())
 }
 
+/// Where Vim looks first. If it's there, Vim reads none of the others.
+pub const VIMRC: &str = ".vimrc";
+
 /// The files that a tool would read as well, or in the place of this one, or not at all because of it.
 pub fn instead(path: &str) -> &'static [&'static str] {
     match path {
         ".config/nvim/init.lua" => &[".config/nvim/init.vim"],
         ".config/tmux/tmux.conf" => &[".tmux.conf"],
-        ".vimrc" => &[".vim/vimrc", ".config/vim/vimrc"],
+        VIMRC => &[".vim/vimrc", ".config/vim/vimrc"],
         _ => &[],
     }
 }

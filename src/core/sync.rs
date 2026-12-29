@@ -577,6 +577,27 @@ impl Syncing<'_> {
         Ok(())
     }
 
+    /// The other way round: our `~/.vimrc` goes when another one comes, which Vim wouldn't read then.
+    /// Only as `one` put it there: what the person has changed, or made a link, stays.
+    fn make_way(&self, came: &str, to: &Files, kept: &mut Option<PathBuf>) -> io::Result<()> {
+        let path = defaults::VIMRC;
+        let ours = |content: &[u8]| self.is_ours(path, content);
+        if to.contains_key(path)
+            || !defaults::instead(path).contains(&came)
+            || !matches!(self.live(path, None), Ok(Some(live)) if ours(&live.content))
+        {
+            return Ok(());
+        }
+        let full = self.setup.home.join(path);
+        let mut taken = |was: &Path| {
+            if !ours(&fs::read(was)?) {
+                self.keep(path, was, kept)?;
+            }
+            Ok(())
+        };
+        place::take_away(&full, &mut taken).map_err(|error| at(&full, error))
+    }
+
     /// All that would change, in words and lines. Fails if it can't be put in place.
     pub(super) fn shown(&self, found: &Incoming) -> io::Result<String> {
         if found.news().is_empty() {
@@ -1866,8 +1887,11 @@ impl Syncing<'_> {
             };
             done.map_err(|error| at(&full, error))?;
         }
-        for path in paths.iter().filter(|path| !to.contains_key(*path)) {
-            self.start_again(path)?;
+        for path in &paths {
+            match to.contains_key(path) {
+                true => self.make_way(path, &to, &mut kept)?,
+                false => self.start_again(path)?,
+            }
         }
         chezmoi::clean(self.setup)?;
         let is_new = |part: &&Part| {

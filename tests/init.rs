@@ -357,18 +357,31 @@ fn a_vimrc_in_another_place_is_not_hidden_by_ours() {
     };
     first.github_repo("me");
     init(&first, &["me"], "y\ny\ny\n");
-    write(&first.home(".vim/vimrc"), "set number\n");
     sync(&first, &["editor", "vim"]);
-    assert!(!first.home(".vimrc").exists());
+    sync(&first, &["push"]);
+    let next = || {
+        let mut machine = Machine::blank().unwrap();
+        machine.share_github(&first);
+        init(&machine, &["me"], "y\ny\ny\n");
+        machine
+    };
+    let (second, changed) = (next(), next());
+    assert!(read(&second, ".vimrc").contains("defaults/vim/theme.vim"));
+    let own = read(&changed, ".vimrc") + "set hidden\n";
+    write(&changed.home(".vimrc"), &own);
+
+    fs::remove_file(first.home(".vimrc")).unwrap();
+    write(&first.home(".vim/vimrc"), "set number\n");
     sync(&first, &["add", first.home(".vim/vimrc").to_str().unwrap()]);
     sync(&first, &["push"]);
-
-    let mut second = Machine::blank().unwrap();
-    second.share_github(&first);
-    init(&second, &["me"], "y\ny\ny\n");
-    assert_eq!(read(&second, ".config/one/editor"), "vim\n");
-    assert_eq!(read(&second, ".vim/vimrc"), "set number\n");
-    assert!(!second.home(".vimrc").exists());
+    sync(&second, &["pull"]);
+    sync(&changed, &["pull"]);
+    for machine in [&second, &next()] {
+        assert_eq!(read(machine, ".config/one/editor"), "vim\n");
+        assert_eq!(read(machine, ".vim/vimrc"), "set number\n");
+        assert!(!machine.home(".vimrc").exists());
+    }
+    assert_eq!(read(&changed, ".vimrc"), own);
 }
 
 #[test]
