@@ -4,7 +4,8 @@ mod common;
 
 use std::fs;
 
-use common::Machine;
+use common::{Machine, said};
+use one_terminal::core::Prompt;
 
 #[test]
 fn a_shell_with_the_real_tools() {
@@ -20,9 +21,37 @@ fn a_shell_with_the_real_tools() {
     let lines: Vec<_> = shown.lines().map(str::trim).collect();
     assert_eq!(lines[..2], ["z: function", "\"^R\" fzf-history-widget"]);
     assert_eq!(lines[2], "a prompt");
-    // Two lines, and an empty one before them. A setting that starship doesn't know is a warning.
-    let warnings = machine.zsh("starship prompt 2>&1 >/dev/null", false);
-    assert_eq!(warnings, "");
+}
+
+#[test]
+fn every_prompt_in_the_real_starship() {
+    let machine = Machine::new().with_defaults();
+    if !machine.use_tool("starship") {
+        return;
+    }
+    machine.zsh("git init -q -b main ~/site; print x >~/site/new", false);
+    let shown = |options: &str| {
+        let line = format!("cd ~/site; starship prompt {options} 2>&1");
+        machine.zsh(&line, false)
+    };
+    for Prompt { name, .. } in Prompt::all() {
+        said(machine.one(&["prompt", name]));
+        // A setting that starship doesn't know is a warning.
+        assert_eq!(machine.zsh("starship prompt 2>&1 >/dev/null", false), "");
+        let (good, bad) = (shown("--status 0"), shown("--status 1"));
+        assert!(good.contains("site"), "{name}: {good}");
+        assert_eq!(good.contains("main"), name != "plain", "{name}: {good}");
+        assert_ne!(good, bad, "{name}");
+        // Only the terminal's 16 colors: others begin with 38 or 48.
+        for code in good.split("\u{1b}[").skip(1) {
+            let code = code.split('m').next().unwrap();
+            let mut parts = code.split([';', ':']);
+            assert!(
+                !parts.any(|part| part == "38" || part == "48"),
+                "{name}: {code}"
+            );
+        }
+    }
 }
 
 #[test]
