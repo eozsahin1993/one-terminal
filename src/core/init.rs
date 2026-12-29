@@ -836,6 +836,11 @@ impl Syncing<'_> {
                 }
             }
         }
+        // Before any theme: Terminal opens a window for that, which is to have all of this. The switch
+        // from the first version opens none, and there this comes last.
+        if plan.first.is_none() {
+            self.put_section(person, zshrc)?;
+        }
         let mut theme = plan.theme;
         if let Repo::Setup(found, _) = &repo {
             let switches = found.news().iter().any(|path| path == THEME.path);
@@ -849,9 +854,13 @@ impl Syncing<'_> {
                 copies: Vec::new(),
             };
             let taken = self.take_setup(&mut person, found, &started);
-            // Also if it failed: there may be copies already.
+            // Also if it failed: there may be copies already. Not the one of ~/.zshrc: the section goes
+            // out of that by hand, or else what they have added since would be lost.
+            let zshrcs = format!("{} as it was here ", self.short(zshrc));
             for copy in person.copies.drain(..) {
-                self.undo(SHARED_FILES, &copy)?;
+                if !copy.starts_with(&zshrcs) {
+                    self.undo(SHARED_FILES, &copy)?;
+                }
             }
             taken?;
             if let Some(said) = person.theme {
@@ -890,8 +899,9 @@ impl Syncing<'_> {
                 }
             }
         }
-        // Last, when all that it loads is there.
-        self.put_section(person, zshrc)?;
+        if plan.first.is_some() {
+            self.put_section(person, zshrc)?;
+        }
         self.end_switch()?;
         if plan.skill
             && let Err(error) = self.link_skill()

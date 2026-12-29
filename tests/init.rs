@@ -801,6 +801,32 @@ fn the_bash_model_stays() {
     assert_eq!(all(&machine), before);
 }
 
+/// Terminal opens it for the theme, be it the one of `one` or a shared one.
+#[test]
+fn the_window_that_opens_is_set_up_already() {
+    let Some(first) = first() else { return };
+    for args in [&[][..], &["me"]] {
+        let mut machine = Machine::blank().unwrap();
+        machine.share_github(&first);
+        let open = machine.path("bin/open");
+        fs::rename(&open, machine.path("open")).unwrap();
+        // The prompt that a shell has which starts right then
+        let look = "zsh -ic 'print -r -- $STARSHIP_CONFIG' >\"$ROOT/window\" 2>&1\n\
+                    exec \"$ROOT/open\" \"$@\"";
+        machine.program("open", look);
+        let args: Vec<&str> = ["init"].iter().chain(args).copied().collect();
+        let inside = [("TERM_PROGRAM", Path::new("Apple_Terminal"))];
+        let (shown, code) = machine.typed_with(&args, "y\ny\n", &inside);
+        assert_eq!(code, 0, "{shown}");
+        let prompt = machine.home(".local/share/one/defaults/starship.toml");
+        assert_eq!(
+            fs::read_to_string(machine.path("window")).unwrap(),
+            format!("{}\n", prompt.display()),
+            "{args:?}"
+        );
+    }
+}
+
 #[test]
 fn a_mac_with_nothing_on_it() {
     let Some(first) = Machine::blank() else {
@@ -1166,9 +1192,13 @@ fn a_second_machine_can_go_back_and_is_done() {
     let Some(first) = first() else { return };
     let mut second = lived_in().unwrap();
     second.share_github(&first);
-    init(&second, &["me"], "y\ny\ny\n");
+    let shown = init(&second, &["me"], "y\ny\ny\n");
     let undo = read(&second, ".local/state/one/undo");
+    // Whoever put that copy back would lose the lines that they have added since.
+    let kept = "~/.zshrc as it was here is kept: ";
+    assert!(shown.contains(kept) && !undo.contains(kept), "{undo}");
     for how in [
+        "Take out the section between the two lines with \"one-terminal\" in ~/.zshrc",
         "New: ~/.config/one/shell.zsh",
         "~/.config/herdr/config.toml as it was here is kept: ",
         "rm ~/.config/ghostty/themes/one-terminal",
