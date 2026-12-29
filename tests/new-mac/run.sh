@@ -35,7 +35,15 @@ check() {
     failed=$((failed + 1))
   fi
 }
-picture() { screencapture -x "$out/$1.png" || say "no picture: $1"; }
+picture() { limit 30 screencapture -x "$out/$1.png" || say "no picture: $1"; }
+
+# --- What may wait for a person
+
+# limit <seconds> <program>...: macOS asks things, and nobody is here to answer.
+limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
+open() { limit 30 /usr/bin/open "$@"; }
+herdr() { limit 60 herdr "$@"; }
+ghostty() { limit 60 /Applications/Ghostty.app/Contents/MacOS/ghostty "$@"; }
 
 # --- Windows of Terminal
 
@@ -122,10 +130,10 @@ until_true() {
 # The background that an open window has by now. ghostty-colors.sh asks for it.
 ghostty_is() { is "$(tail -1 "$out/ghostty-colors.txt")" "$1"; }
 ghostty_is_off() { ! pgrep -x ghostty; }
-ghostty=/Applications/Ghostty.app/Contents/MacOS/ghostty
-ghostty_has() { "$ghostty" +show-config | grep -xF -- "$1"; }
+is_let_in() { ! xattr "$1" | grep -F com.apple.quarantine; }
+ghostty_has() { ghostty +show-config | grep -xF -- "$1"; }
 # ghostty_knows <font's file>: by the name that `one` tells it
-ghostty_knows() { "$ghostty" +list-fonts --family="${1%%NerdFont*} Nerd Font" | grep -F Regular; }
+ghostty_knows() { ghostty +list-fonts --family="${1%%NerdFont*} Nerd Font" | grep -F Regular; }
 # What Terminal says of a new window. Its settings alone don't tell: it reads them when it starts.
 new_window() {
   start_window profile - osascript -e \
@@ -290,18 +298,23 @@ person ghostty 300 type 'one terminal' 'one terminal ghostty #picture' 'one stat
 check "it is installed" test -d /Applications/Ghostty.app
 check "it has the theme" shows ghostty "Ghostty      switched, from its next start"
 cp "$HOME/.config/ghostty/themes/one-terminal" "$out/ghostty-theme.txt"
-check "its config is fine" "$ghostty" +validate-config
-"$ghostty" +show-config >"$out/ghostty-config.txt" 2>&1
+check "its config is fine" ghostty +validate-config
+ghostty +show-config >"$out/ghostty-config.txt" 2>&1
 say "Ghostty $(defaults read /Applications/Ghostty.app/Contents/Info CFBundleShortVersionString)"
-# What macOS asks at the first start of what comes from the internet. Nobody can say yes here.
-open -a Ghostty
-sleep 8
+# macOS asks at the first start of what comes from the internet, and `open` waits for the answer.
+# Nobody can say yes here.
+open -a Ghostty &
+sleep 12
 picture ghostty-first
+check "macOS asks before it starts" ghostty_is_off
 killall CoreServicesUIAgent ghostty 2>/dev/null
+wait $!
 xattr -dr com.apple.quarantine /Applications/Ghostty.app
+check "it's let in" is_let_in /Applications/Ghostty.app
 open -a Ghostty
 sleep 6
 picture ghostty-new-window
+check "it starts" pgrep -x ghostty
 check "it started no config of its own" \
   test ! -e "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"
 killall ghostty
