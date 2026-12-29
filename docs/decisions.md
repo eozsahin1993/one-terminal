@@ -170,7 +170,7 @@ What people can swap: the theme, the font, the text size, the prompt, the editor
 
 ## Terminal app
 
-Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) can be picked. **Open, for the user:** which of the two a new Mac should have. The user leaves it open: "if we wanna use gomhosty behind the scenes if it makes it better sure".
+Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) can be picked. **Decided by the user:** a new Mac is to get Ghostty, and Apple's Terminal stays a choice. That isn't built yet.
 
 - Only who picks Ghostty gets it installed. Who has it already gets the theme there, whichever app is chosen.
 - Their config stays theirs. `one` writes a theme of its own, and has their config name it, with one line at its end. Ghostty reads a theme before all else, so what they set themselves wins. If they take the line out, `one` leaves Ghostty alone, on all their machines once that has synced.
@@ -179,7 +179,7 @@ Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) c
 - Going back to `apple` takes nothing away: the undo notes say how.
 - Ghostty from version 1.3 on. Older ones don't read the file that `one` starts, and end if they are told to read their settings again.
 
-What is better in which, for someone with a new Mac. Looked up in Ghostty 1.4's docs and code on 2026-12-28, not yet tried on a real Mac:
+What is better in which, for someone with a new Mac. Seen on a real one on 2026-12-29, with Ghostty 1.4: the first line, the first start, and that Ghostty asks about updates. The rest is from its docs and code:
 
 | | Apple's Terminal | Ghostty |
 |---|---|---|

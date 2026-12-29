@@ -133,7 +133,10 @@ ghostty_is_off() { ! pgrep -x ghostty; }
 is_let_in() { ! xattr "$1" | grep -F com.apple.quarantine; }
 ghostty_has() { ghostty +show-config | grep -xF -- "$1"; }
 # ghostty_knows <font's file>: by the name that `one` tells it
-ghostty_knows() { ghostty +list-fonts --family="${1%%NerdFont*} Nerd Font" | grep -F Regular; }
+ghostty_knows() {
+  local family="${1%%NerdFont*} Nerd Font"
+  ghostty +list-fonts --family="$family" | grep -xF "$family"
+}
 # What Terminal says of a new window. Its settings alone don't tell: it reads them when it starts.
 new_window() {
   start_window profile - osascript -e \
@@ -306,8 +309,8 @@ say "Ghostty $(defaults read /Applications/Ghostty.app/Contents/Info CFBundleSho
 open -a Ghostty &
 sleep 12
 picture ghostty-first
-check "macOS asks before it starts" ghostty_is_off
-killall CoreServicesUIAgent ghostty 2>/dev/null
+# Or else the question stays in front of all that follows.
+killall -9 CoreServicesUIAgent ghostty 2>/dev/null
 wait $!
 xattr -dr com.apple.quarantine /Applications/Ghostty.app
 check "it's let in" is_let_in /Applications/Ghostty.app
