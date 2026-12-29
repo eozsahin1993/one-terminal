@@ -5,7 +5,7 @@ use super::paint::{
     ACCENT, BAD, BOLD, DIM, GOOD, OFF, clip, pad, plain, preview, swatch, width, wrap,
 };
 use super::{Colors, List, Menu, Name, News};
-use crate::core::{SHARED, Shows, Theme};
+use crate::core::{SHARED, SIZE, Shows, Theme};
 
 /// From this width on, what there is to say about a choice is beside the list.
 const WIDE: usize = 72;
@@ -150,6 +150,8 @@ impl Menu<'_> {
                     format!("{}{}", pad(now, 22), swatch(&theme, colors))
                 }
                 (Some(now), _) => now.clone(),
+                // Then nothing is missing: the terminal app has a size in any case.
+                (None, _) if **part == SIZE => format!("{DIM}as your terminal has it{OFF}"),
                 (None, _) => format!("{DIM}not chosen yet{OFF}"),
             };
             rows.push(row(at, &capital(part.word), &state));

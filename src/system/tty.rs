@@ -11,7 +11,7 @@ use std::panic;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use super::unix::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, raise, signal};
+use super::unix::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, kill, raise, signal};
 use crate::menu::{Colors, Key, Screen};
 
 #[cfg(target_os = "macos")]
@@ -44,6 +44,9 @@ unsafe extern "C" {
     fn tcgetattr(fd: i32, to: *mut Termios) -> i32;
     fn tcsetattr(fd: i32, when: i32, from: *const Termios) -> i32;
     fn cfmakeraw(termios: *mut Termios);
+    fn tcgetpgrp(fd: i32) -> i32;
+    fn tcsetpgrp(fd: i32, group: i32) -> i32;
+    fn getpgrp() -> i32;
     fn ioctl(fd: i32, request: u64, ...) -> i32;
     fn select(
         count: i32,
@@ -63,6 +66,12 @@ const NOW: i32 = 0;
 const AFTER_OUTPUT: i32 = 1;
 /// And without what was typed until then.
 const AFTER_OUTPUT_FRESH: i32 = 2;
+
+/// Comes to a program that sets the terminal up while another one has it.
+const SIGTTOU: i32 = 22;
+
+/// What `kill` says if nobody is there.
+const ESRCH: i32 = 3;
 
 /// For `signal`.
 const DEFAULT: usize = 0;
@@ -98,6 +107,23 @@ fn put_back(when: i32) {
             && let Some(before) = BEFORE.get()
         {
             tcsetattr(STDIN, when, before);
+        }
+    }
+}
+
+/// Some programs take the terminal for themselves, such as an interactive bash, and end without giving
+/// it back. Whoever sets it up then is stopped. Not from one that is still there: that may be the
+/// shell, with `one` in the background.
+fn take_from_the_gone() {
+    // SAFETY: plain system calls. Signal 0 does nothing but ask whether anyone is there.
+    unsafe {
+        let front = tcgetpgrp(STDIN);
+        let gone =
+            || kill(-front, 0) != 0 && io::Error::last_os_error().raw_os_error() == Some(ESRCH);
+        if front > 1 && front != getpgrp() && gone() {
+            signal(SIGTTOU, IGNORE);
+            tcsetpgrp(STDIN, getpgrp());
+            signal(SIGTTOU, DEFAULT);
         }
     }
 }
@@ -161,19 +187,23 @@ impl Tty {
 
     /// Each key as it's typed, and not shown. Ctrl-C still ends `one`, and Ctrl-Z does nothing.
     fn take_keys(&self, when: i32) -> io::Result<()> {
+        take_from_the_gone();
         let mut raw = *BEFORE.get().expect("`here` did that");
         // SAFETY: plain system calls, on a copy of what the system gave us.
-        let done = unsafe {
+        unsafe {
             cfmakeraw(&mut raw);
             raw.local |= os::ISIG;
             signal(os::SIGTSTP, IGNORE);
-            tcsetattr(STDIN, when, &raw)
-        };
-        if done == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
         }
+        // SAFETY: as above.
+        while unsafe { tcsetattr(STDIN, when, &raw) } != 0 {
+            let error = io::Error::last_os_error();
+            // It was stopped here, in the background, and goes on now.
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     /// Waits this long for more to be typed. False if nothing was. An error once the terminal is gone.

@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::fs;
 use std::io::Write;
 use std::process::{Child, Command};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -116,6 +117,26 @@ fn ctrl_c_leaves_the_terminal_as_it_was() {
     assert_eq!(before, after);
     let (_, rest) = shown.rsplit_once(LEAVE).unwrap();
     assert!(rest.contains("code 130\n"), "{rest}");
+}
+
+#[test]
+fn comes_back_after_an_install_that_took_the_terminal() {
+    let machine = Machine::synced().with_defaults();
+    fs::rename(machine.path("bin/brew"), machine.path("bin/usual-brew")).unwrap();
+    // An interactive bash makes itself the one that has the terminal, and doesn't give it back.
+    let script = "bash --norc -i -c 'sleep 0.1'\nexec usual-brew \"$@\"";
+    machine.program("brew", script);
+    let steps = [
+        ("Send changes", "j\r"),
+        ("find one of", "hack\r"),
+        ("leave all as it is", "\r"),
+        ("Any key: back to the menu", " "),
+        ("back to the menu", "\r"),
+        ("Send changes", "q"),
+    ];
+    let (shown, before, after) = use_menu(&machine, &steps);
+    assert_eq!(before, after);
+    assert!(shown.contains("code 0\n"), "{shown}");
 }
 
 #[test]

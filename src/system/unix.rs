@@ -31,7 +31,7 @@ type Mode = u16;
 type Mode = u32;
 
 unsafe extern "C" {
-    fn kill(pid: i32, signal: i32) -> i32;
+    pub(super) fn kill(pid: i32, signal: i32) -> i32;
     pub(super) fn raise(signal: i32) -> i32;
     pub(super) fn signal(signal: i32, handler: usize) -> usize;
     fn umask(mask: Mode) -> Mode;

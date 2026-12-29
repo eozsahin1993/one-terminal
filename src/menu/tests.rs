@@ -240,6 +240,14 @@ fn letters(text: &str) -> Vec<Key> {
 }
 
 #[test]
+fn a_size_that_nobody_chose_is_not_missing() {
+    let screen = typed(&[]);
+    let row = |label| screen.last().lines().find(|row| row.contains(label));
+    let size = row("Font size").unwrap();
+    assert!(size.ends_with("as your terminal has it"), "{size}");
+}
+
+#[test]
 fn every_part_is_there_and_opens() {
     for (at, part) in PARTS.into_iter().enumerate() {
         let mut keys = vec![Down; at];

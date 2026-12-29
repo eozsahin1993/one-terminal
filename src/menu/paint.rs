@@ -134,15 +134,17 @@ fn nearest(color: Color) -> u8 {
     }
 }
 
-/// The colors of a theme in 9 letters. Nothing in a terminal that can't show them.
+/// The colors of a theme as dots, 9 letters wide. Nothing in a terminal that can't show them.
 pub fn swatch(theme: &Theme, colors: Colors) -> String {
     if colors == Colors::Sixteen {
         return String::new();
     }
-    let dots = [1, 3, 2, 6, 4, 5].map(|at| colors.letters(theme.ansi[at]) + "●");
-    let text = colors.letters(theme.text);
+    let [red, yellow, green, cyan, blue, magenta] = [1, 3, 2, 6, 4, 5].map(|at| theme.ansi[at]);
+    // The last one is what most of the text has.
+    let dots = [red, yellow, green, cyan, blue, magenta, theme.text];
+    let dots = dots.map(|color| colors.letters(color) + "●");
     format!(
-        "{} {}{text}a {OFF}",
+        "{} {} {OFF}",
         colors.behind(theme.background),
         dots.concat()
     )
