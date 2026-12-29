@@ -2,8 +2,10 @@
 //! The terminal app isn't here: that is another one on each system, so it's in `system`.
 
 mod claude;
+mod helix;
 mod herdr;
 mod neovim;
+mod vim;
 
 use std::env;
 use std::fs;
@@ -11,13 +13,24 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub use claude::Claude;
+pub use helix::Helix;
 pub use herdr::Herdr;
 pub use neovim::Neovim;
+pub use vim::Vim;
 
 /// Is there such a program to run?
 pub(crate) fn on_path(program: &str) -> bool {
     env::var_os("PATH")
         .is_some_and(|path| env::split_paths(&path).any(|folder| folder.join(program).is_file()))
+}
+
+/// Writes a file of ours, if there is something new in it.
+fn write_new(file: &Path, text: &str) -> io::Result<()> {
+    if fs::read_to_string(file).is_ok_and(|before| before == text) {
+        return Ok(());
+    }
+    write(file, text)
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", file.display())))
 }
 
 /// Writes a file in one go: a stop halfway leaves the old one. A link stays a link.

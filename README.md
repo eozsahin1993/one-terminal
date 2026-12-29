@@ -27,7 +27,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 - **The tools**: [herdr](https://herdr.dev), Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
-- **One theme for everything**, switched with one command. The font, the text size, the prompt and the terminal app too: each by itself, and the rest stays.
+- **One theme for everything**, switched with one command. The font, the text size, the prompt, the editor and the terminal app too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
 - **A skill for coding agents**, so you can also just ask: "make my prompt shorter, on all my Macs".
 
@@ -61,6 +61,7 @@ From then on, `one push` sends what you changed, and `one pull` gets it on the o
 | `one theme` | lists the themes. `one theme nord` switches to one |
 | `one font` | lists the fonts. `one font hack` switches to one, `one font size 14` sets the text size |
 | `one prompt` | lists the looks of the prompt. `one prompt blocks` switches to one |
+| `one editor` | lists the editors. `one editor helix` switches to one |
 | `one terminal` | lists the terminal apps. `one terminal ghostty` switches to Ghostty |
 | `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
@@ -76,7 +77,7 @@ Nothing runs in the background: things happen when you ask for them.
   <img src="docs/pictures/themes.webp" width="100%" alt="The same code in Neovim in six themes: tokyo-night, catppuccin, gruvbox, nord, rose-pine and everforest.">
 </p>
 
-`one theme gruvbox` changes herdr, your terminal app, Neovim and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim and Ghostty follow at once, and those of Terminal too if you run it outside herdr. In herdr, Terminal has it from its next start.
+`one theme gruvbox` changes herdr, your terminal app, your editor and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim and Ghostty follow at once, and those of Terminal too if you run it outside herdr. In herdr, Terminal has it from its next start.
 
 All 49 are dark. They are the work of [their authors](themes/LICENSES.md), and only those with an open license are in here.
 
@@ -104,6 +105,19 @@ A font that you tried stays installed. To take one away: `brew uninstall font-ha
 
 To make your own, start from the one in use: `cp ~/.local/share/one/defaults/starship.toml ~/.config/one/`. Your file wins over all of these from then on, in new windows, and syncs.
 
+## Editors
+
+`one editor` lists them, and `one editor vim` switches: `n` opens it then, and so do git, herdr, Claude Code and whatever else goes by `EDITOR`. One that isn't there gets installed first. New windows have it.
+
+| | |
+|---|---|
+| `lazyvim` | Neovim with LazyVim, which `one` starts with |
+| `neovim` | Neovim without plugins, or with your own setup if you have one |
+| `vim` | the one that macOS has |
+| `helix` | [Helix](https://helix-editor.com) |
+
+All of them run inside the terminal, and have the colors of `one theme`. A setup of your own is never overwritten, and between LazyVim and plain Neovim your files and plugins stay where they are. For another editor, set `EDITOR` yourself: that wins, and only `n` stays with the one from here.
+
 ## Terminal app
 
 Your windows are in the Terminal that comes with macOS, or in [Ghostty](https://ghostty.org):
@@ -118,7 +132,7 @@ If you have Ghostty already, your config stays yours: `one` adds one line at its
 
 ## What is synced, and what never leaves your Mac
 
-Without a repo, nothing leaves it. With one, only what you changed or added goes there: in `~/.config/one/`, `~/.config/nvim/` and herdr's settings, in those of git, tmux, Ghostty, fastfetch and co-herdr if `one` started them, and what you `one add`. [The whole list](docs/decisions.md#sync).
+Without a repo, nothing leaves it. With one, only what you changed or added goes there: in `~/.config/one/`, `~/.config/nvim/` and herdr's settings, in those of git, tmux, Ghostty, Vim, Helix, fastfetch and co-herdr if `one` started them, and what you `one add`. [The whole list](docs/decisions.md#sync).
 
 - `~/.zshrc` and `~/.gitconfig` never go: they often have keys in them, and each Mac's own paths.
 - `one push` shows what it would send, and asks. It stops at what looks like a key or a password. It knows the usual forms, not every secret, so do look.
@@ -129,7 +143,7 @@ Without a repo, nothing leaves it. With one, only what you changed or added goes
 
 - `one back` undoes the last change to your settings, and again the one before it.
 - What `one` replaces, it first copies to `~/.local/state/one/kept/`.
-- `~/.local/state/one/undo` lists what `one init` and `one terminal` did on this Mac, and how to undo each part.
+- `~/.local/state/one/undo` lists what `one init`, `one editor` and `one terminal` did on this Mac, and how to undo each part.
 
 ## Good to know
 

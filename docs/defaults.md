@@ -23,26 +23,30 @@ A start that nobody has changed is replaced when `one` gets a new version of it,
 
 - `~/.config/nvim/lazy-lock.json`, which Neovim copies from ours, is treated the same. `:Lazy restore` in Neovim then gets the plugins in these versions.
 - btop writes its file anew each time it ends, so it soon counts as changed. It never syncs by itself, nor does `~/.gitconfig`.
-- `theme`, `font`, `font-size`, `prompt` and `terminal-app` in `~/.config/one/` are choices, and always the person's.
+- `theme`, `font`, `font-size`, `prompt`, `editor` and `terminal-app` in `~/.config/one/` are choices, and always the person's.
 
 Theirs load ours first, so what is in theirs wins:
 
 | Theirs | loads ours | Their own go |
 |---|---|---|
 | `~/.config/one/shell.zsh`, which `~/.zshrc` loads with one line | `shell.zsh`, which loads `start.zsh` and `functions/` | below the line that loads ours. Only for one machine: `~/.zshrc` |
-| `~/.config/nvim/init.lua` | `nvim/` | in `lua/plugins/` and `lua/config/` beside it |
+| `~/.config/nvim/init.lua` | `nvim/` | in `lua/plugins/` and `lua/config/` beside it. With plain Neovim: below the line that loads ours |
+| `~/.vimrc`, only with `one editor vim` | `vim/` | below the line that loads ours |
 | `~/.config/git/config` | `git.conf` | below the include. Name, email and what is only for this machine: `~/.gitconfig`, which `one` starts too, so that `git config --global` writes there |
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
 | `~/.config/ghostty/config.ghostty`, only where Ghostty is | the theme `one-terminal`, which `one theme` writes. No other setting: Ghostty's own defaults are fine | anywhere in it: Ghostty reads a theme before all else |
 | `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml`, which `one prompt` writes | there: copy ours to start from it. The first one syncs. `one prompt` changes nothing then, and says so |
-| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | nothing: these tools can't load a second file | anywhere in it. From then on, an update of `one` doesn't change that file |
+| `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's, and `~/.config/helix/config.toml` with `one editor helix` | nothing: these tools can't load a second file. Helix takes its theme from one | anywhere in it. From then on, an update of `one` doesn't change that file |
 
 In the shell, whatever someone has set wins, before our line or after it:
 
 - A name, key, prompt or setting that is taken stays. What is as macOS sets it counts as not set.
 - Our short commands are functions, as zsh can't read someone's own function by the name of an alias.
 - Folders go on the `PATH` only if they aren't there, after theirs and before the system's.
-- zsh can't show that someone turned an option off, or chose vi keys. So ours turns no option on, sets no keymap, and sets no `EDITOR`: zsh takes vi's keys if that has "vi" in it. `~/.config/one/shell.zsh` lists the ones of Omarchy's that are worth having, each with a `#` before it.
+- zsh can't show that someone turned an option off, or chose vi keys. So ours turns no option on, and leaves the keymap as it is. `~/.config/one/shell.zsh` lists the ones of Omarchy's that are worth having, each with a `#` before it.
+- An `EDITOR` that someone has set stays. Else ours sets it to what `one editor` has. If that isn't installed, as after a `one pull` without it, it's Neovim until then, or macOS's Vim. `n` opens the same.
+- zsh takes vi's keys if `EDITOR` or `VISUAL` has "vi" in it, as `nvim` has. It looks when it starts, so the shell that sets `EDITOR` keeps its keys, but each one inside it would have vi's. There ours goes back to the usual ones, and takes the keys along that macOS and `~/.zshrc` have set by then. Not for those who chose vi's: the first shell had them too, or `~/.zshrc` says so. If a file that it loads says so, and only since that shell was opened, it takes a new window.
+- tmux goes by `EDITOR` too. Ours keeps the usual keys on its command line, and has vi's for copying, as before. A `tmux.conf` that doesn't load ours gets vi's for both, unless it has `set -g status-keys emacs` and `setw -g mode-keys emacs`.
 - Ours is read with zsh's own options and without aliases, whatever theirs are.
 
 Three things can't be told from our side, if they come **after** our line: `BAT_CONFIG_PATH` with a theme in that file needs `unset BAT_THEME`, `FZF_DEFAULT_OPTS_FILE` needs `unset FZF_DEFAULT_OPTS`, and `autoload` of a function with one of our names needs its folder in front, as in `fpath=(~/functions $fpath)`.
@@ -63,11 +67,12 @@ Which of them sync, and which stay on each machine: "What syncs by itself" in [d
 | Claude Code | **model** | see below |
 | `..` `...` `....`, `lta`, `g` `gcm` `gcam` `gcad`, `d` `t` `h`, `c` `cx` `cy` | Omarchy | as there, but see [Agents](#agents). If the tool is missing, zsh names it |
 | `ff` `eff` `sff`, `ga` `gd`, `fip` `dip` `lip` | Omarchy | find a file, git worktrees, ports over ssh |
-| `hdl` `hdlm` `hsl`, `ic` `ix` `icx` | Omarchy | herdr tabs with Neovim, an agent and a shell |
+| `hdl` `hdlm` `hsl`, `ic` `ix` `icx` | Omarchy | herdr tabs with the editor, an agent and a shell |
 | History, completion, arrow keys, man pages in color | Omarchy | 32768 lines; Up searches for what is typed |
 | git, tmux | Omarchy | all but the lines named below. That `git pull` rebases is in `~/.config/git/config` itself, so that it's seen, and easy to take out |
 | fastfetch | Omarchy | its layout, with modules that macOS has |
 | Neovim's theme | Omarchy | any theme from its colors, with aether.nvim. No news at the start |
+| `EDITOR` | Omarchy | Neovim, or what `one editor` has. `eff` and `hdl` open it too |
 
 The font is JetBrains Mono, as in the bash model, with the icons of Nerd Fonts, and its size is the one that Terminal has already. `one font` has 19 more. Only the one that is picked gets installed.
 
@@ -89,7 +94,7 @@ The font is JetBrains Mono, as in the bash model, with the icons of Nerd Fonts, 
 | git's `defaultBranch = master` | git's own setting decides |
 | git's `diff.mnemonicPrefix` | scripts and agents look for `a/` and `b/` in a diff |
 | git's `rerere.autoupdate` | adds a file that git solved by itself, before anyone has looked at it |
-| `EDITOR`, history shared by all windows, `cd` by a folder's name alone, and zsh's other options | see above: the person turns them on |
+| History shared by all windows, `cd` by a folder's name alone, and zsh's other options | see above: the person turns them on |
 | zsh's `CHASE_LINKS`, `EXTENDED_GLOB`, `NO_HASH_CMDS` | change what paths and `^` mean, or are slow |
 | lazygit, eza, ripgrep, fd | Omarchy has no settings for them |
 
@@ -109,6 +114,16 @@ The font is JetBrains Mono, as in the bash model, with the icons of Nerd Fonts, 
 **Themes:** `one theme` writes `~/.local/state/one/nvim.lua`, and open windows follow. The Tokyo Nights and Catppuccins are drawn by the plugins that LazyVim has anyway. The other 43 are drawn by [aether.nvim](https://github.com/omacom/aether.nvim) from the theme's own colors, as Omarchy does. Neovim needs a terminal with 24-bit color: macOS's Terminal has it since macOS 26.
 
 Who has a Neovim setup of their own keeps it, and `one theme` leaves it alone.
+
+**Without LazyVim:** `one editor neovim`. The same `init.lua` then loads only the theme's colors, no plugins, and nothing from `lua/plugins/` and `lua/config/`. All of it stays there, with the plugins and their versions, for the way back.
+
+## Other editors
+
+`one editor` has Vim and Helix too, and installs the one that is picked. macOS has Vim.
+
+- **Vim** gets a `~/.vimrc` if there is none: Vim's own `defaults.vim`, with the colors for code, which macOS turns off, and the theme. It's the same colorscheme as in plain Neovim, `defaults/share/vim/colors/one-terminal.vim`. Without 24-bit color it has the terminal's 16.
+- **Helix** gets a `~/.config/helix/config.toml` if there is none, with nothing but the theme. An open one takes a new theme with `:config-reload`.
+- Someone's own settings for Vim or Helix stay as they are. A `~/.vim/vimrc` that comes with the setup takes the place of our `~/.vimrc`, as Vim would read only ours otherwise. `one editor` says which line gives them the theme.
 
 ## Agents
 

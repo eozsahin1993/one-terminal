@@ -2,11 +2,11 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use super::Font;
 use super::part::{Choice, PARTS, Part};
+use super::{Editor, Font};
 
-/// The tools that come with `one`, by their plain names, next to those that a choice brings, such as
-/// the font. A person's own are in their setup.
+/// The tools that come with `one`, by their plain names, next to those that a choice brings: the
+/// font, the editor and the terminal app. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
     "git",
     "chezmoi",
@@ -21,8 +21,6 @@ const BASE_TOOLS: &[&str] = &[
     "fd",
     "ripgrep",
     "jq",
-    "neovim",
-    "tree-sitter-cli",
     "lazygit",
     "btop",
     "fastfetch",
@@ -33,7 +31,7 @@ const BASE_TOOLS: &[&str] = &[
 ///
 /// `folder` is the setup, the same on every machine once it is shared, with the files that the
 /// person added from elsewhere in `home`. In it:
-/// - `theme`, `font`, `font-size`, `terminal-app`: what is chosen of each `Part`, if anything
+/// - `theme`, `font`, `font-size`, `editor`, `terminal-app`: what is chosen of each `Part`, if anything
 /// - `tools`: the person's own tools, one on a line
 ///
 /// `state` is this machine's own and never sent. In it:
@@ -44,6 +42,7 @@ const BASE_TOOLS: &[&str] = &[
 /// `repo` is a git repo, there after `one init`. See `sync`.
 ///
 /// In all of these, `#` starts a comment.
+#[derive(Debug, Clone)]
 pub struct Setup {
     pub home: PathBuf,
     pub folder: PathBuf,
@@ -140,7 +139,9 @@ impl Setup {
 
 /// Does it come with `one`?
 pub fn is_base(tool: &str) -> bool {
-    BASE_TOOLS.contains(&tool) || Font::of(tool).is_some()
+    BASE_TOOLS.contains(&tool)
+        || Font::of(tool).is_some()
+        || Editor::chosen(None).tools.contains(&tool)
 }
 
 /// The lines of a file, without comments and empty ones. None if there is no such file.

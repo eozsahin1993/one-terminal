@@ -18,12 +18,12 @@ use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::first_version::{self, First};
 use super::git::{Git, Public, SERVER};
 use super::look::switch;
-use super::part::{PARTS, SHARED, THEME};
+use super::part::{Choice, EDITOR, PARTS, SHARED, THEME};
 use super::plain;
 use super::setup::entries;
 use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, Yes, at, write_whole};
 use super::zshrc::{self, Zshrc};
-use super::{App, Need, Setup};
+use super::{App, Editor, Need, Setup};
 
 /// How often to try to delete a folder that something writes in, and how long to wait in between.
 const TRIES: usize = 10;
@@ -465,6 +465,11 @@ impl Syncing<'_> {
             }
         };
         let mut missing = self.missing(own, comes)?;
+        let editor = match (setup.choice(&EDITOR)?, comes) {
+            (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
+            (choice, _) => choice.now().map(String::from),
+        };
+        let editor = Editor::chosen(editor.as_deref());
         let comes = comes.unwrap_or(&nothing);
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
@@ -490,7 +495,10 @@ impl Syncing<'_> {
                 }
                 continue;
             }
-            if comes_with(start, comes) || (is_co_herdrs(start) && no_co_herdr) {
+            if comes_with(start, comes)
+                || !start.is_for(editor)
+                || (is_co_herdrs(start) && no_co_herdr)
+            {
                 continue;
             }
             let comes_now = |tool| missing.tools.iter().any(|other| other == tool);
@@ -537,10 +545,12 @@ impl Syncing<'_> {
                 chosen.shared.or(start).map(|theme| (theme, false))
             }
         };
-        // A file that `one` starts may name the theme.
+        // A file that `one` starts may name the theme, and an editor whose settings start now has no
+        // colors yet.
         let starts_one = |app: &&dyn App| starts.iter().any(|start| app.reads(start.file.path));
         let again = !missing.tools.is_empty()
             || self.apps.iter().any(starts_one)
+            || starts.iter().any(|start| !start.editors.is_empty())
             || !self.undo_has(COLORS)?
             || setup.state.join(THEME_BEGUN).exists();
         Ok(Plan {
@@ -1248,7 +1258,9 @@ fn comes_with(start: &Start, files: &Files) -> bool {
         return true;
     }
     files.contains_key(start.file.path)
-        || defaults::instead(start.file.path).is_some_and(|path| files.contains_key(path))
+        || defaults::instead(start.file.path)
+            .iter()
+            .any(|path| files.contains_key(*path))
 }
 
 /// Its installer has to come first, and without it the file is of no use.

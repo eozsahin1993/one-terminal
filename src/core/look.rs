@@ -4,9 +4,9 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use super::part::{FONT, PROMPT, Part, SHARED, SIZE, THEME};
+use super::part::{EDITOR, FONT, PROMPT, Part, SHARED, SIZE, TERMINAL, THEME};
 use super::sync::not_as_root;
-use super::{Font, Setup, System, Theme, plain, prompt};
+use super::{Editor, Font, Setup, System, Theme, editor, plain, prompt};
 
 /// What an app is to look like.
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +99,11 @@ pub trait App {
     /// For a terminal app: how to open it, for the person.
     fn opens(&self) -> Option<&'static str> {
         None
+    }
+
+    /// Which editors it is, if it's one: then a switch to one of those gives it its colors.
+    fn editors(&self) -> &'static [&'static str] {
+        &[]
     }
 
     /// Makes the look this app's. Changes nothing that is the person's own without keeping it.
@@ -262,28 +267,42 @@ fn give(
     apps: &[&dyn App],
     mut to: String,
 ) -> io::Result<Switched> {
-    // The prompt is starship's, with or without a theme. Everything else is for the apps.
+    // The prompt is starship's, with or without a theme. The editor is the shell's, and has the
+    // colors of a theme. Everything else is for the apps.
     let mut done = Vec::new();
-    let more = Vec::new();
     if parts.contains(&&PROMPT) {
         done.push(("starship", prompt::take(setup, system)));
     }
-    if parts.iter().all(|part| **part == PROMPT) {
+    let mut editor = None;
+    let mut more = Vec::new();
+    if parts.contains(&&EDITOR) {
+        editor = Some(Editor::here(setup)?.name);
+        more = editor::notes(setup)?;
+    }
+    // Only a terminal app has the font, and a new one gets all of it.
+    let has_font = [&FONT, &SIZE, &TERMINAL]
+        .iter()
+        .any(|part| parts.contains(part));
+    let has_all = |app: &dyn App| parts.contains(&&THEME) || (has_font && app.has_font());
+    let is_editor = |app: &dyn App| editor.is_some_and(|name| app.editors().contains(&name));
+    let shows = |app: &&&dyn App| app.is_here(system) && (has_all(**app) || is_editor(**app));
+    let apps: Vec<&&dyn App> = apps.iter().filter(shows).collect();
+    if apps.is_empty() {
         return Ok(Switched {
             to,
             apps: done,
             more,
         });
     }
-    let shows =
-        |app: &&&dyn App| app.is_here(system) && (parts.contains(&&THEME) || app.has_font());
-    let apps: Vec<&&dyn App> = apps.iter().filter(shows).collect();
     let Some(look) = Look::here(setup, system)? else {
-        let names: Vec<&str> = apps.iter().map(|app| app.name()).collect();
-        to += &format!(
-            "\n{} gets it once you choose a theme: one theme <theme>",
-            names.join(", ")
-        );
+        let names = apps.iter().filter(|app| has_all(***app));
+        let names: Vec<&str> = names.map(|app| app.name()).collect();
+        if !names.is_empty() {
+            to += &format!(
+                "\n{} gets it once you choose a theme: one theme <theme>",
+                names.join(", ")
+            );
+        }
         return Ok(Switched {
             to,
             apps: done,
@@ -297,7 +316,13 @@ fn give(
         }
         (app.name(), took)
     };
-    done.extend(apps.iter().map(take));
+    // It's the editor that is new, not its colors. So only what went wrong with those, or is left to do.
+    let is_news = |app: &dyn App, took: &io::Result<Took>| {
+        has_all(app) || took.as_ref().map_or(true, |took| !took.notes.is_empty())
+    };
+    let taken = apps.iter().map(|app| (app, take(app)));
+    let taken = taken.filter(|(app, (_, took))| is_news(***app, took));
+    done.extend(taken.map(|(_, took)| took));
     Ok(Switched {
         to,
         apps: done,

@@ -1,0 +1,3 @@
+# Your settings for Helix: docs.helix-editor.com/configuration.html
+# The colors of `one theme`
+theme = "one-terminal"

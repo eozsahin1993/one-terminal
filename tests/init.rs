@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use common::{INSTALLER, INSTALLER_BEFORE, Machine, ended, stand_in, wait_for_question, write};
+use one_terminal::core::Editor;
 use one_terminal::core::defaults::{OURS, SKILL, STARTS, Start};
 
 const SECTION: &str = "\
@@ -29,9 +30,12 @@ export SOME_API_KEY=abc
 [[ ! -x ~/no ]] || eval \"$(starship init zsh)\"
 ";
 
-/// The files that `one` starts on each machine, also without Ghostty.
+/// The files that `one` starts on a machine where nobody has picked another editor, or Ghostty.
 fn started() -> impl Iterator<Item = &'static Start> {
-    STARTS.iter().filter(|start| start.needs.is_none())
+    let editor = Editor::chosen(None);
+    STARTS
+        .iter()
+        .filter(|start| start.is_for(editor) && start.needs.is_none())
 }
 
 /// Every file in the home folder, with its content. A link has where it leads.
@@ -312,6 +316,74 @@ fn first() -> Option<Machine> {
     assert_eq!(code, 0, "{shown}");
     assert!(machine.status().ends_with("version  up to date\n"));
     Some(machine)
+}
+
+/// Another machine that comes to a setup with another editor gets that one, and nothing for LazyVim.
+#[test]
+fn a_new_machine_with_the_editor_of_the_others() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    let (shown, code) = first.typed(&["editor", "helix"], "");
+    assert_eq!(code, 0, "{shown}");
+    let (shown, code) = first.typed(&["push"], "y\ny\n");
+    assert_eq!(code, 0, "{shown}");
+
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    second.calls();
+    let shown = init(&second, &["me"], "y\ny\ny\n");
+    let installs = second.calls().join("\n");
+    assert!(installs.contains(" helix"), "{installs}");
+    assert!(!installs.contains("neovim"), "{installs}");
+    assert!(!second.home(".config/nvim").exists());
+    assert!(shown.contains("Helix        switched"), "{shown}");
+    assert!(read(&second, ".config/helix/config.toml").contains("one-terminal"));
+    let undo = read(&second, ".local/state/one/undo");
+    for how in [
+        "rm ~/.config/helix/config.toml\n",
+        "rm ~/.config/helix/themes/one-terminal.toml\n",
+    ] {
+        assert!(undo.contains(how), "{undo}");
+    }
+    assert!(second.status().contains("tools    all installed\n"));
+}
+
+/// Vim reads `~/.vimrc` first, and then none of the others: ours would hide theirs.
+#[test]
+fn a_vimrc_in_another_place_is_not_hidden_by_ours() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    init(&first, &["me"], "y\ny\ny\n");
+    sync(&first, &["editor", "vim"]);
+    sync(&first, &["push"]);
+    let next = || {
+        let mut machine = Machine::blank().unwrap();
+        machine.share_github(&first);
+        init(&machine, &["me"], "y\ny\ny\n");
+        machine
+    };
+    let (second, changed) = (next(), next());
+    assert!(read(&second, ".vimrc").contains("defaults/vim/theme.vim"));
+    let own = read(&changed, ".vimrc") + "set hidden\n";
+    write(&changed.home(".vimrc"), &own);
+
+    fs::remove_file(first.home(".vimrc")).unwrap();
+    write(&first.home(".vim/vimrc"), "set number\n");
+    sync(&first, &["add", first.home(".vim/vimrc").to_str().unwrap()]);
+    sync(&first, &["push"]);
+    sync(&second, &["pull"]);
+    sync(&changed, &["pull"]);
+    for machine in [&second, &next()] {
+        assert_eq!(read(machine, ".config/one/editor"), "vim\n");
+        assert_eq!(read(machine, ".vim/vimrc"), "set number\n");
+        assert!(!machine.home(".vimrc").exists());
+    }
+    assert_eq!(read(&changed, ".vimrc"), own);
 }
 
 #[test]

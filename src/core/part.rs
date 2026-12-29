@@ -1,5 +1,5 @@
 //! What a person can swap, each by itself: the theme, the font, the size of its letters, the prompt,
-//! the terminal app.
+//! the editor, the terminal app.
 //! All of them go by the same rules, and those are here and in `look`:
 //! - One choice is for all machines, a file in the setup that syncs. Another is for one machine only,
 //!   the same file in the state folder, which never leaves it unless `one push` asks. That one wins.
@@ -14,7 +14,7 @@ use std::ops::RangeInclusive;
 
 use super::files::{Files, visible};
 use super::setup::entries;
-use super::{Font, Prompt, Setup, Theme, json};
+use super::{Editor, Font, Prompt, Setup, Theme, json};
 
 /// What each part takes for "the one that all machines have".
 pub const SHARED: &str = "shared";
@@ -64,6 +64,17 @@ pub static PROMPT: Part = Part {
     tools: |_| vec![],
 };
 
+pub static EDITOR: Part = Part {
+    file: "editor",
+    path: ".config/one/editor",
+    key: "editor",
+    word: "editor",
+    command: "one editor",
+    default: Some("lazyvim"),
+    choices: Choices::Names(|| Editor::all().map(|editor| editor.name).collect()),
+    tools: |name| Editor::chosen(name).tools.to_vec(),
+};
+
 /// The app that the windows are in. `terminal` is a folder in the state folder already.
 pub static TERMINAL: Part = Part {
     file: "terminal-app",
@@ -85,7 +96,7 @@ pub static TERMINAL: Part = Part {
 /// Its choice and its tool have the same name.
 const GHOSTTY: &str = "ghostty";
 
-pub static PARTS: [&Part; 5] = [&THEME, &FONT, &SIZE, &PROMPT, &TERMINAL];
+pub static PARTS: [&Part; 6] = [&THEME, &FONT, &SIZE, &PROMPT, &EDITOR, &TERMINAL];
 
 #[derive(Debug)]
 pub struct Part {
@@ -264,6 +275,7 @@ mod tests {
             (&SIZE, "40", "41"),
             (&SIZE, "12", "12.5"),
             (&SIZE, "13", "+13"),
+            (&EDITOR, "vim", "vi"),
             (&TERMINAL, "ghostty", "iterm"),
         ] {
             assert!(part.check(good).is_ok(), "{good}");

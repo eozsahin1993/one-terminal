@@ -3,6 +3,7 @@
 mod chezmoi;
 pub mod defaults;
 mod diff;
+mod editor;
 mod files;
 pub mod first_version;
 mod font;
@@ -29,10 +30,13 @@ use std::path::Path;
 use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
+pub use editor::{Editor, list as editors};
 pub use font::{Font, switch_font};
 pub use git::Fetched;
 pub use look::{App, Look, Switched, Took, switch};
-pub use part::{Choice, FONT, PARTS, PROMPT, Part, SHARED, SIZE, TERMINAL, THEME, parts_json};
+pub use part::{
+    Choice, EDITOR, FONT, PARTS, PROMPT, Part, SHARED, SIZE, TERMINAL, THEME, parts_json,
+};
 pub use prompt::{Prompt, list_prompts, prompts_json};
 pub use setup::Setup;
 pub use status::{Status, Sync, Version, status};

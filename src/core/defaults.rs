@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::part::THEME;
 use super::sync::{at, write_whole};
-use super::{Prompt, Setup, prompt};
+use super::{Editor, Prompt, Setup, prompt};
 
 /// Where ours are, from the home folder. All in it is replaced by each version of `one`.
 pub const FOLDER: &str = ".local/share/one/defaults";
@@ -39,6 +39,15 @@ pub struct Start {
     pub unless: &'static [&'static str],
     /// Only where this tool is, which not every machine has.
     pub needs: Option<&'static str>,
+    /// If it's an editor's: which choices of one read it. Only a machine with one of those gets it.
+    pub editors: &'static [&'static str],
+}
+
+impl Start {
+    /// Does a machine with this editor get it?
+    pub fn is_for(&self, editor: &Editor) -> bool {
+        self.editors.is_empty() || self.editors.contains(&editor.name)
+    }
 }
 
 macro_rules! ours {
@@ -61,15 +70,22 @@ macro_rules! skill {
 
 macro_rules! start {
     ($path:literal, unless $($unless:literal),+) => {
-        start!($path, needs None, unless $($unless),+)
+        start!($path, needs None, for editors [], unless $($unless),+)
     };
-    ($path:literal, needs $needs:expr, unless $($unless:literal),+) => {
+    ($path:literal, needs $needs:literal, unless $($unless:literal),+) => {
+        start!($path, needs Some($needs), for editors [], unless $($unless),+)
+    };
+    ($path:literal, for editors [$($editor:literal),*], unless $($unless:literal),+) => {
+        start!($path, needs None, for editors [$($editor),*], unless $($unless),+)
+    };
+    ($path:literal, needs $needs:expr, for editors [$($editor:literal),*], unless $($unless:literal),+) => {
         Start {
             file: File {
                 path: $path,
                 text: include_str!(concat!("../../defaults/home/", $path)),
             },
             unless: &[$($unless),+],
+            editors: &[$($editor),*],
             needs: $needs,
         }
     };
@@ -99,11 +115,14 @@ pub const OURS: &[File] = &[
     ours!("starship.toml"),
     ours!("start.zsh"),
     ours!("tmux.conf"),
+    ours!("vim/colors/one-terminal.vim"),
+    ours!("vim/theme.vim"),
 ];
 
 /// Ours too, from the folder skills/.
 pub const SKILL: &[File] = &[
     skill!("SKILL.md"),
+    skill!("editors.md"),
     skill!("fonts.md"),
     skill!("settings.md"),
     skill!("sync.md"),
@@ -120,7 +139,7 @@ pub const STARTS: &[Start] = &[
     // The last that Ghostty reads is the first here: the one that wins.
     start!(
         ".config/ghostty/config.ghostty",
-        needs Some("ghostty"),
+        needs "ghostty",
         unless "Library/Application Support/com.mitchellh.ghostty/config.ghostty",
         "Library/Application Support/com.mitchellh.ghostty/config",
         ".config/ghostty/config.ghostty",
@@ -132,13 +151,23 @@ pub const STARTS: &[Start] = &[
         ".config/heel/settings.md",
         unless ".config/heel/settings.md", ".claude/co-herdr/settings.md", ".claude/herdr-coord/settings.md"
     ),
+    start!(
+        ".config/helix/config.toml",
+        for editors ["helix"],
+        unless ".config/helix/config.toml"
+    ),
     start!(".config/herdr/config.toml", unless ".config/herdr/config.toml"),
-    start!(".config/nvim/init.lua", unless ".config/nvim"),
+    start!(".config/nvim/init.lua", for editors ["lazyvim", "neovim"], unless ".config/nvim"),
     // Without it, `git config --global user.email` would write into the file above.
     start!(".gitconfig", unless ".gitconfig", ".config/git/config"),
     start!(".config/one/shell.zsh", unless ".config/one/shell.zsh"),
     start!(".config/one/theme", unless ".config/one/theme"),
     start!(".config/tmux/tmux.conf", unless ".config/tmux/tmux.conf", ".tmux.conf"),
+    start!(
+        ".vimrc",
+        for editors ["vim"],
+        unless ".vimrc", ".vim/vimrc", ".config/vim/vimrc"
+    ),
 ];
 
 fn ours() -> impl Iterator<Item = &'static File> {
@@ -251,12 +280,16 @@ pub fn remember(setup: &Setup, path: &str, text: &str) -> io::Result<()> {
     write_whole(&to, &setup.state, text.as_bytes())
 }
 
-/// A file that a tool would read as well, or in the place of this one.
-pub fn instead(path: &str) -> Option<&'static str> {
+/// Where Vim looks first. If it's there, Vim reads none of the others.
+pub const VIMRC: &str = ".vimrc";
+
+/// The files that a tool would read as well, or in the place of this one, or not at all because of it.
+pub fn instead(path: &str) -> &'static [&'static str] {
     match path {
-        ".config/nvim/init.lua" => Some(".config/nvim/init.vim"),
-        ".config/tmux/tmux.conf" => Some(".tmux.conf"),
-        _ => None,
+        ".config/nvim/init.lua" => &[".config/nvim/init.vim"],
+        ".config/tmux/tmux.conf" => &[".tmux.conf"],
+        VIMRC => &[".vim/vimrc", ".config/vim/vimrc"],
+        _ => &[],
     }
 }
 

@@ -26,9 +26,9 @@ use super::files::{
 use super::git::{Git, Public, SERVER};
 use super::look::{Look, everyones, show};
 use super::merge::{Merged, merge};
-use super::part::{PARTS, Part, TERMINAL, THEME};
+use super::part::{EDITOR, PARTS, Part, TERMINAL, THEME};
 use super::setup::{entries, is_base};
-use super::{App, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
+use super::{App, Editor, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
@@ -561,12 +561,13 @@ impl Syncing<'_> {
             return Ok(());
         }
         // Another one that came may do the same.
-        let instead = defaults::instead(path).map(|path| self.setup.home.join(path));
+        let mut instead = defaults::instead(path).iter();
         if self.setup.home.join(path).is_dir()
             || self.live(path, None)?.is_some()
             || path == THEME.path
             || start.needs.is_some_and(|tool| !self.system.has(tool))
-            || instead.is_some_and(|path| path.symlink_metadata().is_ok())
+            || !start.is_for(Editor::here(self.setup)?)
+            || instead.any(|path| self.setup.home.join(path).symlink_metadata().is_ok())
         {
             return Ok(());
         }
@@ -578,6 +579,27 @@ impl Syncing<'_> {
             app.reload(self.system);
         }
         Ok(())
+    }
+
+    /// The other way round: our `~/.vimrc` goes when another one comes, which Vim wouldn't read then.
+    /// Only as `one` put it there: what the person has changed, or made a link, stays.
+    fn make_way(&self, came: &str, to: &Files, kept: &mut Option<PathBuf>) -> io::Result<()> {
+        let path = defaults::VIMRC;
+        let ours = |content: &[u8]| self.is_ours(path, content);
+        if to.contains_key(path)
+            || !defaults::instead(path).contains(&came)
+            || !matches!(self.live(path, None), Ok(Some(live)) if ours(&live.content))
+        {
+            return Ok(());
+        }
+        let full = self.setup.home.join(path);
+        let mut taken = |was: &Path| {
+            if !ours(&fs::read(was)?) {
+                self.keep(path, was, kept)?;
+            }
+            Ok(())
+        };
+        place::take_away(&full, &mut taken).map_err(|error| at(&full, error))
     }
 
     /// All that would change, in words and lines. Fails if it can't be put in place.
@@ -1319,8 +1341,13 @@ impl Syncing<'_> {
             if shared.as_deref().or(part.default) == Some(&own) {
                 continue;
             }
+            let a = if part.word.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            };
             let question = format!(
-                "This machine has a {word} of its own, {}. Make it the {word} of all your machines?",
+                "This machine has {a} {word} of its own, {}. Make it the {word} of all your machines?",
                 visible(&own),
                 word = part.word
             );
@@ -1864,8 +1891,11 @@ impl Syncing<'_> {
             };
             done.map_err(|error| at(&full, error))?;
         }
-        for path in paths.iter().filter(|path| !to.contains_key(*path)) {
-            self.start_again(path)?;
+        for path in &paths {
+            match to.contains_key(path) {
+                true => self.make_way(path, &to, &mut kept)?,
+                false => self.start_again(path)?,
+            }
         }
         chezmoi::clean(self.setup)?;
         let is_new = |part: &&Part| {
@@ -2007,7 +2037,12 @@ impl Syncing<'_> {
     /// Has the apps take what is chosen of these parts, and says what came of it. The files are what
     /// matters: it can be switched again.
     fn show(&self, parts: &[&Part]) -> String {
-        show(parts, self.setup, self.system, self.apps).map_or_else(
+        let start = || match parts.contains(&&EDITOR) {
+            true => self.start_settings(Editor::here(self.setup)?),
+            false => Ok(()),
+        };
+        let shown = start().and_then(|()| show(parts, self.setup, self.system, self.apps));
+        shown.map_or_else(
             |error| {
                 let words: Vec<&str> = parts.iter().map(|part| part.word).collect();
                 let stay = if words.len() == 1 {

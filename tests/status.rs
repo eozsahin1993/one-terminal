@@ -230,6 +230,7 @@ fn json_without_a_setup() {
          \"font\":\"jetbrains-mono\",\"own_font\":null,\"shared_font\":null,\
          \"font_size\":null,\"own_font_size\":null,\"shared_font_size\":null,\
          \"prompt\":\"two-lines\",\"own_prompt\":null,\"shared_prompt\":null,\
+         \"editor\":\"lazyvim\",\"own_editor\":null,\"shared_editor\":null,\
          \"terminal\":\"apple\",\"own_terminal\":null,\"shared_terminal\":null,\
          \"missing_tools\":[\"fzf\"],\
          \"old_defaults\":false,\"syncs\":false,\"changed\":null,\"server\":null,\"version\":null,\
