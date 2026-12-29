@@ -38,9 +38,17 @@ For macOS, also a new one with nothing on it:
 curl -fsSL https://github.com/eozsahin1993/one-terminal/releases/latest/download/install.sh | sh && ~/.local/bin/one init
 ```
 
-The first half puts `one` in `~/.local/bin`, without sudo, and changes no file of your shell. [Read it first](packaging/install.sh), if you like. Run it again to update.
+The first half puts `one` in `~/.local/bin`, without sudo, and changes no file of your shell. [Read it first](packaging/install.sh), if you like.
 
 Or with Homebrew, `brew install eozsahin1993/tap/one-terminal`, or npm, `npm install -g @eozsahin1993/one-terminal`. Then: `one init`.
+
+| | To update | To remove |
+|---|---|---|
+| curl | the same line again | `rm -r ~/.local/bin/one ~/.local/share/one/installed` |
+| Homebrew | `brew update && brew upgrade one-terminal` | `brew uninstall one-terminal` |
+| npm | `npm install -g @eozsahin1993/one-terminal@latest` | `npm uninstall -g @eozsahin1993/one-terminal` |
+
+After an update, `one init` brings the new settings. Use one of the three ways only: with two, the older `one` may be the one that runs. Removing `one` leaves your settings as they are: to undo those too, see [Undo](#undo) first.
 ````
 
 Name the npm package there only once the scope is yours: until then, anyone could take that name, and people would install theirs.

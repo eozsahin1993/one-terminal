@@ -19,6 +19,8 @@ cargo install --locked --root ~/.local --git https://github.com/eozsahin1993/one
 ~/.local/bin/one init
 ```
 
+The same two lines again update it. To remove it: `cargo uninstall --root ~/.local one-terminal`. That leaves your settings as they are: to undo those too, see [Undo](#undo) first.
+
 `one init` first shows all that it would do, and asks.
 
 ## What you get

@@ -6,7 +6,7 @@
 // program `one` in it, and Rust's own notices, COPYRIGHT-library.html. <out> gets:
 //   npm/     one package per target with the program, and the one that people install
 //   github/  one archive per target, for the formula and install.sh, SHA256SUMS, and install.sh
-//   brew/    the formula
+//   brew/    the formula, in a folder Formula as in a tap: elsewhere `brew style` takes it for other code
 //
 // With a tag it also checks that this may be published. Runs on macOS: it uses its tar.
 import { execFileSync } from "node:child_process";
@@ -51,7 +51,7 @@ for (const { target } of targets) {
 }
 
 const work = join(out, "work");
-for (const folder of ["npm", "github", "brew"]) fs.mkdirSync(join(out, folder), { recursive: true });
+for (const folder of ["npm", "github", "brew/Formula"]) fs.mkdirSync(join(out, folder), { recursive: true });
 
 const archives = targets.map(({ target, os, cpu }) => {
   const name = `${npmName}-${os}-${cpu}`;
@@ -96,7 +96,7 @@ npmPack(main, {
   optionalDependencies: Object.fromEntries(archives.map(({ name }) => [name, version])),
 });
 
-fs.writeFileSync(join(out, "brew", `${project}.rb`), formula());
+fs.writeFileSync(join(out, "brew/Formula", `${project}.rb`), formula());
 fs.rmSync(work, { recursive: true });
 
 function npmPack(folder, more) {
