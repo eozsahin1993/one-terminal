@@ -50,14 +50,22 @@ fn lists_the_themes() {
     assert!(list.contains("\ntokyo-night\n"), "{list}");
     assert!(list.ends_with("\nnow: none chosen. To switch: one theme <theme>\n"));
 
+    // Someone with one Mac has no others.
     write(&machine.setup.folder.join("theme"), "nord\n");
     let list = said(machine.one(&["theme"]));
-    assert!(list.ends_with("\nnow: nord, as on the other machines\n"));
-
+    assert!(list.ends_with("\n\nnow: nord\n"));
     write(&machine.setup.state.join("theme"), "vesper\n");
     let list = said(machine.one(&["theme"]));
-    assert!(list.ends_with("\nnow: vesper, on this machine only. Shared: nord\n"));
+    assert!(list.ends_with("\n\nnow: vesper\n"));
+    assert!(machine.status().starts_with("theme    vesper\n"));
     assert_eq!(machine.calls(), [""; 0]);
+
+    let machine = Machine::synced();
+    let list = said(machine.one(&["theme"]));
+    assert!(list.ends_with("\nnow: tokyo-night, as on the other machines\n"));
+    write(&machine.setup.state.join("theme"), "vesper\n");
+    let list = said(machine.one(&["theme"]));
+    assert!(list.ends_with("\nnow: vesper, on this machine only. Shared: tokyo-night\n"));
 }
 
 #[test]

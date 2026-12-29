@@ -527,10 +527,7 @@ fn what_someone_added_comes_along() {
     assert!(!herdr.contains("theme.sh"), "{herdr}");
     assert_eq!(after[".config/one/theme"], "tokyo-night\n");
     let status = machine.status();
-    assert!(
-        status.starts_with("theme    nord on this machine, tokyo-night"),
-        "{status}"
-    );
+    assert!(status.starts_with("theme    nord\n"), "{status}");
     back(&machine);
     assert_eq!(all(&machine), before);
 }
