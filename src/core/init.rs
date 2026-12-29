@@ -449,7 +449,6 @@ impl Syncing<'_> {
                 self.short(zshrc)
             )));
         }
-        let nothing = Files::new();
         let (own, comes) = match repo {
             Repo::Setup(found, _) => (found.tools(), Some(found.files())),
             _ => {
@@ -459,13 +458,13 @@ impl Syncing<'_> {
                 (tools, None)
             }
         };
-        let mut missing = self.missing(own, comes)?;
-        let editor = match (setup.choice(&EDITOR)?, comes) {
+        let mut missing = self.missing(own, comes.as_ref())?;
+        let editor = match (setup.choice(&EDITOR)?, &comes) {
             (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
             (choice, _) => choice.now().map(String::from),
         };
         let editor = Editor::chosen(editor.as_deref());
-        let comes = comes.unwrap_or(&nothing);
+        let comes = &comes.unwrap_or_default();
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
         // Its installer would take its settings for an older version of itself.

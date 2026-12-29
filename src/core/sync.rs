@@ -214,8 +214,11 @@ impl Incoming {
     }
 
     /// The setup as this machine would have it.
-    pub(super) fn files(&self) -> &Files {
-        &self.merged.files
+    pub(super) fn files(&self) -> Files {
+        let files = self.merged.files.iter();
+        let mine = files.filter(|(path, _)| self.alone.is_for_me(path));
+        mine.map(|(path, file)| (path.clone(), file.clone()))
+            .collect()
     }
 
     /// The person's own tools.
@@ -555,10 +558,16 @@ impl Syncing<'_> {
 
     /// The other way round: our `~/.vimrc` goes when another one comes, which Vim wouldn't read then.
     /// Only as `one` put it there: what the person has changed, or made a link, stays.
-    fn make_way(&self, came: &str, to: &Files, kept: &mut Option<PathBuf>) -> io::Result<()> {
+    fn make_way(
+        &self,
+        came: &str,
+        to: &Files,
+        alone: &Alone,
+        kept: &mut Option<PathBuf>,
+    ) -> io::Result<()> {
         let path = defaults::VIMRC;
         let ours = |content: &[u8]| self.is_ours(path, content);
-        if to.contains_key(path)
+        if (to.contains_key(path) && alone.is_for_me(path))
             || !defaults::instead(path).contains(&came)
             || !matches!(self.live(path, None), Ok(Some(live)) if ours(&live.content))
         {
@@ -1967,7 +1976,7 @@ impl Syncing<'_> {
         }
         for path in &paths {
             match to.contains_key(path) {
-                true => self.make_way(path, &to, &mut kept)?,
+                true => self.make_way(path, &to, &alone, &mut kept)?,
                 false => self.start_again(path)?,
             }
         }
