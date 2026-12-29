@@ -43,8 +43,9 @@ In the shell, whatever someone has set wins, before our line or after it:
 - Our short commands are functions, as zsh can't read someone's own function by the name of an alias.
 - Folders go on the `PATH` only if they aren't there, after theirs and before the system's.
 - zsh can't show that someone turned an option off, or chose vi keys. So ours turns no option on, and leaves the keymap as it is. `~/.config/one/shell.zsh` lists the ones of Omarchy's that are worth having, each with a `#` before it.
-- An `EDITOR` that someone has set stays. Else ours sets it to what `one editor` has, if that is installed.
+- An `EDITOR` that someone has set stays. Else ours sets it to what `one editor` has. If that isn't installed, as after a `one pull` without it, it's Neovim until then, or macOS's Vim. `n` opens the same.
 - zsh takes vi's keys if `EDITOR` or `VISUAL` has "vi" in it, as `nvim` has. It looks when it starts, so the shell that sets `EDITOR` keeps its keys, but each one inside it would have vi's. There ours goes back to the usual ones, and takes the keys along that macOS and `~/.zshrc` have set by then. Not for those who chose vi's: the first shell had them too, or `~/.zshrc` says so. If a file that it loads says so, and only since that shell was opened, it takes a new window.
+- tmux goes by `EDITOR` too. Ours keeps the usual keys on its command line, and has vi's for copying, as before. A `tmux.conf` that doesn't load ours gets vi's for both, unless it has `set -g status-keys emacs` and `setw -g mode-keys emacs`.
 - Ours is read with zsh's own options and without aliases, whatever theirs are.
 
 Three things can't be told from our side, if they come **after** our line: `BAT_CONFIG_PATH` with a theme in that file needs `unset BAT_THEME`, `FZF_DEFAULT_OPTS_FILE` needs `unset FZF_DEFAULT_OPTS`, and `autoload` of a function with one of our names needs its folder in front, as in `fpath=(~/functions $fpath)`.

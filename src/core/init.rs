@@ -538,7 +538,9 @@ impl Syncing<'_> {
                 chosen.shared.or(start).map(|theme| (theme, false))
             }
         };
+        // An editor whose settings start now has no colors yet.
         let again = !missing.tools.is_empty()
+            || starts.iter().any(|start| !start.editors.is_empty())
             || !self.undo_has(COLORS)?
             || setup.state.join(THEME_BEGUN).exists();
         Ok(Plan {

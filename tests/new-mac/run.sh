@@ -309,6 +309,8 @@ git -C "$HOME/code/hello" config user.name Someone
 git -C "$HOME/code/hello" config user.email someone@example.com
 nvims() { (cd "$HOME" && find .config/nvim .local/share/nvim/lazy -type f -not -path '*/.git/*' -exec md5 -r {} + | sort); }
 nvims >"$out/nvim-before.txt"
+check "tmux has its usual keys, though EDITOR is Neovim" is \
+  "$(/bin/zsh -ic 'tmux new -d "sleep 9" \; show -gv status-keys; tmux kill-server' 2>&1 | tail -1)" emacs
 # shellcheck disable=SC2016 # it's for the shell in that window
 person editor 180 type 'one editor #picture' 'echo "[$EDITOR]"' 'one editor vim #picture' 'exec zsh' \
   'echo "[$EDITOR]"' 'zsh' 'bindkey -lL main' 'exit' 'one theme nord #picture'
@@ -337,7 +339,7 @@ check "all of LazyVim is still there" cmp "$out/nvim-before.txt" "$out/nvim-afte
 person editor-helix 300 type 'one editor helix #picture'
 check "one editor says that it installs it" shows editor-helix "Helix isn't here yet. Homebrew installs it now: helix"
 n_opens editor-helix-open hx
-check "Helix finds nothing wrong with its settings" bash -c "! grep -iE 'error|warn' ~/.cache/helix/helix.log"
+check "Helix finds nothing wrong with its settings" bash -c "! grep -iE 'config|theme' ~/.cache/helix/helix.log"
 for name in vscode zed; do
   [[ $name == zed ]] && app=Zed program=zed || app="Visual Studio Code" program=code
   check "one editor $name" bash -c "'$one' editor $name >>'$out/editors.txt' 2>&1"

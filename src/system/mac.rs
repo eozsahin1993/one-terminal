@@ -12,9 +12,11 @@ use crate::core::{Access, Font, Need, System};
 /// The programs of tools that have another name.
 const PROGRAMS: &[(&str, &str)] = &[
     ("co-herdr", "coh"),
+    ("helix", "hx"),
     ("neovim", "nvim"),
     ("ripgrep", "rg"),
     ("tree-sitter-cli", "tree-sitter"),
+    ("visual-studio-code", "code"),
 ];
 
 /// macOS has a git and a jq of its own there, which are older.

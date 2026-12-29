@@ -87,6 +87,12 @@ case $editor in  # src/core/editor.rs has the same list
   zed) editor='zed --wait' ;;
   *) editor=nvim ;;
 esac
+# One that isn't installed, as after a `one pull`, is no use: then what there is.
+for name in $editor nvim vim; do
+  (( $+commands[${name%% *}] )) || continue
+  editor=$name
+  break
+done
 # zsh takes vi's keys if there is a "vi" in EDITOR. It looks when it loads its keys, which this has it
 # do before EDITOR is set. A shell inside this one has it from the start, so _ONE_EDITOR tells that one
 # that it's ours, and which keys there were without it.

@@ -4,6 +4,7 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::env;
 use std::fs;
 use std::path::Path;
 
@@ -85,7 +86,9 @@ fn installs_only_the_one_that_is_picked() {
     let theme = ".config/helix/themes/one-terminal.toml";
     assert!(read(&machine, theme).contains("bg = \"#2e3440\"\n"));
     let undo = read(&machine, ".local/state/one/undo");
-    assert!(undo.contains("\n## The editor\n\nrm ~/.config/helix/config.toml\n"));
+    let notes = "\n## The editor\n\nrm ~/.config/helix/config.toml\n\
+                 rm ~/.config/helix/themes/one-terminal.toml\n";
+    assert!(undo.contains(notes), "{undo}");
     assert!(undo.contains("helix"), "{undo}");
     // Neovim isn't missed.
     fs::remove_file(machine.path("bin/nvim")).unwrap();
@@ -129,6 +132,12 @@ fn one_that_cant_be_installed_changes_nothing() {
         ),
         "{why}"
     );
+    // Their own command is enough, however it came.
+    machine.program("code", "");
+    said(machine.one(&["editor", "vscode"]));
+    said(machine.one(&["editor", "shared"]));
+    fs::remove_file(machine.path("bin/code")).unwrap();
+    assert!(!machine.calls().concat().contains("visual-studio-code"));
     // Homebrew takes no app that is there already.
     let why = complaint(machine.one(&["editor", "vscode"]));
     assert!(
@@ -156,12 +165,18 @@ fn the_shell_has_the_same_list() {
         // Whoever types `n` doesn't wait for a window.
         assert!(runs.ends_with(&format!("/{program} a\n")), "{runs}");
     }
-    // This machine's own wins, and what isn't there is no use to git.
+    // This machine's own wins.
     write(&machine.setup.state.join("editor"), "vim\n");
     assert_eq!(machine.zsh("print -r - $EDITOR", true), "vim\n");
+    // One that isn't installed, as after a pull, is no use: Neovim, and without that Vim.
     write(&machine.setup.state.join("editor"), "helix\n");
     fs::remove_file(machine.path("bin/hx")).unwrap();
-    assert_eq!(machine.zsh("print $+EDITOR", true), "0\n");
+    for there in ["nvim", "vim"] {
+        let shown = machine.zsh("print -r - $EDITOR; n a", true);
+        assert!(shown.starts_with(&format!("{there}\n")), "{shown}");
+        assert!(shown.ends_with(&format!("/{there} a\n")), "{shown}");
+        fs::remove_file(machine.path("bin").join(there)).unwrap();
+    }
 }
 
 #[test]
@@ -206,6 +221,34 @@ fn the_keys_stay_as_they_are() {
     add("source ~/.keys\n");
     write(&machine.home(".keys"), "bindkey -v\n");
     assert_eq!(machine.zsh(&once(main), true), vis.repeat(2));
+}
+
+/// tmux looks for a "vi" in EDITOR too. There is none to download for these tests, so without one
+/// it's only tests/new-mac/ that looks at this.
+#[test]
+fn tmux_keeps_its_keys() {
+    let machine = Machine::new().with_defaults();
+    let path = env::var_os("PATH").unwrap();
+    if !env::split_paths(&path).any(|folder| folder.join("tmux").is_file()) {
+        return;
+    }
+    assert!(machine.use_tool("tmux"));
+    let keys = |env: &str| {
+        let line = format!(
+            "unset TMUX VISUAL EDITOR _ONE_EDITOR; export TERM=xterm-256color {env}; \
+             tmux -S ~/tmux.sock -f ~/.config/tmux/tmux.conf new -d 'sleep 20' \\; show -gv status-keys; \
+             tmux -S ~/tmux.sock kill-server"
+        );
+        said(machine.shell(&line))
+    };
+    assert_eq!(keys("A=1"), "emacs\n");
+    assert_eq!(keys("EDITOR=nvim _ONE_EDITOR='emacs nvim'"), "emacs\n");
+    // Theirs
+    assert_eq!(keys("EDITOR=nvim"), "vi\n");
+    assert_eq!(
+        keys("VISUAL=vi EDITOR=nvim _ONE_EDITOR='emacs nvim'"),
+        "vi\n"
+    );
 }
 
 fn rest(machine: &Machine) -> String {

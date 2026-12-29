@@ -7,10 +7,11 @@ use std::io;
 use std::path::Path;
 
 use super::defaults::{self, STARTS};
+use super::files::visible;
 use super::init::TOOLS_BEGUN;
 use super::look::{Switched, everyones, switch};
 use super::part::{EDITOR, SHARED};
-use super::{Person, Setup, Syncing, files::visible};
+use super::{App, Person, Setup, Syncing};
 
 /// In the notes on how to undo things.
 const TITLE: &str = "## The editor";
@@ -268,6 +269,11 @@ impl Syncing<'_> {
                 self.undo(TITLE, &format!("rm ~/{path}"))?;
                 defaults::put_start(self.setup, start)?;
             }
+        }
+        let its = |app: &&&dyn App| app.editors().contains(&editor.name);
+        let its = self.apps.iter().filter(its);
+        for how in its.filter_map(|app| app.undo_theme()) {
+            self.undo(TITLE, &how)?;
         }
         Ok(())
     }
