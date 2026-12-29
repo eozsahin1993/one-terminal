@@ -2,5 +2,5 @@
 # All that there is: https://ghostty.org/docs/config/reference
 # After a change: Cmd-Shift-, in Ghostty has the open windows take it.
 
-# The colors from `one theme`. Everything that you set here wins over them.
+# The theme, the font and the text size from `one`. Everything that you set here wins over them.
 theme = one-terminal

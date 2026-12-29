@@ -27,7 +27,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 - **The tools**: [herdr](https://herdr.dev), Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
-- **One theme for everything**, switched with one command. The font and the text size too: each by itself, and the rest stays.
+- **One theme for everything**, switched with one command. The font, the text size and the terminal app too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
 - **A skill for coding agents**, so you can also just ask: "make my prompt shorter, on all my Macs".
 
@@ -60,6 +60,7 @@ From then on, `one push` sends what you changed, and `one pull` gets it on the o
 | `one status` | says how this Mac differs from the others |
 | `one theme` | lists the themes. `one theme nord` switches to one |
 | `one font` | lists the fonts. `one font hack` switches to one, `one font size 14` sets the text size |
+| `one terminal` | lists the terminal apps. `one terminal ghostty` switches to Ghostty |
 | `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
 | `one pull` | shows what is new from them, asks, and gets it |
@@ -74,7 +75,7 @@ Nothing runs in the background: things happen when you ask for them.
   <img src="docs/pictures/themes.webp" width="100%" alt="The same code in Neovim in six themes: tokyo-night, catppuccin, gruvbox, nord, rose-pine and everforest.">
 </p>
 
-`one theme gruvbox` changes herdr, Terminal, Neovim and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim follow at once, and those of Terminal too if you run it outside herdr. In herdr, Terminal has it from its next start.
+`one theme gruvbox` changes herdr, your terminal app, Neovim and your messages in Claude Code. Command line tools take the terminal's colors, so they follow. Open windows of Neovim and Ghostty follow at once, and those of Terminal too if you run it outside herdr. In herdr, Terminal has it from its next start.
 
 All 49 are dark. They are the work of [their authors](themes/LICENSES.md), and only those with an open license are in here.
 
@@ -84,17 +85,29 @@ All 49 are dark. They are the work of [their authors](themes/LICENSES.md), and o
   <img src="docs/pictures/fonts.webp" width="100%" alt="The same code in eight fonts: cascadia-code, comic-shanns, fira-code, hack, ibm-plex-mono, iosevka, monaspace and victor-mono.">
 </p>
 
-`one font fira-code` switches Terminal to another font, and installs it first if it isn't there. `one font size 14` makes the text larger or smaller. The theme stays as it is, and keeps both when you switch it.
+`one font fira-code` switches your terminal to another font, and installs it first if it isn't there. `one font size 14` makes the text larger or smaller. The theme stays as it is, and keeps both when you switch it.
 
 There are 20, all with the icons that the prompt and Neovim use: 0xProto, Cascadia Code, Comic Shanns, Commit Mono, DejaVu, Fantasque, Fira Code, Geist Mono, Go Mono, Hack, IBM Plex Mono, Inconsolata, Iosevka, JetBrains Mono, Meslo, Monaspace, Mononoki, Roboto Mono, Source Code Pro and Victor Mono. They are the work of [their authors](fonts/LICENSES.md), all under open licenses, and come from [Nerd Fonts](https://www.nerdfonts.com) through Homebrew.
 
-The font, the size and the theme are for the Mac you are on. `one push` asks whether to make them those of all your Macs, and `one font shared` goes back to the font of all.
+The font, the size, the theme and the terminal app are for the Mac you are on. `one push` asks whether to make them those of all your Macs, and `one font shared` goes back to the font of all.
 
 A font that you tried stays installed. To take one away: `brew uninstall font-hack-nerd-font`.
 
+## Terminal app
+
+Your windows are in the Terminal that comes with macOS, or in [Ghostty](https://ghostty.org):
+
+```sh
+one terminal ghostty
+```
+
+That installs Ghostty if it isn't there, and gives it your theme, font and text size. From then on, all its open windows change at once when you switch one of them, also from within herdr. herdr, the shell and Neovim are the same in both. `one terminal apple` goes back.
+
+If you have Ghostty already, your config stays yours: `one` adds one line at its end, which names a theme of its own, and what you set yourself wins. Take that line out, and `one` leaves Ghostty alone.
+
 ## What is synced, and what never leaves your Mac
 
-Without a repo, nothing leaves it. With one, only what you changed or added goes there: in `~/.config/one/`, `~/.config/nvim/` and herdr's settings, in those of git, tmux, fastfetch and co-herdr if `one` started them, and what you `one add`. [The whole list](docs/decisions.md#sync).
+Without a repo, nothing leaves it. With one, only what you changed or added goes there: in `~/.config/one/`, `~/.config/nvim/` and herdr's settings, in those of git, tmux, Ghostty, fastfetch and co-herdr if `one` started them, and what you `one add`. [The whole list](docs/decisions.md#sync).
 
 - `~/.zshrc` and `~/.gitconfig` never go: they often have keys in them, and each Mac's own paths.
 - `one push` shows what it would send, and asks. It stops at what looks like a key or a password. It knows the usual forms, not every secret, so do look.
@@ -105,11 +118,11 @@ Without a repo, nothing leaves it. With one, only what you changed or added goes
 
 - `one back` undoes the last change to your settings, and again the one before it.
 - What `one` replaces, it first copies to `~/.local/state/one/kept/`.
-- `~/.local/state/one/undo` lists what `one init` did on this Mac, and how to undo each part.
+- `~/.local/state/one/undo` lists what `one init` and `one terminal` did on this Mac, and how to undo each part.
 
 ## Good to know
 
-- Only macOS and its own Terminal for now.
+- Only macOS for now.
 - `one init` asks whether you want [co-herdr](https://github.com/eozsahin1993/herdr-heel), which has Claude Code sessions work as a team. It is what brings the theme to Claude Code. Without it, all else works.
 - To work on `one` itself: [docs/code.md](docs/code.md) says how it is built, `./check.sh` runs all checks, and [docs/decisions.md](docs/decisions.md) says what is decided and why.
 

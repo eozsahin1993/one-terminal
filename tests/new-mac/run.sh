@@ -122,6 +122,10 @@ until_true() {
 # The background that an open window has by now. ghostty-colors.sh asks for it.
 ghostty_is() { is "$(tail -1 "$out/ghostty-colors.txt")" "$1"; }
 ghostty_is_off() { ! pgrep -x ghostty; }
+ghostty=/Applications/Ghostty.app/Contents/MacOS/ghostty
+ghostty_has() { "$ghostty" +show-config | grep -xF -- "$1"; }
+# ghostty_knows <font's file>: by the name that `one` tells it
+ghostty_knows() { "$ghostty" +list-fonts --family="${1%%NerdFont*} Nerd Font" | grep -F Regular; }
 # What Terminal says of a new window. Its settings alone don't tell: it reads them when it starts.
 new_window() {
   start_window profile - osascript -e \
@@ -268,7 +272,6 @@ person ghostty 300 type 'one terminal' 'one terminal ghostty #picture' 'one stat
 check "it is installed" test -d /Applications/Ghostty.app
 check "it has the theme" shows ghostty "Ghostty      switched, from its next start"
 cp "$HOME/.config/ghostty/themes/one-terminal" "$out/ghostty-theme.txt"
-ghostty=/Applications/Ghostty.app/Contents/MacOS/ghostty
 check "its config is fine" "$ghostty" +validate-config
 "$ghostty" +show-config >"$out/ghostty-config.txt" 2>&1
 say "Ghostty $(defaults read /Applications/Ghostty.app/Contents/Info CFBundleShortVersionString)"
@@ -307,6 +310,12 @@ check "one theme in herdr reaches the open windows" \
 check "they have the new background" until_true 5 ghostty_is 2e2e/3434/4040
 check "one theme leaves Terminal alone, as Ghostty is the choice" \
   shows_no_in "$out/ghostty-pane.txt" Terminal
+herdr pane run "$other" 'clear; one font fira-code && one font size 16'
+check "one font too" until_true 60 ghostty_has 'font-size = 16'
+check "by the name that Ghostty knows" ghostty_has 'font-family = FiraCode Nerd Font'
+sleep 5
+herdr pane read "$other" --source recent-unwrapped --lines 80 >>"$out/ghostty-pane.txt"
+picture ghostty-herdr-font
 start_window beside 30x80 bash -c 'one theme nord; sleep 6'
 sleep 5
 picture ghostty-beside-terminal
@@ -315,6 +324,8 @@ herdr server stop
 sleep 2
 killall ghostty
 check "Ghostty quits again" until_true 20 ghostty_is_off
+# As if nobody had chosen a font yet: that comes further down.
+rm "$HOME/.local/state/one/font" "$HOME/.local/state/one/font-size"
 person apple 30 type 'one terminal apple' 'one theme catppuccin' 'one status #picture'
 check "back to Apple's Terminal" shows apple "apple, on this machine only"
 
@@ -347,6 +358,10 @@ start_window all-fonts 22x76 "$here/fonts.sh" "$one" "$here/../../fonts/fonts.tx
 wait_window all-fonts 900
 check "Terminal shows each of them" bash -c "! grep -A5 FAILED '$out/all-fonts.log'"
 say "$(tail -1 "$out/all-fonts.log")"
+grep -oE '[^ ]+NerdFont-[^ ]+$' "$here/../../fonts/fonts.txt" >"$out/font-files.txt"
+while IFS= read -r file; do
+  check "Ghostty knows $file" ghostty_knows "$file"
+done <"$out/font-files.txt"
 start_window herdr-font 45x150 herdr
 check "herdr runs" until_true 20 herdr workspace list
 herdr pane run "$(herdrs_pane)" 'one font fira-code'

@@ -1,5 +1,5 @@
-//! What a person can swap, each by itself: the theme, the font, the size of its letters. All of them
-//! go by the same rules, and those are here and in `look`:
+//! What a person can swap, each by itself: the theme, the font, the size of its letters, the terminal
+//! app. All of them go by the same rules, and those are here and in `look`:
 //! - One choice is for all machines, a file in the setup that syncs. Another is for one machine only,
 //!   the same file in the state folder, which never leaves it unless `one push` asks. That one wins.
 //! - `one <part>` lists the choices, `one <part> <choice>` is for this machine, and
@@ -26,6 +26,7 @@ pub static THEME: Part = Part {
     command: "one theme",
     default: None,
     choices: Choices::Names(|| Theme::all().map(|theme| theme.name).collect()),
+    tool: |_| None,
 };
 
 pub static FONT: Part = Part {
@@ -36,6 +37,7 @@ pub static FONT: Part = Part {
     command: "one font",
     default: Some("jetbrains-mono"),
     choices: Choices::Names(|| Font::all().map(|font| font.name).collect()),
+    tool: |name| Some(Font::chosen(name).tool),
 };
 
 /// Without a choice, the letters are as large as the person has them in the app.
@@ -47,9 +49,25 @@ pub static SIZE: Part = Part {
     command: "one font size",
     default: None,
     choices: Choices::Numbers(8..=40),
+    tool: |_| None,
 };
 
-pub static PARTS: [&Part; 3] = [&THEME, &FONT, &SIZE];
+/// The app that the windows are in. `terminal` is a folder in the state folder already.
+pub static TERMINAL: Part = Part {
+    file: "terminal-app",
+    path: ".config/one/terminal-app",
+    key: "terminal",
+    word: "terminal",
+    command: "one terminal",
+    default: Some("apple"),
+    choices: Choices::Names(|| vec!["apple", GHOSTTY]),
+    tool: |name| (name == Some(GHOSTTY)).then_some(GHOSTTY),
+};
+
+/// Its choice and its tool have the same name.
+const GHOSTTY: &str = "ghostty";
+
+pub static PARTS: [&Part; 4] = [&THEME, &FONT, &SIZE, &TERMINAL];
 
 #[derive(Debug)]
 pub struct Part {
@@ -65,6 +83,8 @@ pub struct Part {
     /// What it is before anyone has chosen.
     pub default: Option<&'static str>,
     choices: Choices,
+    /// The tool that has to be there for this choice, or for none.
+    tool: fn(Option<&str>) -> Option<&'static str>,
 }
 
 #[derive(Debug)]
@@ -122,6 +142,11 @@ impl Part {
             return Ok(());
         }
         Err(io::Error::other(format!("no {word} \"{shown}\". {help}")))
+    }
+
+    /// The tool that has to be there for this choice, or for none. Only that one gets installed.
+    pub fn tool(&self, name: Option<&str>) -> Option<&'static str> {
+        (self.tool)(name)
     }
 
     /// Is its file in these nothing but a choice that `one` knows? Then there is nothing in it that
@@ -220,6 +245,7 @@ mod tests {
             (&SIZE, "40", "41"),
             (&SIZE, "12", "12.5"),
             (&SIZE, "13", "+13"),
+            (&TERMINAL, "ghostty", "iterm"),
         ] {
             assert!(part.check(good).is_ok(), "{good}");
             assert!(part.check(bad).is_err(), "{bad}");
@@ -238,6 +264,8 @@ mod tests {
             assert!(part.default.is_none_or(|name| part.check(name).is_ok()));
             assert!(part.check(SHARED).is_err());
         }
+        assert_eq!(TERMINAL.tool(Some("ghostty")), Some("ghostty"));
+        assert_eq!(TERMINAL.tool(None), None);
         // `one font size` is a command.
         assert!(FONT.check("size").is_err());
     }

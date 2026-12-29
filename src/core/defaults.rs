@@ -107,6 +107,7 @@ pub const SKILL: &[File] = &[
     skill!("fonts.md"),
     skill!("settings.md"),
     skill!("sync.md"),
+    skill!("terminals.md"),
     skill!("themes.md"),
 ];
 

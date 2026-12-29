@@ -122,7 +122,8 @@ impl<'a> Ghostty<'a> {
             } else {
                 "\n\n"
             };
-            let ours = "# The colors from `one theme`. What you set yourself wins over them.";
+            let ours =
+                "# The theme, the font and the text size from `one`. What you set yourself wins.";
             write(last, &format!("{text}{gap}{ours}\n{line}\n")).map_err(|error| {
                 let kind = error.kind();
                 io::Error::new(
@@ -183,6 +184,17 @@ impl<'a> Ghostty<'a> {
 impl App for Ghostty<'_> {
     fn name(&self) -> &'static str {
         "Ghostty"
+    }
+
+    fn tool(&self) -> Option<&'static str> {
+        Some(TOOL)
+    }
+
+    fn opens(&self) -> Option<&'static str> {
+        let inside = env::var_os("TERM_PROGRAM").is_some_and(|name| name == TOOL);
+        (!inside).then_some(
+            "To open Ghostty: open -a Ghostty, or from your Applications. The first time, macOS asks if you want to",
+        )
     }
 
     fn is_here(&self, system: &dyn System) -> bool {

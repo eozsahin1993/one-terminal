@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::mac::sees;
-use crate::core::{App, Color, Font, Look, Setup, System, Theme, Took};
+use crate::core::{App, Color, Font, Look, Setup, System, TERMINAL, Theme, Took};
 
 const DOMAIN: &str = "com.apple.Terminal";
 const PROFILES: &str = "Window Settings";
@@ -57,16 +57,18 @@ on run {profile}
   end tell
 end run"#;
 
-pub struct Terminal {
+pub struct Terminal<'a> {
+    setup: &'a Setup,
     /// Where the files are that it takes the profiles from.
     files: PathBuf,
     /// Does `one` run in one of its windows, and not in herdr?
     inside: bool,
 }
 
-impl Terminal {
-    pub fn here(setup: &Setup) -> Self {
+impl<'a> Terminal<'a> {
+    pub fn here(setup: &'a Setup) -> Self {
         Terminal {
+            setup,
             files: setup.state.join("terminal"),
             inside: env::var_os("TERM_PROGRAM").is_some_and(|name| name == "Apple_Terminal")
                 && env::var_os("HERDR_ENV").is_none(),
@@ -74,9 +76,17 @@ impl Terminal {
     }
 }
 
-impl App for Terminal {
+impl App for Terminal<'_> {
     fn name(&self) -> &'static str {
         "Terminal"
+    }
+
+    /// Every Mac has it. But whoever has their windows in another app now doesn't want one of
+    /// Terminal's opened for a new profile.
+    fn is_here(&self, system: &dyn System) -> bool {
+        let choice = self.setup.choice(&TERMINAL).unwrap_or_default();
+        let other = TERMINAL.tool(choice.now());
+        self.inside || !other.is_some_and(|tool| system.has(tool))
     }
 
     /// Only if a profile of ours is the choice by then.

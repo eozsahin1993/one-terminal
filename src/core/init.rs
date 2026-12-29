@@ -18,7 +18,7 @@ use super::files::{FOLDER, Files, NEOVIM, visible};
 use super::first_version::{self, First};
 use super::git::{Git, Public, SERVER};
 use super::look::switch;
-use super::part::{FONT, PARTS, SHARED, THEME};
+use super::part::{PARTS, SHARED, THEME};
 use super::plain;
 use super::setup::entries;
 use super::sync::{BASE, CO_HERDR, Incoming, Missing, Person, Syncing, Yes, at, write_whole};
@@ -40,7 +40,7 @@ const CO_HERDR_CODE: &str = "https://github.com/eozsahin1993/herdr-heel";
 const SKILL_LINK: &str = ".claude/skills/one";
 
 /// In the state folder: what `one init` did, and how to undo it.
-const UNDO: &str = "undo";
+pub(super) const UNDO: &str = "undo";
 const NEOVIMS: &str = ".config/nvim/init.lua";
 /// What Neovim makes with that file, by itself: its plugins, above all.
 const NEOVIMS_OWN: [&str; 4] = [
@@ -59,7 +59,7 @@ const INSTALLER_BEGUN: &str = "installer-begun";
 const THEME_BEGUN: &str = "theme-begun";
 const CO_HERDR_BEGUN: &str = "co-herdr-begun";
 /// The same, with the tools that aren't in `UNDO` yet.
-const TOOLS_BEGUN: &str = "tools-begun";
+pub(super) const TOOLS_BEGUN: &str = "tools-begun";
 
 /// Where this machine stands with the setup repo.
 enum Repo {
@@ -318,8 +318,7 @@ impl Syncing<'_> {
     fn get_basics(&self, person: &mut dyn Person) -> io::Result<bool> {
         let system = self.system;
         let own = entries(&fs::read_to_string(self.setup.folder.join("tools")).unwrap_or_default());
-        let font = self.setup.choice(&FONT)?.shared;
-        let misses = !self.missing(own, font)?.tools.is_empty();
+        let misses = !self.missing(own, None)?.tools.is_empty();
         let mut got = false;
         // Of a run that was stopped while it was at it.
         self.note_installer()?;
@@ -456,16 +455,17 @@ impl Syncing<'_> {
             )));
         }
         let nothing = Files::new();
-        let (own, font, comes) = match repo {
-            Repo::Setup(found, _) => (found.tools(), found.font(), found.files()),
+        let (own, comes) = match repo {
+            Repo::Setup(found, _) => (found.tools(), Some(found.files())),
             _ => {
                 let tools = fs::read_to_string(setup.folder.join("tools"));
                 let mut tools = entries(&tools.unwrap_or_default());
                 tools.extend(first.iter().flat_map(First::tools));
-                (tools, setup.choice(&FONT)?.shared, &nothing)
+                (tools, None)
             }
         };
-        let mut missing = self.missing(own, font)?;
+        let mut missing = self.missing(own, comes)?;
+        let comes = comes.unwrap_or(&nothing);
         // Its program is there before all the rest of it.
         missing.co_herdr |= setup.state.join(CO_HERDR_BEGUN).exists();
         // Its installer would take its settings for an older version of itself.
@@ -1070,7 +1070,7 @@ impl Syncing<'_> {
             .link(&self.setup.home.join(defaults::SKILL_FOLDER), &link)
     }
 
-    fn begin(&self, what: &str, text: &str) -> io::Result<()> {
+    pub(super) fn begin(&self, what: &str, text: &str) -> io::Result<()> {
         let file = self.setup.state.join(what);
         fs::write(&file, text).map_err(|error| at(&file, error))
     }
@@ -1111,7 +1111,7 @@ impl Syncing<'_> {
     }
 
     /// Notes which of the tools came that were being installed.
-    fn note_tools(&self) -> io::Result<()> {
+    pub(super) fn note_tools(&self) -> io::Result<()> {
         let Ok(begun) = fs::read_to_string(self.setup.state.join(TOOLS_BEGUN)) else {
             return Ok(());
         };
@@ -1160,7 +1160,7 @@ impl Syncing<'_> {
         fs::rename(&new, &file).map_err(|error| at(&file, error))
     }
 
-    fn undo_has(&self, title: &str) -> io::Result<bool> {
+    pub(super) fn undo_has(&self, title: &str) -> io::Result<bool> {
         match fs::read_to_string(self.setup.state.join(UNDO)) {
             Ok(text) => Ok(text.contains(&format!("\n{title}\n"))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),

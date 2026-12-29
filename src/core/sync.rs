@@ -26,9 +26,9 @@ use super::files::{
 use super::git::{Git, Public, SERVER};
 use super::look::{Look, everyones, show};
 use super::merge::{Merged, merge};
-use super::part::{FONT, PARTS, Part, THEME};
-use super::setup::{entries, is_base, tools_with};
-use super::{App, Font, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
+use super::part::{PARTS, Part, TERMINAL, THEME};
+use super::setup::{entries, is_base};
+use super::{App, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
 const BACK: &str = "refs/one/back";
@@ -192,11 +192,6 @@ impl Incoming {
             entries(&String::from_utf8_lossy(&file.content))
         })
     }
-
-    /// The font for all machines.
-    pub(super) fn font(&self) -> Option<String> {
-        FONT.chosen_in(&self.merged.files)
-    }
 }
 
 impl Syncing<'_> {
@@ -295,13 +290,13 @@ impl Syncing<'_> {
             chezmoi::check()?;
             person.say(&format!("New from your other machines:\n\n{shown}"))?;
         }
-        let missing = self.missing(found.tools(), found.font())?;
+        let missing = self.missing(found.tools(), Some(&found.merged.files))?;
         let can_install = self.system.no_installer().is_none();
         let install = !missing.tools.is_empty() && can_install;
         let tools = visible(&missing.tools.join(", "));
         let with = self.system.installer();
         let agreed = if yes == Yes::Ask {
-            // The name of a theme or a font runs nothing.
+            // The name of a theme or a font runs nothing. What it takes is asked for below.
             let question = "It can hold commands that will run. Take it over?";
             let only_a_choice = |path: &String| {
                 Part::at(path).is_some_and(|part| part.is_only_a_choice(&found.merged.files))
@@ -366,15 +361,22 @@ impl Syncing<'_> {
         }
         let left = self.install(person, &missing.tools)?;
         // Until now, the apps have done without it.
-        if let Some(font) = self
-            .setup
-            .choice(&FONT)?
-            .now()
-            .map(|name| Font::chosen(Some(name)))
-            && missing.tools.iter().any(|tool| tool == font.tool)
-            && self.system.has(font.tool)
-        {
-            person.say(&self.show(&[&FONT]))?;
+        let mut came = Vec::new();
+        for part in PARTS {
+            let choice = self.setup.choice(part)?;
+            let is_new = |tool: &str| missing.tools.iter().any(|other| other == tool);
+            if let Some(tool) = choice.now().and_then(|name| part.tool(Some(name)))
+                && is_new(tool)
+                && self.system.has(tool)
+            {
+                came.push(part);
+            }
+        }
+        if came.contains(&&TERMINAL) {
+            self.note_terminal(&missing.tools)?;
+        }
+        if !came.is_empty() {
+            person.say(&self.show(&came))?;
         }
         if left.is_empty() {
             return Ok(());
@@ -650,12 +652,15 @@ impl Syncing<'_> {
         self.set_list(LEFT_ALONE, &self.looked_after(&[])?.into_keys().collect())
     }
 
-    /// Which tools aren't here? `own` are those that the person has added, and `font` is the one for
-    /// all machines.
-    pub(super) fn missing(&self, own: Vec<String>, font: Option<String>) -> io::Result<Missing> {
+    /// Which tools aren't here? `own` are those that the person has added, and `comes` is the setup of
+    /// all machines, if it isn't here yet.
+    pub(super) fn missing(&self, own: Vec<String>, comes: Option<&Files>) -> io::Result<Missing> {
         let mut missing = Missing::default();
-        let font = self.setup.choice(&FONT)?.own.or(font);
-        for tool in tools_with(Font::chosen(font.as_deref()), own) {
+        let shared = |part: &Part| match comes {
+            Some(files) => Ok(part.chosen_in(files)),
+            None => Ok(self.setup.choice(part)?.shared),
+        };
+        for tool in self.setup.tools_with(shared, own)? {
             if self.system.has(&tool) {
                 continue;
             } else if tool == CO_HERDR {
@@ -1960,7 +1965,10 @@ impl Syncing<'_> {
             let name = everyones(part, self.setup)?.unwrap_or_default();
             if let Err(error) = part.check(&name) {
                 report += &format!("the {word} stays as it was: {error}\n");
-            } else if **part == FONT && !self.system.has(Font::chosen(Some(&name)).tool) {
+            } else if part
+                .tool(Some(&name))
+                .is_some_and(|tool| !self.system.has(tool))
+            {
                 report += &format!("{word}: {name}, once it's installed here\n");
             } else {
                 new.push(*part);

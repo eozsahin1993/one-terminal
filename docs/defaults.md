@@ -23,7 +23,7 @@ A start that nobody has changed is replaced when `one` gets a new version of it,
 
 - `~/.config/nvim/lazy-lock.json`, which Neovim copies from ours, is treated the same. `:Lazy restore` in Neovim then gets the plugins in these versions.
 - btop writes its file anew each time it ends, so it soon counts as changed. It never syncs by itself, nor does `~/.gitconfig`.
-- `theme`, `font` and `font-size` in `~/.config/one/` are choices, and always the person's.
+- `theme`, `font`, `font-size` and `terminal-app` in `~/.config/one/` are choices, and always the person's.
 
 Theirs load ours first, so what is in theirs wins:
 
@@ -33,6 +33,7 @@ Theirs load ours first, so what is in theirs wins:
 | `~/.config/nvim/init.lua` | `nvim/` | in `lua/plugins/` and `lua/config/` beside it |
 | `~/.config/git/config` | `git.conf` | below the include. Name, email and what is only for this machine: `~/.gitconfig`, which `one` starts too, so that `git config --global` writes there |
 | `~/.config/tmux/tmux.conf` | `tmux.conf` | below the line that loads ours |
+| `~/.config/ghostty/config.ghostty`, only where Ghostty is | the theme `one-terminal`, which `one theme` writes. No other setting: Ghostty's own defaults are fine | anywhere in it: Ghostty reads a theme before all else |
 | `~/.config/one/starship.toml` or `~/.config/starship.toml`, if there is one | in its place, `starship.toml` | there: copy ours to start from it. The first one syncs |
 | `~/.config/herdr/config.toml`, `~/.config/btop/btop.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | nothing: these tools can't load a second file | anywhere in it. From then on, an update of `one` doesn't change that file |
 

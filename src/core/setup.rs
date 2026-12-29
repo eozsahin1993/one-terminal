@@ -3,10 +3,10 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use super::Font;
-use super::part::{Choice, FONT, Part};
+use super::part::{Choice, PARTS, Part};
 
-/// The tools that come with `one`, by their plain names, next to the font that is chosen. A person's
-/// own are in their setup.
+/// The tools that come with `one`, by their plain names, next to those that a choice brings, such as
+/// the font. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
     "git",
     "chezmoi",
@@ -33,7 +33,7 @@ const BASE_TOOLS: &[&str] = &[
 ///
 /// `folder` is the setup, the same on every machine once it is shared, with the files that the
 /// person added from elsewhere in `home`. In it:
-/// - `theme`, `font`, `font-size`: what is chosen of each `Part`, if anything
+/// - `theme`, `font`, `font-size`, `terminal-app`: what is chosen of each `Part`, if anything
 /// - `tools`: the person's own tools, one on a line
 ///
 /// `state` is this machine's own and never sent. In it:
@@ -109,23 +109,33 @@ impl Setup {
         Ok(all.join(number.to_string()))
     }
 
-    /// The tools that belong on this machine: those of `one`, its font, then the person's own.
+    /// The tools that belong on this machine: those of `one`, of what is chosen, then the person's own.
     pub fn tools(&self) -> io::Result<Vec<String>> {
-        let font = Font::chosen(self.choice(&FONT)?.now());
-        Ok(tools_with(font, lines(&self.folder.join("tools"))?))
+        let own = lines(&self.folder.join("tools"))?;
+        self.tools_with(|part| Ok(self.choice(part)?.shared), own)
     }
-}
 
-/// The tools of `one`, then this font, then these.
-pub fn tools_with(font: Font, own: Vec<String>) -> Vec<String> {
-    let ours = BASE_TOOLS.iter().copied().chain([font.tool]);
-    let mut tools: Vec<String> = ours.map(String::from).collect();
-    for tool in own {
-        if !tools.contains(&tool) {
-            tools.push(tool);
+    /// The same for a setup that isn't here yet: what it has chosen for all machines, and its own.
+    pub fn tools_with(
+        &self,
+        shared: impl Fn(&Part) -> io::Result<Option<String>>,
+        own: Vec<String>,
+    ) -> io::Result<Vec<String>> {
+        let mut tools: Vec<String> = BASE_TOOLS.iter().copied().map(String::from).collect();
+        for part in PARTS {
+            let name = match self.choice(part)?.own {
+                Some(own) => Some(own),
+                None => shared(part)?,
+            };
+            tools.extend(part.tool(name.as_deref()).map(String::from));
         }
+        for tool in own {
+            if !tools.contains(&tool) {
+                tools.push(tool);
+            }
+        }
+        Ok(tools)
     }
-    tools
 }
 
 /// Does it come with `one`?

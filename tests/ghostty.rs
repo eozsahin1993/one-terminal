@@ -4,14 +4,14 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::process::Output;
 
-use common::{Machine, write};
+use common::{Machine, complaint, said, terminal, write};
 
 const CONFIG: &str = ".config/ghostty/config.ghostty";
 const THEME: &str = ".config/ghostty/themes/one-terminal";
 const APPLE: &str = "Library/Application Support/com.mitchellh.ghostty";
 const LINE: &str = "theme = one-terminal\n";
+const NEW_WINDOWS: &str = "Default Window Settings";
 
 /// A machine that has it.
 fn with_ghostty() -> Machine {
@@ -33,11 +33,6 @@ fn app(machine: &Machine, folder: &str, version: &str) -> String {
     // Something that has been there for longer than any test runs.
     symlink("/bin/ls", &program).unwrap();
     program.to_str().unwrap().to_string()
-}
-
-fn said(output: Output) -> String {
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout).unwrap()
 }
 
 /// What `one theme <name>` says about Ghostty, without the spaces before the lines after the first.
@@ -387,4 +382,210 @@ fn what_is_set_in_it_syncs() {
     // Nothing of the theme itself.
     let shown = typed(&others[1], &["push"], "");
     assert!(shown.contains("nothing to send"), "{shown}");
+}
+
+#[test]
+fn lists_the_terminals() {
+    let machine = Machine::new();
+    assert_eq!(
+        said(machine.one(&["terminal"])),
+        "apple\nghostty\n\nnow: apple, which `one` starts with\n"
+    );
+    assert_eq!(
+        said(machine.one(&["terminal", "--json"])),
+        "{\"terminal\":\"apple\",\"own_terminal\":null,\"shared_terminal\":null,\
+         \"terminals\":[\"apple\",\"ghostty\"]}\n"
+    );
+    assert_eq!(
+        complaint(machine.one(&["terminal", "gostty"])),
+        "one: no terminal \"gostty\". See them all: one terminal\n"
+    );
+    assert_eq!(machine.calls(), [""; 0]);
+}
+
+#[test]
+fn whoever_picks_it_gets_it_installed() {
+    let machine = Machine::new();
+    said(machine.one(&["theme", "nord"]));
+    machine.calls();
+    let shown = said(machine.one(&["terminal", "ghostty"]));
+    assert_eq!(
+        shown,
+        "Ghostty isn't here yet. Homebrew installs it now\n\
+         ghostty, on this machine only\n\
+         Ghostty      switched, from its next start\n\
+         To open Ghostty: open -a Ghostty, or from your Applications. The first time, macOS asks if you want to\n"
+    );
+    let calls = machine.calls();
+    let installs: Vec<&String> = calls.iter().filter(|c| c.starts_with("brew")).collect();
+    assert_eq!(installs, ["brew install ghostty"]);
+    assert!(read(&machine, CONFIG).ends_with(LINE));
+    assert!(read(&machine, THEME).contains("\nbackground = #2e3440\n"));
+    let undo = read(&machine, ".local/state/one/undo");
+    for how in [
+        "If you don't want them: brew uninstall ghostty\n".to_string(),
+        format!("\nrm ~/{CONFIG}\n"),
+        format!("\nrm ~/{THEME}\n"),
+    ] {
+        assert!(undo.contains(&how), "{undo}");
+    }
+    assert!(
+        machine
+            .status()
+            .starts_with("theme    nord\nterminal ghostty\ntools    all installed\n"),
+        "{}",
+        machine.status()
+    );
+
+    // Terminal isn't in use any more, and a new profile would open one of its windows.
+    machine.calls();
+    let shown = said(machine.one(&["theme", "vesper"]));
+    assert!(!shown.contains("Terminal"), "{shown}");
+    assert_eq!(terminal(&machine, NEW_WINDOWS), "One Nord");
+    let calls = machine.calls();
+    assert!(!calls.iter().any(|call| call.starts_with("defaults")));
+    // Unless someone is in it.
+    let shown = said(
+        machine
+            .command(&["theme", "vesper"])
+            .env("TERM_PROGRAM", "Apple_Terminal")
+            .output()
+            .unwrap(),
+    );
+    assert!(shown.contains("\nTerminal     switched"), "{shown}");
+
+    said(machine.one(&["theme", "nord"]));
+    let shown = said(machine.one(&["terminal", "apple"]));
+    assert!(
+        shown.starts_with("apple, on this machine only\nTerminal     switched"),
+        "{shown}"
+    );
+    assert!(
+        shown.ends_with(
+            "What is installed stays. How to take it away again: ~/.local/state/one/undo\n"
+        ),
+        "{shown}"
+    );
+    assert_eq!(terminal(&machine, NEW_WINDOWS), "One Nord");
+    let undo_after = read(&machine, ".local/state/one/undo");
+    assert_eq!(undo_after, undo);
+}
+
+#[test]
+fn if_it_cant_be_installed_nothing_changes() {
+    let machine = Machine::new();
+    said(machine.one(&["theme", "nord"]));
+    write(&machine.path("no-network"), "");
+    let why = complaint(machine.one(&["terminal", "ghostty"]));
+    assert!(
+        why.ends_with(
+            "one: Ghostty isn't installed, so the terminal stays as it was. To try again: one \
+             terminal ghostty\n"
+        ),
+        "{why}"
+    );
+    fs::remove_file(machine.path("bin/brew")).unwrap();
+    let why = complaint(machine.one(&["terminal", "ghostty"]));
+    assert!(
+        why.contains("stays as it was. Homebrew isn't here"),
+        "{why}"
+    );
+    assert!(!machine.setup.state.join("terminal-app").exists());
+    assert!(!machine.setup.state.join("undo").exists());
+    assert!(!machine.home(".config/ghostty").exists());
+    // Someone chose it elsewhere, or took it away: then Terminal is what they have.
+    write(&machine.setup.state.join("terminal-app"), "ghostty\n");
+    let shown = said(machine.one(&["theme", "vesper"]));
+    assert!(shown.contains("\nTerminal     switched"), "{shown}");
+}
+
+#[test]
+fn font_and_size_go_there_too() {
+    let machine = with_ghostty();
+    said(machine.one(&["theme", "nord"]));
+    let font = |machine: &Machine| {
+        let theme = read(machine, THEME);
+        let lines = theme.lines().filter(|line| line.starts_with("font"));
+        lines.map(String::from).collect::<Vec<_>>()
+    };
+    // It has JetBrains Mono in it, with the icons.
+    assert_eq!(font(&machine), [""; 0]);
+    let shown = said(machine.one(&["font", "hack"]));
+    assert!(
+        shown.contains("\nGhostty      switched, from its next start\n"),
+        "{shown}"
+    );
+    assert_eq!(font(&machine), ["font-family = Hack Nerd Font"]);
+    said(machine.one(&["font", "size", "15"]));
+    said(machine.one(&["theme", "vesper"]));
+    let both = ["font-family = Hack Nerd Font", "font-size = 15"];
+    assert_eq!(font(&machine), both);
+
+    // Its fonts are a list, in which one of their own would only come after ours.
+    let own = "font-family = Menlo\nfont-size = 11\n";
+    write(&machine.home(CONFIG), &format!("{own}{LINE}"));
+    let shown = said(machine.one(&["font", "size", "16"]));
+    assert!(
+        shown.contains("What your own config sets stays: font-family, font-size\n"),
+        "{shown}"
+    );
+    assert_eq!(font(&machine), ["font-size = 16"]);
+}
+
+#[test]
+fn a_terminal_for_all_machines() {
+    let Some(first) = Machine::blank() else {
+        return;
+    };
+    first.github_repo("me");
+    typed(&first, &["init", "me"], "y\nn\ny\n");
+    said(first.one(&["terminal", "ghostty"]));
+    let mut second = Machine::blank().unwrap();
+    second.share_github(&first);
+    typed(&second, &["init", "me"], "y\nn\n");
+    assert!(!second.home(CONFIG).exists());
+
+    let shown = typed(&first, &["push"], "y\ny\n");
+    assert!(
+        shown.contains(
+            "This machine has a terminal of its own, ghostty. Make it the terminal of all your machines?"
+        ),
+        "{shown}"
+    );
+    second.calls();
+    let shown = typed(&second, &["pull"], "y\ny\n");
+    for said in [
+        "terminal: ghostty, once it's installed here\n",
+        "Missing here: ghostty. Install with Homebrew?",
+        "terminal: ghostty, as on the other machines\n",
+        "Ghostty      switched, from its next start\n",
+    ] {
+        assert!(shown.contains(said), "{said}: {shown}");
+    }
+    assert!(read(&second, THEME).contains("\nbackground = "));
+    let undo = read(&second, ".local/state/one/undo");
+    assert!(undo.contains(&format!("\nrm ~/{THEME}\n")), "{undo}");
+    assert!(
+        second.status().contains("\nterminal ghostty\n"),
+        "{}",
+        second.status()
+    );
+
+    // A new machine has it from the start.
+    let mut third = Machine::blank().unwrap();
+    third.share_github(&first);
+    let shown = typed(&third, &["init", "me"], "y\nn\n");
+    let words: Vec<&str> = shown.split_whitespace().collect();
+    assert!(
+        words.join(" ").contains("ghostty, with Homebrew"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Ghostty      switched, from its next start\n"),
+        "{shown}"
+    );
+    assert!(read(&third, CONFIG).ends_with(LINE));
+    let undo = read(&third, ".local/state/one/undo");
+    assert!(undo.contains(" ghostty"), "{undo}");
+    assert!(undo.contains(&format!("\nrm ~/{THEME}\n")), "{undo}");
 }

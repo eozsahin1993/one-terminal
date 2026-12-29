@@ -86,10 +86,19 @@ pub trait App {
 
     fn name(&self) -> &'static str;
 
-    /// Is it on this machine? If not, nothing is said about it. An app that comes with `one` always
-    /// is.
-    fn is_here(&self, _system: &dyn System) -> bool {
-        true
+    /// The tool that brings it, if not every machine has the app.
+    fn tool(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Is it on this machine, and in use? If not, it's left alone, and nothing is said about it.
+    fn is_here(&self, system: &dyn System) -> bool {
+        self.tool().is_none_or(|tool| system.has(tool))
+    }
+
+    /// For a terminal app: how to open it, for the person.
+    fn opens(&self) -> Option<&'static str> {
+        None
     }
 
     /// Makes the look this app's. Changes nothing that is the person's own without keeping it.
@@ -176,6 +185,8 @@ pub struct Switched {
     /// To what, and for whom.
     to: String,
     apps: Vec<(&'static str, io::Result<Took>)>,
+    /// What else there is to say, a line each.
+    pub(super) more: Vec<String>,
 }
 
 impl Switched {
@@ -255,7 +266,11 @@ fn give(
             "\n{} gets it once you choose a theme: one theme <theme>",
             names.join(", ")
         );
-        return Ok(Switched { to, apps: vec![] });
+        return Ok(Switched {
+            to,
+            apps: vec![],
+            more: vec![],
+        });
     };
     let take = |app: &&&dyn App| {
         let mut took = app.take(&look, system);
@@ -267,6 +282,7 @@ fn give(
     Ok(Switched {
         to,
         apps: apps.iter().map(take).collect(),
+        more: vec![],
     })
 }
 
@@ -283,6 +299,9 @@ impl fmt::Display for Switched {
                 }
                 Err(error) => writeln!(f, "{app:<12} failed: {error}")?,
             }
+        }
+        for line in &self.more {
+            writeln!(f, "{line}")?;
         }
         Ok(())
     }

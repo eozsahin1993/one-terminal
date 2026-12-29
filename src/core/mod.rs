@@ -18,6 +18,7 @@ mod plain;
 mod setup;
 mod status;
 mod sync;
+mod terminal;
 mod theme;
 mod zshrc;
 
@@ -30,7 +31,7 @@ use std::time::Duration;
 pub use font::{Font, switch_font};
 pub use git::Fetched;
 pub use look::{App, Look, Switched, Took, switch};
-pub use part::{Choice, FONT, PARTS, Part, SHARED, SIZE, THEME, parts_json};
+pub use part::{Choice, FONT, PARTS, Part, SHARED, SIZE, TERMINAL, THEME, parts_json};
 pub use setup::Setup;
 pub use status::{Status, Sync, Version, status};
 pub use sync::{Person, Syncing, Yes};

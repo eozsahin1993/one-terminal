@@ -6,37 +6,38 @@ One Rust crate without dependencies: the program `one`, and a library that the t
 |---|---|
 | `src/main.rs` | the commands: one line in `run` and one in `HELP` for each |
 | `src/core/` | the setup, and one file per command or topic. `init.rs` and `zshrc.rs` set a machine up, and `first_version.rs` replaces the bash model. `System` is all it asks of an operating system |
-| `src/apps/` | how each app takes a theme, one file per app. The terminal app is in `src/system/` |
-| `src/system/` | one file per operating system |
+| `src/apps/` | how each app takes a theme, one file per app. The terminal apps are in `src/system/` |
+| `src/system/` | one file per operating system, and one for each terminal app |
 | `defaults/` | the settings that come with `one`: [defaults.md](defaults.md). `src/core/defaults.rs` lists them |
 | `themes/` | the colors of all themes, whose they are, and `import.sh`, which takes them over |
 | `fonts/` | the names of all fonts, and whose they are. No font is in this repo |
 | `skills/one/` | the skill that tells a coding agent how to use `one`. It describes only what works: `tests/skill.rs` holds it to the commands in `HELP`. Which file holds what, in its `settings.md`, has to follow the default settings once they ship with `one` |
 | `packaging/` | what `install.sh` and Homebrew get, and that script, made from built programs: [release.md](release.md) |
-| `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr and Terminal |
+| `tests/common/` | a throwaway home, with stand-ins for the setup repo, Homebrew, herdr, co-herdr, Terminal, and what finds and tells a Ghostty that runs |
 
 ## On a machine
 
 | Where | What |
 |---|---|
-| `~/.config/one/` | the setup. `theme`, `font` and `font-size` have what is chosen for all machines, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
-| `~/.local/state/one/` | this machine's own, never sent. `theme`, `font` and `font-size` are there if this machine has its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
+| `~/.config/one/` | the setup. `theme`, `font`, `font-size` and `terminal-app` have what is chosen for all machines, `tools` one tool on a line, `shell.zsh` what every shell loads. All in it syncs, but hidden files |
+| `~/.local/state/one/` | this machine's own, never sent. `theme`, `font`, `font-size` and `terminal-app` are there if this machine has its own, `added` lists the files that go with the next `one push`, and `kept/1`, `kept/2` and so on have files as they were before `one` replaced them |
 | `~/.local/share/one/setup.git` | what is shared, a bare git repo: see Sync. `one init` makes it, with the remote `origin`, first as `setup.new` beside it |
 | `~/.local/state/one/nvim.lua` | the theme for Neovim |
 | `~/.local/share/one/defaults/` | the settings that come with `one`, replaced by each version of it, with the skill in `skills/one/`, which Claude Code gets a link to. Only this folder: `setup.git` is beside it. If anything in it isn't as this version has it, the old folder goes to `kept/` |
 | `~/.local/state/one/defaults/` | the files that `one` started here, as it put them there last, to tell whether the person has changed them |
 | `~/.local/state/one/switch-back` | only on a machine that had the first version: puts that back. `switch-begun` is there while `one init` replaces it, and `switch-back-begun` while the script puts it back |
-| `~/.local/state/one/undo` | what `one init` did here, and how to undo it, each part noted right before it's done |
+| `~/.local/state/one/undo` | what `one init` and `one terminal` did here, and how to undo it, each part noted right before it's done |
 | `~/.local/share/one/installed/` | only if `one` came with `install.sh`: the notices, and `sums`, the checksum of each `one` that it put in `~/.local/bin`. It replaces no other |
 | `~/.local/state/one/terminal/` | the profiles that `one` made for Terminal, and `before`: the commands that go back to the profiles that were chosen before |
+| `~/.local/state/one/ghostty-named` | there once `one` has put its line into Ghostty's config. If the line is gone then, someone took it out |
 
-A machine's own theme, font and text size aren't in the setup folder, so `one push` doesn't send them unasked.
+A machine's own theme, font, text size and terminal app aren't in the setup folder, so `one push` doesn't send them unasked.
 
 ## Parts
 
-What people swap, such as the theme and the font, is a `Part` in `src/core/part.rs`: its file, its command, its default and its choices. All else goes over the list `PARTS`: `one status`, `one push`, `one pull`, `one back`, `--json`, and going back to everyone's. What is chosen now is a `Look` (`src/core/look.rs`), and each app gets all of it, so that switching one part keeps the others.
+What people swap, such as the theme and the font, is a `Part` in `src/core/part.rs`: its file, its command, its default, its choices, and the tool that each of them needs. `one init` and `one pull` install that one, and no other. All else goes over the list `PARTS`: `one status`, `one push`, `one pull`, `one back`, `--json`, and going back to everyone's. What is chosen now is a `Look` (`src/core/look.rs`), and each app gets all of it, so that switching one part keeps the others.
 
-To add a part: a `Part` in `PARTS`, a field in `Look` with what the apps need of it, and its commands in `src/main.rs` and in the skill. If something has to be installed for it, `tools_with` in `setup.rs` says so.
+To add a part: a `Part` in `PARTS`, a field in `Look` with what the apps need of it, and its commands in `src/main.rs` and in the skill.
 
 ## Themes
 
@@ -47,6 +48,7 @@ Each file has one owner. `one` writes files of its own and has the app load them
 | App | What `one` changes |
 |---|---|
 | Terminal | adds a profile of its own per theme, `One Tokyo Night`, and one more for each other font or size that is chosen with it, such as `One Tokyo Night + Hack 14`. It sets which profile new windows get: in Terminal's settings, which it reads when it starts, and by telling a Terminal that runs, or else that writes its own choice over it. It starts as a copy of the profile in use, with other colors and font. No profile that is there already is changed: if someone gave ours another font or size, a new one with "(2)" takes its place |
+| Ghostty | writes a theme of its own, `~/.config/ghostty/themes/one-terminal`, with the font and the size in it if they are chosen, and has the person's config name it: see [Ghostty](#ghostty) |
 | herdr | only the `[theme]` tables of its `config.toml`: herdr can't load a second file. If there was anything in them that `one` didn't write, the file is first copied to `config.toml.before-one`. `herdr config check` sees the result first: if herdr couldn't read it, nothing is changed |
 | Neovim | nothing of the person's: it writes a file of its own, which the setup that comes with `one` loads and watches |
 | Claude Code | nothing: co-herdr reads herdr's config, and writes Claude Code's theme file, which is co-herdr's |
@@ -62,6 +64,17 @@ To add a theme, see `themes/import.sh`. Only from an author who lets anyone pass
 - **Before Terminal gets one**, macOS is asked for it by name. Terminal would take another font without a word.
 
 To add a font: a line in `fonts.txt`, and one in `LICENSES.md`, from the text that comes with the font. A test holds the two together. `tests/new-mac/run.sh` installs all of them on a Mac that is thrown away, and asks macOS for each.
+
+## Ghostty
+
+`src/system/ghostty.rs`. All of this is from Ghostty's docs and its code, versions 1.1 to 1.4.
+
+- **Its config** can be in four files, which it reads one after the other, and the last wins: `config` and `config.ghostty` in `~/.config/ghostty/`, then the same two in `~/Library/Application Support/com.mitchellh.ghostty/`. Our line goes to the end of the last one that is there. If there is none, `one` starts `~/.config/ghostty/config.ghostty`, as that folder is what people sync.
+- **If there is none, Ghostty starts one** itself at its first start, in `Application Support` and with nothing but comments. It would open that one from its menu ever after, so `one` moves it to `kept/`.
+- **A theme** may have any setting in it. Ghostty reads it before the configs, so all that the person sets wins, wherever our line is. Only `font-family` is a list, in which theirs would come after ours: so if they set one, ours stays out.
+- **No font** is written until one is chosen: Ghostty has JetBrains Mono in it, and the icons.
+- **Open windows** follow when Ghostty gets the signal `USR2`, which has it read all of its settings again. One that doesn't know that signal ends at it. So `one` only sends it to an app from version 1.3 on that has run for some seconds, wasn't replaced since by an update, and is no command such as `ghostty +list-fonts`. If one of them can't be told, `one` says "from its next start".
+- **To pick it** (`terminal.rs` in the core): `one terminal ghostty` installs it, notes how to undo that, starts its config, and gives it the look.
 
 ## Sync
 
@@ -125,13 +138,13 @@ The first version was a model in bash: a clone of the person's repo, with links 
 
 **A throwaway `HOME` isn't enough.** macOS's `defaults`, `open` and `osascript` go by the account, not by `HOME`, and `brew` installs for real. So `one theme <theme>`, `one font <font>` and `one init` go past it: put stand-ins for all four first on the `PATH`, as the tests do. `tests/common/mod.rs` has them.
 
-**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, the fonts, Neovim, herdr and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
+**The real thing** runs only on a Mac that is thrown away: the workflow `New Mac`, started by hand with `gh workflow run new-mac.yml`. It makes a runner of GitHub like a new Mac, and goes through `one init`, a new window, the themes, the fonts, Neovim, herdr, Ghostty and taking it all away, as `tests/new-mac/run.sh` says. Look at the pictures in its artifact too. With `-f bare=true` it's without Apple's command line tools at first.
 
-`one` leaves Terminal alone if `HOME` isn't the account's own home folder and one of the first three is macOS's own (`reaches_past_home` in `terminal.rs`). That is for the time when someone forgets, not instead of the stand-ins.
+`one` leaves Terminal alone if `HOME` isn't the account's own home folder and one of the first three is macOS's own (`reaches_past_home` in `terminal.rs`). It tells no Ghostty anything then, either. That is for the time when someone forgets, not instead of the stand-ins.
 
 ## `--json`
 
-`one status --json`, `one theme --json` and `one font --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
+`one status --json`, `one theme --json`, `one font --json` and `one terminal --json` say the same as without it, on one line, for scripts and agents. The keys are always there, and null if they don't apply. Agents rely on their names: add keys, but don't rename any.
 
 ## Checks
 

@@ -9,7 +9,7 @@ Omarchy for macOS. `one` installs what's missing, and keeps every machine the sa
 **Decided by the user: a strong default, and each part can be swapped.** In their words: "I think we should have a strong default but stil give people the chance to plug and play so it feels like a terminal builder + sync". So:
 
 - What comes with `one` is complete by itself. Who never chooses anything has a good terminal.
-- Each part can be swapped on its own, and the others stay: the theme, the font and the text size now, later the prompt and the editor.
+- Each part can be swapped on its own, and the others stay: the theme, the font, the text size and the terminal app now, later the prompt and the editor.
 - No packs of presets: one good default that people tweak.
 - All parts go by the same rules, see [Parts](#parts), so there is only one thing to learn.
 
@@ -46,10 +46,10 @@ Some people won't want to give their settings away at all, or to let a tool into
 
   | File | Syncs |
   |---|---|
-  | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
+  | `~/.config/one/`: `shell.zsh`, `theme`, `font`, `font-size`, `terminal-app`, `tools`, `starship.toml` and whatever else is put there, but not hidden files | by itself |
   | `~/.config/nvim/`: all files that the person has there, new ones too, with `lazy-lock.json`, and with `lazyvim.json` once it has extras in it, as LazyVim writes the rest by itself. Not what is made on each machine: compiled files, undo, swap, sessions, plugins that are git repos | by itself |
   | `~/.config/herdr/config.toml` | by itself, but for the `[theme]` part: that stays with its machine, and a change of theme alone is nothing to send |
-  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
+  | `~/.config/git/config`, `~/.config/tmux/tmux.conf`, `~/.config/ghostty/config.ghostty`, `~/.config/fastfetch/config.jsonc`, `~/.config/heel/settings.md`, which is co-herdr's | by itself if `one` started it on that machine. If the person had one before: after `one add` |
   | `~/.config/starship.toml` | after `one add` |
   | `~/.config/btop/btop.conf` | after `one add`, but btop writes it anew each time it ends, so machines would keep changing it for each other |
   | `~/.gitconfig` | never: it's for one machine only, with the name, the email address and what `git config --global` writes |
@@ -71,9 +71,9 @@ Some people won't want to give their settings away at all, or to let a tool into
   # <<< one-terminal <<<
   ```
 
-- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme, font or text size, once for each. It refuses a repo that is public.
-- `one pull` keeps a machine's own theme, font and text size, and else switches to the shared ones.
-- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme, the font or the text size does: these run nothing. It asks before it installs a font.
+- `one push` shows what it would send, asks, and stops at a key or token. It asks separately before it shares this machine's own theme, font, text size or terminal app, once for each. It refuses a repo that is public.
+- `one pull` keeps a machine's own theme, font, text size and terminal app, and else switches to the shared ones.
+- **Proposal, not confirmed by the user yet:** `one pull` shows new shell lines, scripts and tools before they run, and asks. It is built so: it shows every line that would change, and asks unless only the theme, the font, the text size or the terminal app does: these run nothing. It asks before it installs one.
 
 ## Commands
 
@@ -92,6 +92,7 @@ As git's, where git has a word for it.
 | `one theme [<theme>]` | lists them, or switches, on this machine only. `shared` goes back to everyone's. `one pull` keeps a machine's own theme, and `one push` asks before it sends it |
 | `one font [<font>]` | the same for the font. It installs the one that is picked, after saying so |
 | `one font size [<number>]` | the same for the size of the text |
+| `one terminal [<terminal>]` | the same for the app that the windows are in: `apple` or `ghostty` |
 
 - Everything happens when the user asks for it: no background sync.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
@@ -109,11 +110,11 @@ As git's, where git has a word for it.
 - Where herdr's config or `~/.config/nvim` is a link, it asks whether to put a copy in its place, so that it can sync. What the link leads to stays as it is. A git repo of its own is left alone.
 - co-herdr has its own installer, so `one init` says what that changes.
 - It can be stopped anywhere, and run again.
-- `~/.local/state/one/undo` says what it did, and how to undo each part.
+- `~/.local/state/one/undo` says what it did, and how to undo each part. `one terminal` adds to it.
 
 ## Parts
 
-What people can swap: the theme, the font and the text size, and later more.
+What people can swap: the theme, the font, the text size and the terminal app, and later more.
 
 - `one <part>` lists the choices and says which one is on. `one <part> <choice>` switches, on this machine only. `one <part> shared` goes back to everyone's. `--json` says it for agents.
 - A choice for one machine never leaves it, unless `one push` asks and the person says yes. `one pull` keeps it.
@@ -133,8 +134,30 @@ What people can swap: the theme, the font and the text size, and later more.
 - Only fonts that people use for code, under an open license, that Homebrew has as a Nerd Font, so that all have the same icons: [whose they are](../fonts/LICENSES.md). `one` carries none of them.
 - The names are the ones that people know, also where the Nerd Font has another: `cascadia-code`, not Caskaydia Cove.
 - Terminal never gets a font that macOS doesn't find, as it would show another one without a word. If the chosen one is gone, new profiles have JetBrains Mono, and `one` says so.
-- The size is a part of its own, as a font that one likes on every machine may need another size on each. Until someone chooses one, it's the one that they have in Terminal.
+- The size is a part of its own, as a font that one likes on every machine may need another size on each. Until someone chooses one, it's the one that they have in their terminal.
 - A font that is no longer used stays installed: someone may use it elsewhere.
+
+## Terminal app
+
+Apple's Terminal is what `one` starts with, and [Ghostty](https://ghostty.org) can be picked. **Open, for the user:** which of the two a new Mac should have. The user leaves it open: "if we wanna use gomhosty behind the scenes if it makes it better sure".
+
+- Only who picks Ghostty gets it installed. Who has it already gets the theme there, whichever app is chosen.
+- Their config stays theirs. `one` writes a theme of its own, and has their config name it, with one line at its end. Ghostty reads a theme before all else, so what they set themselves wins. If they take the line out, `one` leaves Ghostty alone.
+- Whoever has chosen Ghostty doesn't want Terminal's windows to open for a new profile: `one` leaves Terminal alone then, unless it runs in one of its windows.
+- `one` never opens Ghostty, and never closes a window. It says how to open it.
+- Going back to `apple` takes nothing away: the undo notes say how.
+- Ghostty from version 1.3 on. Older ones don't read the file that `one` starts, and end if they are told to read their settings again.
+
+What is better in which, for someone with a new Mac. Looked up in Ghostty 1.4's docs and code on 2026-12-28, and tried on a Mac that was thrown away:
+
+| | Apple's Terminal | Ghostty |
+|---|---|---|
+| A new theme, font or text size | in open windows only from outside herdr. In herdr from its next start. Each new look opens a window once | in all open windows at once, also from within herdr |
+| Icons | need a patched font | has them in it, with any font |
+| Keys in Claude Code | Ctrl-J for a new line, and the Option key needs a setting | Shift-Enter makes a new line, [without any setup](https://code.claude.com/docs/en/terminal-config) |
+| First start | nothing | macOS asks once if you want to open an app from the internet |
+| Updates | with macOS | its own, and it asks |
+| Over ssh | known everywhere | older servers don't know it, until one line in its config takes care of that |
 
 ## Layers
 
@@ -144,9 +167,9 @@ The core knows nothing about the operating system, so another one can be added w
 |---|---|
 | core | the setup, themes, push, pull, back |
 | apps | how each app takes a theme |
-| system | installing packages and fonts, the terminal app |
+| system | installing packages and fonts, the terminal apps |
 
-- macOS first, with Homebrew and Terminal. Linux next. Windows only through WSL, as Linux.
+- macOS first, with Homebrew, Terminal and Ghostty. Linux next. Windows only through WSL, as Linux.
 - The setup names a tool plainly; where a system calls it something else, a small table says so.
 - Tests also run the core on a second, pretend system, so the layers stay apart.
 
