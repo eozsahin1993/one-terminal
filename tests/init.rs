@@ -149,13 +149,26 @@ fn a_new_machine() {
     assert_eq!(installs.count(), 1, "{calls:?}");
     assert_eq!(machine.zsh("whence -w ll", true), "ll: function\n");
 
-    // Neovim's plugins too, but only if nobody had any before.
-    let plugins = "rm -rf ~/.local/share/nvim ";
-    assert!(read(&machine, ".local/state/one/undo").contains(plugins));
+    // What Neovim makes by itself too, but nothing that was there before.
+    let removes = |machine: &Machine| {
+        let undo = read(machine, ".local/state/one/undo");
+        let line = undo
+            .lines()
+            .find_map(|line| line.split_once("that file: rm -rf "));
+        line.map(|(_, paths)| paths.to_string())
+    };
+    assert_eq!(
+        removes(&machine).unwrap(),
+        "~/.local/share/nvim ~/.local/state/nvim ~/.cache/nvim ~/.config/nvim/lazy-lock.json"
+    );
     let other = Machine::blank().unwrap();
-    write(&other.home(".local/share/nvim/mine"), "");
+    write(&other.home(".local/state/nvim/undo/mine"), "");
+    write(&other.home(".cache/nvim/mine"), "");
     init(&other, &[], "y\ny\n");
-    assert!(!read(&other, ".local/state/one/undo").contains(plugins));
+    assert_eq!(
+        removes(&other).unwrap(),
+        "~/.local/share/nvim ~/.config/nvim/lazy-lock.json"
+    );
 
     // Again: Claude Code is there by now, and has no link to the skill yet.
     let before = all(&machine);
