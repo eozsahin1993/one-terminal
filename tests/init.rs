@@ -1206,11 +1206,14 @@ fn a_second_machine_can_go_back_and_is_done() {
     let Some(first) = first() else { return };
     let mut second = lived_in().unwrap();
     second.share_github(&first);
+    write(&second.home(".claude/settings.json"), "{}\n");
     let shown = init(&second, &["me"], "y\ny\ny\n");
     let undo = read(&second, ".local/state/one/undo");
-    // Whoever put that copy back would lose the lines that they have added since.
-    let kept = "~/.zshrc as it was here is kept: ";
-    assert!(shown.contains(kept) && !undo.contains(kept), "{undo}");
+    // Whoever put that copy back would lose what they have added since.
+    for file in [".zshrc", ".claude/settings.json"] {
+        let kept = format!("~/{file} as it was here is kept: ");
+        assert!(shown.contains(&kept) && !undo.contains(&kept), "{undo}");
+    }
     for how in [
         "Take out the section between the two lines with \"one-terminal\" in ~/.zshrc",
         "New: ~/.config/one/shell.zsh",
@@ -1220,6 +1223,12 @@ fn a_second_machine_can_go_back_and_is_done() {
         assert!(undo.contains(how), "{how}: {undo}");
     }
     assert!(init(&second, &[], "").starts_with("this machine is set up already"));
+
+    // Something is to do again, but nothing with colors.
+    fs::remove_file(second.home(".config/btop/btop.conf")).unwrap();
+    let shown = init(&second, &[], "n\n");
+    assert!(shown.contains("~/.config/herdr/config.toml"), "{shown}");
+    assert!(!shown.contains("but its colors"), "{shown}");
 }
 
 #[test]

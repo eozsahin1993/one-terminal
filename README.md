@@ -21,7 +21,7 @@ cargo install --locked --root ~/.local --git https://github.com/eozsahin1993/one
 ~/.local/bin/one init
 ```
 
-The same two lines again update it. To remove it: `cargo uninstall --root ~/.local one-terminal`. That leaves your settings as they are: to undo those too, see [Undo](#undo) first.
+The same two lines again update it. If the first one says that a binary `one` already exists, you have put one there by hand: add `--force` to replace it. To remove it: `cargo uninstall --root ~/.local one-terminal`. That leaves your settings as they are: to undo those too, see [Undo](#undo) first.
 
 `one init` first shows all that it would do, and asks.
 

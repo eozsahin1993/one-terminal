@@ -160,4 +160,15 @@ fn a_prompt_for_all_machines() {
         "{shown}"
     );
     assert_eq!(prompt(&second), "two-lines");
+
+    // One that only a newer `one` has, on the first machine.
+    typed(&second, &["pull"], "");
+    said(first.one(&["prompt", "shared"]));
+    write(&first.home(".config/one/prompt"), "newer\n");
+    typed(&first, &["push"], "y\ny\n");
+    let shown = typed(&second, &["pull"], "y\n");
+    let why =
+        "no prompt \"newer\". See them all: one prompt. Until you pick one, it's two-lines here\n";
+    assert!(shown.contains(why), "{shown}");
+    assert_eq!(prompt(&second), "two-lines");
 }
