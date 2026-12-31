@@ -86,8 +86,8 @@ struct Plan {
     missing: Missing,
     /// Missing too, but can't be installed: the person said no to what that needs.
     later: Vec<String>,
-    /// Those that only come once they're used.
-    once_used: Vec<String>,
+    /// Those that aren't here yet, and only come once they're used.
+    extras: Vec<String>,
     ours: bool,
     starts: Vec<&'static Start>,
     /// Ours still, but as an older version had them.
@@ -508,7 +508,7 @@ impl Syncing<'_> {
         let mut at_once = own.clone();
         let mut missing = self.missing(own, comes.as_ref())?;
         at_once.extend(missing.tools.iter().cloned());
-        let mut once_used = setup.later_tools(self.system, &at_once);
+        let mut extras = setup.extras(self.system, &at_once);
         let editor = match (setup.choice(&EDITOR)?, &comes) {
             (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
             (choice, _) => choice.now().map(String::from),
@@ -529,7 +529,7 @@ impl Syncing<'_> {
         let mut later = Vec::new();
         if self.system.no_installer().is_some() {
             later = std::mem::take(&mut missing.tools);
-            once_used.clear();
+            extras.clear();
         }
         let needs = self.system.no_git().is_some() || !self.system.has("herdr");
         if missing.co_herdr && needs && (self.system.no_git().is_some() || !later.is_empty()) {
@@ -612,7 +612,7 @@ impl Syncing<'_> {
             first,
             missing,
             later,
-            once_used,
+            extras,
             ours: !defaults::has_ours(setup),
             starts,
             outdated: self.outdated()?.iter().map(|file| file.path).collect(),
@@ -647,13 +647,13 @@ impl Syncing<'_> {
                 ),
             );
         }
-        if !plan.once_used.is_empty() {
+        if !plan.extras.is_empty() {
             line(
-                "later",
+                "extras",
                 &format!(
                     "{}. Each comes when you first type its name, and asks before that. To have all of \
                      them now: one tools",
-                    plan.once_used.join(", ")
+                    plan.extras.join(", ")
                 ),
             );
         }

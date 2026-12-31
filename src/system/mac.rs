@@ -19,7 +19,6 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("helix", "hx"),
     ("neovim", "nvim"),
     ("ripgrep", "rg"),
-    ("tlrc", "tldr"),
     ("tree-sitter-cli", "tree-sitter"),
 ];
 

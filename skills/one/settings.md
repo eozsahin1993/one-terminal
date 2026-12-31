@@ -54,4 +54,4 @@ To see whether it's there, look for the name only: `grep -nEo '^ *export OPENAI_
 - **Shell files:** check with `zsh -n <file>`. New windows have the change; an open one needs `exec zsh`.
 - **herdr:** `herdr server reload-config` has the open windows take it.
 - **Ghostty:** check with `ghostty +validate-config`, or `/Applications/Ghostty.app/Contents/MacOS/ghostty +validate-config`. Its open windows take the change with Cmd-Shift-Comma.
-- **Tools:** `one status --json` then has a new one in `missing_tools`. `one pull` installs it, after it has asked: see [sync.md](sync.md). Without syncing, `one init` does. A tool in `later_tools` needs no line: it comes when the person first types its name.
+- **Tools:** `one status --json` then has a new one in `missing_tools`. `one pull` installs it, after it has asked: see [sync.md](sync.md). Without syncing, `one init` does. A tool in `extras` needs no line: it comes when the person first types its name.

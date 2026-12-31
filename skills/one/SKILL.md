@@ -43,7 +43,7 @@ description: Change this machine's terminal settings and run `one`, the command 
 | `one init` | sets a new machine up: installs what is missing, starts the settings, puts one section into `~/.zshrc`. It shows it all and asks, so only the person can run it, in a terminal. Safe to run again |
 | `one init <repo>` | the same, and ties the machine to the person's private setup repo: their GitHub name, for `one-terminal-live` there, or any git address |
 | `one init --ssh <name>` | the same with a GitHub name, over SSH |
-| `one tools` | gets the tools that else come when the person first types their name: `later_tools` in `one status --json`. It asks, so only the person can run it, in a terminal |
+| `one tools` | gets the extras, which else come when the person first types their name: `extras` in `one status --json`. It asks, so only the person can run it, in a terminal |
 | `one tools <tool>` | only this one |
 | `one --version` | which version this is |
 
@@ -56,7 +56,7 @@ To change a setting, read [settings.md](settings.md) first: it says which file h
 `one status --json` prints one line like this:
 
 ```json
-{"theme":"nord","own_theme":"nord","shared_theme":"tokyo-night","font":"jetbrains-mono","own_font":null,"shared_font":null,"font_size":null,"own_font_size":null,"shared_font_size":null,"prompt":"two-lines","own_prompt":null,"shared_prompt":null,"editor":"lazyvim","own_editor":null,"shared_editor":null,"terminal":"apple","own_terminal":null,"shared_terminal":null,"missing_tools":[],"later_tools":[],"old_defaults":false,"syncs":true,"changed":["tools"],"server":"reached","version":"compared","to_get":0,"to_send":1}
+{"theme":"nord","own_theme":"nord","shared_theme":"tokyo-night","font":"jetbrains-mono","own_font":null,"shared_font":null,"font_size":null,"own_font_size":null,"shared_font_size":null,"prompt":"two-lines","own_prompt":null,"shared_prompt":null,"editor":"lazyvim","own_editor":null,"shared_editor":null,"terminal":"apple","own_terminal":null,"shared_terminal":null,"missing_tools":[],"extras":[],"old_defaults":false,"syncs":true,"changed":["tools"],"server":"reached","version":"compared","to_get":0,"to_send":1}
 ```
 
 It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and `to_send` are 0, and `changed` and `missing_tools` are empty.
@@ -65,7 +65,7 @@ It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and
 - `server` is `wants-login`, `not-found` or `not-reached`: nobody can tell now, and the numbers are from the last time. Say that, not "up to date".
 - `version` is anything but `compared`: it can't be compared, and the word says why.
 - `missing_tools`: `one pull` installs them, or `one init` if `syncs` is false. `heel`, co-herdr before, always comes with `one init`.
-- `later_tools`: these come with `one` too, but only once the person types their name in a terminal, and says yes. That is no fault. In your shell they are just not found: ask the person before you install one that you need, with `brew install <tool>`. `tldr` is called `tlrc` there.
+- `extras`: these come with `one` too, but only once the person types their name in a terminal, and says yes. That is no fault. In your shell they are just not found: ask the person before you install one that you need, with `brew install <tool>`.
 - `old_defaults`: `one` was updated, and the settings that come with it weren't yet. `one pull` does that, or `one init` if `syncs` is false.
 - `changed`: files that were changed here and not sent. `to_send` is how many.
 - `own_theme`, `own_font`, `own_font_size`, `own_prompt`, `own_editor`, `own_terminal`: a choice for this machine only. That is no fault.
