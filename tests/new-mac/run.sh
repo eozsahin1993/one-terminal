@@ -234,7 +234,7 @@ check "the one that Terminal opened has the prompt" window_shows init-opened 4 "
 PATH=${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH
 check "Terminal's settings have the theme" has_profile "One Tokyo Night"
 check "nothing is missing" has_all_tools
-check "the plan says what comes later" shows init "  later      gh, lazygit, btop, fastfetch, tmux, tldr, dust, lazydocker, mise."
+check "the plan says what the extras are" shows init "  extras     gh, lazygit, btop, fastfetch, tmux. Each comes"
 check "Ghostty is there" test -d /Applications/Ghostty.app
 check "Ghostty is the choice" grep -x ghostty "$HOME/.config/one/terminal-app"
 check "Heel is there" test -x "$HOME/.local/bin/heel"
@@ -277,20 +277,20 @@ check "z finds the folder" shows day "$HOME/code/hello"
 check "new windows have nord" window_has "One Nord"
 check "nobody is told again to go back to a profile of their own" shows_no day "a profile of your own"
 
-flow "the first btop, and then all that comes later"
+flow "the first btop, and then all the extras"
 check "btop isn't here yet" bash -c '! command -v btop'
 # It runs until someone quits it.
 {
   until_true 120 pgrep -x btop >/dev/null
   sleep 4
-  picture later-btop
+  picture extras-btop
   pkill -x btop
 } &
-person later 120 type 'btop' 'one status #picture' 'one tools' 'lazygit --version' 'one status #picture'
-check "btop asks first" shows later "btop isn't here yet: about 1 MB, with Homebrew. Install it now?"
-check "the others are still to come" shows later "later    lazygit, fastfetch, tmux, tldr, dust, lazydocker, mise: once you type their name"
-check "one tools gets them all" bash -c "'$one' status --json | grep -F '\"later_tools\":[]'"
-check "no command is missing" shows_no later "command not found"
+person extras 120 type 'btop' 'one status #picture' 'one tools' 'lazygit --version' 'one status #picture'
+check "btop asks first" shows extras "btop isn't here yet: about 1 MB, with Homebrew. Install it now?"
+check "the others are still to come" shows extras "extras   lazygit, fastfetch, tmux: once you type their name"
+check "one tools gets them all" bash -c "'$one' status --json | grep -F '\"extras\":[]'"
+check "no command is missing" shows_no extras "command not found"
 
 flow "Neovim"
 start=$SECONDS

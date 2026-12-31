@@ -171,8 +171,8 @@ if [[ -t 0 && -o zle && $TERM != dumb ]]; then
     function command_not_found_handler {
       emulate -L zsh
       # src/core/setup.rs has the same list
-      if [[ $1 == (gh|lazygit|btop|fastfetch|tmux|tldr|dust|lazydocker|mise) ]] &&
-        [[ -o interactive && -t 0 && -t 1 && -t 2 ]] && (( $+commands[one] )); then
+      if [[ $1 == (gh|lazygit|btop|fastfetch|tmux) && -o interactive && -t 0 && -t 1 && -t 2 ]] &&
+        (( $+commands[one] )); then
         command one tools $1 || return 127
         rehash
         if (( $+commands[$1] )); then
@@ -191,12 +191,6 @@ if [[ -t 0 && -o zle && $TERM != dumb ]]; then
     _one_load starship init zsh --print-full-init
     [[ $name == '%_> ' ]] || PROMPT2=$name
   fi
-fi
-
-# Not kept, as fzf's lines are: mise writes this shell's PATH into its own. After our handler for unknown
-# commands, which it calls.
-if (( $+commands[mise] && ! $+functions[mise] )); then
-  eval "$(command mise activate zsh)"
 fi
 
 if (( $+functions[z] + $+aliases[z] == 0 )); then

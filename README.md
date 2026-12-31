@@ -21,14 +21,15 @@ cargo install --locked --root ~/.local --git https://github.com/eozsahin1993/one
 ~/.local/bin/one init
 ```
 
-The same two lines again update it. To remove it: `cargo uninstall --root ~/.local one-terminal`. That leaves your settings as they are: to undo those too, see [Undo](#undo) first.
+The same two lines again update it. If the first one says that a binary `one` already exists, you have put one there by hand: add `--force` to replace it. To remove it: `cargo uninstall --root ~/.local one-terminal`. That leaves your settings as they are: to undo those too, see [Undo](#undo) first.
 
 `one init` first shows all that it would do, and asks.
 
 ## What you get
 
-- **The tools**: Ghostty for the windows, herdr, Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
-- **More when you want it**: lazygit, btop, tmux, fastfetch, gh, tldr, dust, lazydocker and mise come when you first type their name. It asks, installs the tool, and runs it. So a new Mac is ready sooner.
+- **The terminal**: Ghostty for the windows, herdr for the panes, Neovim with [LazyVim](https://www.lazyvim.org), starship for the prompt and the font JetBrains Mono, with what their settings use: fzf, zoxide, eza, bat, ripgrep, fd and a few more. Only what is missing gets installed, with Homebrew.
+- **Extras**: lazygit, btop, tmux and fastfetch, set up to fit in, and gh come when you first type their name. It asks, installs the tool, and runs it. So a new Mac is ready sooner.
+- **Your own tools**: `one` brings no other utilities. Those that you want on all your Macs go into `~/.config/one/tools`, one Homebrew name on a line.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
 - **One theme for everything**, switched with one command. The font, the text size, the prompt, the editor and the terminal app too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
@@ -77,7 +78,7 @@ It does nothing that the commands below don't do, and says which one it is.
 | `one prompt` | lists the looks of the prompt. `one prompt blocks` switches to one |
 | `one editor` | lists the editors. `one editor helix` switches to one |
 | `one terminal` | lists the terminal apps. `one terminal ghostty` switches to Ghostty |
-| `one tools` | gets all the tools at once that else come when you first type their name, such as before you go offline |
+| `one tools` | gets all the extras at once, such as before you go offline. Else each comes when you first type its name |
 | `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
 | `one pull` | shows what is new from them, asks, and gets it |

@@ -48,7 +48,7 @@ fn status_on_a_pretend_system() {
     assert_eq!((*part, theme.now()), (&THEME, Some("nord")));
     // Heel is there, and needs gh.
     assert_eq!(status.missing_tools, ["gh", "htop"]);
-    assert_eq!(status.later_tools, [""; 0], "it isn't set up yet");
+    assert_eq!(status.extras, [""; 0], "it isn't set up yet");
     assert_eq!(status.sync, Sync::Off);
 }
 

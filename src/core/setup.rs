@@ -16,37 +16,17 @@ const BASE_TOOLS: &[&str] = &[
     "chezmoi", "herdr", HEEL, "starship", "eza", "zoxide", "fzf", "bat", "fd", "ripgrep", "jq",
 ];
 
-/// One that comes with `one` too, but only once someone types its name, so that a new machine is ready
-/// sooner.
-pub struct Later {
-    /// What someone types.
-    pub command: &'static str,
-    /// Its plain name.
-    pub tool: &'static str,
-    /// About how much there is to download, as of December 2026, with what it needs.
-    pub megabytes: u32,
-}
-
-/// start.zsh has the same list.
-pub const LATER_TOOLS: &[Later] = &[
-    later(HEEL_NEEDS, HEEL_NEEDS, 14),
-    later("lazygit", "lazygit", 8),
-    later("btop", "btop", 1),
-    later("fastfetch", "fastfetch", 1),
-    later("tmux", "tmux", 5),
-    later("tldr", "tlrc", 1),
-    later("dust", "dust", 1),
-    later("lazydocker", "lazydocker", 5),
-    later("mise", "mise", 117),
+/// Those that come with `one` too, but only once someone types their name, so that a new machine is
+/// ready sooner. Only tools that `one` has settings or a look for, and the one that Heel needs: no
+/// general utilities. With about how many megabytes each is to download, as of December 2026, with what
+/// it needs. start.zsh has the same list.
+pub const EXTRAS: &[(&str, u32)] = &[
+    (HEEL_NEEDS, 14),
+    ("lazygit", 8),
+    ("btop", 1),
+    ("fastfetch", 1),
+    ("tmux", 5),
 ];
-
-const fn later(command: &'static str, tool: &'static str, megabytes: u32) -> Later {
-    Later {
-        command,
-        tool,
-        megabytes,
-    }
-}
 
 /// Heel's skills run it by themselves, so where Heel is, it's there from the start.
 pub(super) const HEEL_NEEDS: &str = "gh";
@@ -149,14 +129,11 @@ impl Setup {
         self.tools_with(system, |part| Ok(self.choice(part)?.shared), own)
     }
 
-    /// What to type for those that come once they're used, and aren't here yet. `tools`: what belongs
-    /// here at once.
-    pub(super) fn later_tools(&self, system: &dyn System, tools: &[String]) -> Vec<String> {
-        let at_once = |later: &Later| tools.iter().any(|tool| tool == later.tool);
-        let later = LATER_TOOLS.iter();
-        later
-            .filter(|later| !at_once(later) && !system.has(later.tool))
-            .map(|later| later.command.to_string())
+    /// The extras that aren't here yet. `tools`: what belongs here at once.
+    pub(super) fn extras(&self, system: &dyn System, tools: &[String]) -> Vec<String> {
+        let extras = EXTRAS.iter().map(|(tool, _)| tool.to_string());
+        extras
+            .filter(|tool| !tools.contains(tool) && !system.has(tool))
             .collect()
     }
 
@@ -199,7 +176,7 @@ pub fn is_base(tool: &str) -> bool {
 pub(super) fn is_known(tool: &str) -> bool {
     let brings = |part: &&Part, name: &String| part.tools(Some(name)).contains(&tool);
     let brought = |part: &&Part| part.names().iter().any(|name| brings(part, name));
-    is_base(tool) || LATER_TOOLS.iter().any(|later| later.tool == tool) || PARTS.iter().any(brought)
+    is_base(tool) || EXTRAS.iter().any(|(extra, _)| *extra == tool) || PARTS.iter().any(brought)
 }
 
 /// The lines of a file, without comments and empty ones. None if there is no such file.

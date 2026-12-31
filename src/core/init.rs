@@ -86,8 +86,8 @@ struct Plan {
     missing: Missing,
     /// Missing too, but can't be installed: the person said no to what that needs.
     later: Vec<String>,
-    /// Those that only come once they're used.
-    once_used: Vec<String>,
+    /// Those that aren't here yet, and only come once they're used.
+    extras: Vec<String>,
     ours: bool,
     starts: Vec<&'static Start>,
     /// Ours still, but as an older version had them.
@@ -508,7 +508,7 @@ impl Syncing<'_> {
         let mut at_once = own.clone();
         let mut missing = self.missing(own, comes.as_ref())?;
         at_once.extend(missing.tools.iter().cloned());
-        let mut once_used = setup.later_tools(self.system, &at_once);
+        let mut extras = setup.extras(self.system, &at_once);
         let editor = match (setup.choice(&EDITOR)?, &comes) {
             (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
             (choice, _) => choice.now().map(String::from),
@@ -529,7 +529,7 @@ impl Syncing<'_> {
         let mut later = Vec::new();
         if self.system.no_installer().is_some() {
             later = std::mem::take(&mut missing.tools);
-            once_used.clear();
+            extras.clear();
         }
         let needs = self.system.no_git().is_some() || !self.system.has("herdr");
         if missing.co_herdr && needs && (self.system.no_git().is_some() || !later.is_empty()) {
@@ -574,9 +574,7 @@ impl Syncing<'_> {
                 if comes.contains_key(has) {
                     continue;
                 }
-                let full = setup.home.join(has);
-                let themed = self.apps.iter().any(|app| app.file() == Some(&full));
-                let has = format!("~/{has}{}", if themed { " (but its colors)" } else { "" });
+                let has = has.to_string();
                 if !path.starts_with(FOLDER) && !theirs.contains(&has) {
                     theirs.push(has);
                 }
@@ -585,9 +583,13 @@ impl Syncing<'_> {
             }
         }
         if setup.home.join(".config/starship.toml").exists() {
-            theirs.push("~/.config/starship.toml".to_string());
+            theirs.push(".config/starship.toml".to_string());
         }
         let chosen = setup.choice(&THEME)?;
+        // Also where all else is done already.
+        let brings_theme = chosen.own.is_none()
+            && comes.contains_key(THEME.path)
+            && THEME.chosen_in(comes) != chosen.shared;
         let theme = match (chosen.own, comes.contains_key(THEME.path)) {
             (Some(own), _) => Some((own, true)),
             (None, true) => THEME.chosen_in(comes).map(|theme| (theme, false)),
@@ -608,16 +610,28 @@ impl Syncing<'_> {
             || starts.iter().any(|start| !start.editors.is_empty())
             || !self.undo_has(COLORS)?
             || setup.state.join(THEME_BEGUN).exists();
+        let theme = theme.filter(|_| again);
+        let colored = match &theme {
+            _ if brings_theme => self.apps.to_vec(),
+            Some(_) => self.apps_to_color(),
+            None => Vec::new(),
+        };
+        for path in &mut theirs {
+            let full = setup.home.join(&path);
+            let is_colored = colored.iter().any(|app| app.file() == Some(&full));
+            let but = if is_colored { " (but its colors)" } else { "" };
+            *path = format!("~/{path}{but}");
+        }
         Ok(Plan {
             first,
             missing,
             later,
-            once_used,
+            extras,
             ours: !defaults::has_ours(setup),
             starts,
             outdated: self.outdated()?.iter().map(|file| file.path).collect(),
             theirs,
-            theme: theme.filter(|_| again),
+            theme,
             zshrc: section,
             co_herdr: false,
             skill: false,
@@ -647,13 +661,13 @@ impl Syncing<'_> {
                 ),
             );
         }
-        if !plan.once_used.is_empty() {
+        if !plan.extras.is_empty() {
             line(
-                "later",
+                "extras",
                 &format!(
                     "{}. Each comes when you first type its name, and asks before that. To have all of \
                      them now: one tools",
-                    plan.once_used.join(", ")
+                    plan.extras.join(", ")
                 ),
             );
         }
@@ -874,11 +888,17 @@ impl Syncing<'_> {
                 copies: Vec::new(),
             };
             let taken = self.take_setup(&mut person, found, &started);
-            // Also if it failed: there may be copies already. Not the one of ~/.zshrc: the section goes
-            // out of that by hand, or else what they have added since would be lost.
-            let zshrcs = format!("{} as it was here ", self.short(zshrc));
+            // Also if it failed: there may be copies already. Not those from before the section in ~/.zshrc
+            // and Heel's hook, which are noted there: whoever puts one back loses what they added since.
+            let noted = fs::read_to_string(self.setup.state.join(UNDO)).unwrap_or_default();
+            let is_noted = |copy: &str| {
+                let kept = copy
+                    .rsplit_once(" is kept: ")
+                    .map(|(_, kept)| Path::new(kept));
+                kept.is_some_and(|kept| noted.contains(&format!(" before: {}\n", self.short(kept))))
+            };
             for copy in person.copies.drain(..) {
-                if !copy.starts_with(&zshrcs) {
+                if !is_noted(&copy) {
                     self.undo(SHARED_FILES, &copy)?;
                 }
             }

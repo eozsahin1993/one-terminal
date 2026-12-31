@@ -107,7 +107,7 @@ As git's, where git has a word for it.
 | `one prompt [<prompt>]` | the same for the look of the prompt |
 | `one editor [<editor>]` | the same for the editor. It installs the one that is picked, after saying so |
 | `one terminal [<terminal>]` | the same for the app that the windows are in: `apple` or `ghostty` |
-| `one tools [<tool>]` | gets the tools that else come when they're first used, all or one. It asks before that |
+| `one tools [<tool>]` | gets the extras, which else come when they're first used, all or one. It asks before that |
 
 - Everything happens when the user asks for it: no background sync.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
@@ -120,8 +120,11 @@ As git's, where git has a word for it.
 - What is there stays: a file is only started where there is none. `~/.zshrc` gets one section. If it's a link or in a folder that is one, has a second name, is read only, or belongs to the person's own chezmoi, `one` leaves it alone and shows the lines.
 - Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there.
 - **Decided by the user: only the defaults at once, all else later.** "Also why is one terminal takes so long to setup? Maybe we install a handful themes and feaults and rest is downloaded on the go or something idk how big this is", and then: "Yeah maybe get defaults first and anything can be downloaded later on".
-  - At once: what the terminal is made of, and what our shell settings use in most commands. Later: gh, lazygit, btop, fastfetch, tmux, tldr, dust, lazydocker and mise, each when someone first types its name, after a yes. Nothing is installed in the background.
-  - **Decided by the user: the command line tools of Omarchy too.** "The terminal should also come 2ith starship basically whatever omarchy has" (2026-12-31). starship was there, and the prompt stays the one of the bash model. tldr, dust, lazydocker and mise joined the later ones, as they cost nothing until someone uses them. Omarchy itself has dropped dust and lazydocker in 2026. Nothing for its desktop, no Docker, no compilers and languages.
+  - **Decided by the user: the things of the terminal, and no utilities that aren't.** "But some. So why do we need lazy docker or dust? I know those come with a marquee, but is that specific to our terminal instance here?", and then: "I want to distinguish the terminal things from like non-terminal utility things, I think. No." (both 2026-12-31, dictated: "a marquee" is Omarchy, and the "No" most likely "no?"). So:
+    - **The terminal** comes at once: the window, the font, the prompt, the shell, the panes and the editor, and what our settings for those use.
+    - **Extras** come when someone first types their name, after a yes: only tools that `one` brings settings or a look for, so lazygit, btop, fastfetch and tmux, and gh, which Heel needs. Nothing is installed in the background.
+    - **Not ours** are general utilities that only happen to run in a terminal, such as tldr, mise, dust and lazydocker, also if Omarchy has them. Who wants them has them in their own `tools`. A Mac that has them keeps them.
+  - The user had also said: "The terminal should also come 2ith starship basically whatever omarchy has" (2026-12-31). starship was there, and the prompt stays the one of the bash model. For the tools, what they said after it counts.
   - What a person picks or has in their own `tools` comes at once. So does gh with Heel, which needs it.
   - Homebrew's git isn't installed any more: Apple's is there by then, and does all that is needed. It was 25 MB of the downloads. Who has Homebrew's keeps it.
   - The themes are part of `one`, and of the fonts only the picked one was ever downloaded, so there was nothing to save.
@@ -182,7 +185,7 @@ What people can swap: the theme, the font, the text size, the prompt, the editor
 - So `one editor` has `lazyvim`, `neovim`, `vim` and `helix`. `neovim` is without plugins, or with the person's own setup if `~/.config/nvim` is theirs. LazyVim would need that folder: there `one editor lazyvim` says so and changes nothing.
 - Between LazyVim and plain Neovim no file changes: ours looks at the choice when Neovim starts.
 - The choice is what `n` opens, and `EDITOR`, by which git, herdr, Claude Code and others open one. An `EDITOR` or `VISUAL` that the person has set wins.
-- `EDITOR` is set for everyone, also without a choice. Else `git commit` would open another editor than `n`: macOS's Vim. What spoke against it was only that zsh and tmux take vi's keys if there is a "vi" in it. Ours keeps the keys as they were: see [defaults.md](defaults.md).
+- `EDITOR` is set for everyone, also without a choice. Else `git commit` would open another editor than `n`: macOS's Vim. What spoke against it was only that zsh and tmux take vi's keys if there is a "vi" in it. Ours keeps the keys as they were, but tmux gets vi's with a `tmux.conf` of the person's own that doesn't load ours: see [defaults.md](defaults.md).
 - Vim, Neovim and Helix have the theme, as each loads a small file of ours.
 - macOS's own Vim will do, so none is installed.
 

@@ -1672,18 +1672,28 @@ impl Syncing<'_> {
         Ok(())
     }
 
-    /// That, and what it was before, until the next `one pull`.
+    /// That, and what it was before, until the next `one pull`. That doesn't bring a file along which
+    /// was taken out and is in no version of `known`.
     pub(super) fn left_alone(&self, known: &[&Files], lists: Vec<List>) -> io::Result<Alone> {
         let mut alone = self.looked_after(known, lists)?;
-        let parts = &mut alone.parts;
         let mut names = self.list(LEFT_ALONE)?;
         let before = names.len();
-        for name in &names {
-            parts
-                .entry(name.clone())
-                .or_insert("until the next one pull");
+        let was = names.iter().filter(|name| !alone.parts.contains_key(*name));
+        let was: Vec<&String> = was.collect();
+        if !was.is_empty() {
+            let by_itself = self.by_itself(&alone)?;
+            for name in was {
+                let comes =
+                    by_itself.contains(name) || known.iter().any(|files| files.contains_key(name));
+                let why = if comes || !self.setup.home.join(name).is_file() {
+                    "until the next one pull"
+                } else {
+                    "until you add it again: one add"
+                };
+                alone.parts.insert(name.clone(), why);
+            }
         }
-        names.extend(parts.keys().cloned());
+        names.extend(alone.parts.keys().cloned());
         if names.len() > before {
             // Remembered from the first time that anyone looks, `one status` too.
             self.set_list(LEFT_ALONE, &names)?;
@@ -2169,10 +2179,16 @@ impl Syncing<'_> {
                 );
                 continue;
             }
-            let name = everyones(part, self.setup)?.unwrap_or_default();
+            let mut name = everyones(part, self.setup)?.unwrap_or_default();
             if let Err(error) = part.check(&name) {
-                report += &format!("the {word} stays as it was: {error}\n");
-            } else if !part
+                let Some(default) = part.default else {
+                    report += &format!("the {word} stays as it was: {error}\n");
+                    continue;
+                };
+                report += &format!("{error}. Until you pick one, it's {default} here\n");
+                name = default.to_string();
+            }
+            if !part
                 .tools(Some(&name))
                 .iter()
                 .all(|tool| self.system.has(tool))

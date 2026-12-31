@@ -1034,6 +1034,40 @@ fn back_undoes_taking_it_out() {
     }
 }
 
+/// Then no `one pull` brings the file along again, and `one push` says what does.
+#[test]
+fn back_after_taking_it_out_was_sent() {
+    let Some([air, mini]) = machines(["air", "mini"]) else {
+        return;
+    };
+    write(&air.home(".inputrc"), "one\n");
+    write(&air.home("notes/x"), "one\n");
+    add(&air, ".inputrc", &[]);
+    add(&air, "notes", &[]);
+    push(&air);
+    pull(&mini);
+    for file in [".inputrc", "notes/x"] {
+        remove(&air, file);
+    }
+    push(&air);
+    typed(&air, &["back"], "y\n");
+    let shown = push(&air);
+    for left_out in [
+        "left out: ~/.inputrc: until you add it again: one add\n",
+        // The folder that it's in brings it.
+        "left out: ~/notes/x: until the next one pull\n",
+    ] {
+        assert!(shown.contains(left_out), "{shown}");
+    }
+    pull(&air);
+    let shown = push(&air);
+    assert!(shown.contains("~/notes/x  (new)"), "{shown}");
+    assert!(!shown.contains(".inputrc"), "{shown}");
+    add(&air, ".inputrc", &[]);
+    let shown = push(&air);
+    assert!(shown.contains("~/.inputrc  (new)"), "{shown}");
+}
+
 /// A file that is for all, in a folder that isn't.
 #[test]
 fn back_leaves_what_is_for_all() {

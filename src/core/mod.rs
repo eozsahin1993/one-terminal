@@ -44,7 +44,7 @@ pub use part::{
     parts_json,
 };
 pub use prompt::{Prompt, list_prompts, prompts_json};
-pub use setup::{LATER_TOOLS, Setup};
+pub use setup::{EXTRAS, Setup};
 pub use status::{Status, Sync, Version, last_known, status};
 pub use sync::{Answer, Person, Syncing, Yes};
 pub use theme::{Color, Theme};
