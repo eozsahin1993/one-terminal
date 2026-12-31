@@ -130,7 +130,7 @@ As git's, where git has a word for it.
 - Where herdr's config or `~/.config/nvim` is a link, it asks whether to put a copy in its place, so that it can sync. What the link leads to stays as it is. A git repo of its own is left alone.
 - Heel has its own installer, so `one init` says what that changes.
 - It can be stopped anywhere, and run again.
-- `~/.local/state/one/undo` says what it did, and how to undo each part. `one terminal` adds to it.
+- `~/.local/state/one/undo` says what it did, and how to undo each part. `one terminal` and `one tools` add to it.
 
 ## Parts
 

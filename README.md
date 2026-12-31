@@ -178,7 +178,7 @@ Without a repo, nothing leaves it. With one, only what you changed or added goes
 
 - `one back` undoes the last change to your settings, and again the one before it.
 - What `one` replaces, it first copies to `~/.local/state/one/kept/`.
-- `~/.local/state/one/undo` lists what `one init`, `one editor` and `one terminal` did on this Mac, and how to undo each part.
+- `~/.local/state/one/undo` lists what `one init`, `one tools`, `one editor` and `one terminal` did on this Mac, and how to undo each part.
 
 ## Good to know
 
