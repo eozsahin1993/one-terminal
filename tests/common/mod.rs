@@ -13,7 +13,6 @@ use one_terminal::core::{Editor, Setup};
 
 /// The tools that come with `one`, as Homebrew has them.
 const HOMEBREW: &[&str] = &[
-    "opt/git",
     "opt/chezmoi",
     "opt/gh",
     "opt/herdr",
@@ -31,6 +30,10 @@ const HOMEBREW: &[&str] = &[
     "opt/btop",
     "opt/fastfetch",
     "opt/tmux",
+    "opt/tlrc",
+    "opt/dust",
+    "opt/lazydocker",
+    "opt/mise",
     "Caskroom/font-jetbrains-mono-nerd-font",
 ];
 
@@ -76,7 +79,8 @@ const STAND_INS: &[(&str, &str)] = &[
             touch "$HOME/Library/Fonts/$file"
           fi
           mkdir -p "$ROOT/homebrew/$kind/${tool##*/}" "$ROOT/homebrew/bin"
-          [ ! -e "$ROOT/cellar/$tool" ] || mv "$ROOT/cellar/$tool" "$ROOT/homebrew/bin/$tool"
+          case $tool in tlrc) program=tldr ;; *) program=$tool ;; esac
+          [ ! -e "$ROOT/cellar/$program" ] || mv "$ROOT/cellar/$program" "$ROOT/homebrew/bin/$program"
         done"#,
     ),
     // The real one would read the real settings: it doesn't go by HOME.
@@ -574,6 +578,21 @@ impl Machine {
         let mut script = Command::new("/usr/bin/script");
         script
             .args(["-q", "/dev/null", "/bin/sh", "-c", &line])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        self.clean(&mut script)
+            .env("TERM", "xterm-256color")
+            .spawn()
+            .unwrap()
+    }
+
+    /// Runs a line in an interactive zsh in a terminal, with `one` on its PATH. Still running.
+    pub fn zsh_in_terminal(&self, line: &str) -> Child {
+        let link = self.root.join("bin/one");
+        let _ = symlink(env!("CARGO_BIN_EXE_one"), link);
+        let mut script = Command::new("/usr/bin/script");
+        script
+            .args(["-q", "/dev/null", "zsh", "-i", "-c", line])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
         self.clean(&mut script)

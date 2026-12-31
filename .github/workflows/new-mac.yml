@@ -9,6 +9,10 @@ on:
         description: Without Apple's command line tools too
         type: boolean
         default: false
+      only_init:
+        description: Only `one init`, and how long each part of it takes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,7 +37,7 @@ jobs:
         run: >-
           env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh
           LANG=en_US.UTF-8 PATH=/usr/bin:/bin:/usr/sbin:/sbin RUNNER_ENVIRONMENT=github-hosted
-          tests/new-mac/run.sh target/release/one shown
+          tests/new-mac/run.sh target/release/one shown ${{ inputs.only_init && 'init' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

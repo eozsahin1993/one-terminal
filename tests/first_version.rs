@@ -476,7 +476,7 @@ fn what_someone_added_comes_along() {
         format!("{text}alias mine='x y'\n")
     });
     change(&machine, "Brewfile", |text| {
-        format!("{text}brew \"htop\"\ntap \"a/b\"\n")
+        format!("{text}brew \"htop\"\nbrew \"dust\"\ntap \"a/b\"\n")
     });
     change(&machine, "starship.toml", |_| {
         "format = \"mine\"\n".to_string()
@@ -508,7 +508,7 @@ fn what_someone_added_comes_along() {
         shell.ends_with("\nalias mine='x y'\n") && !shell.contains("alias lg"),
         "{shell}"
     );
-    assert!(after[".config/one/tools"].ends_with("\nhtop\n"));
+    assert!(after[".config/one/tools"].ends_with("\nhtop\ndust\n"));
     assert_eq!(after[".config/one/starship.toml"], "format = \"mine\"\n");
     for file in [
         "init.lua",

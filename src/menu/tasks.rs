@@ -162,6 +162,7 @@ mod tests {
                 (&FONT, choice(Some("jetbrains-mono"), None)),
             ],
             missing_tools: vec![],
+            later_tools: vec![],
             old_defaults: false,
             sync: Sync::On {
                 changed: changed.iter().map(|name| name.to_string()).collect(),

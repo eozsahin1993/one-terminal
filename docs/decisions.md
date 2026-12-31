@@ -107,6 +107,7 @@ As git's, where git has a word for it.
 | `one prompt [<prompt>]` | the same for the look of the prompt |
 | `one editor [<editor>]` | the same for the editor. It installs the one that is picked, after saying so |
 | `one terminal [<terminal>]` | the same for the app that the windows are in: `apple` or `ghostty` |
+| `one tools [<tool>]` | gets the tools that else come when they're first used, all or one. It asks before that |
 
 - Everything happens when the user asks for it: no background sync.
 - Nothing is ever lost: what was there before is kept, and so is what is undone.
@@ -117,14 +118,20 @@ As git's, where git has a word for it.
 
 - It shows all of it in one list, and asks once. Heel, which was co-herdr before, the skill for Claude Code and links have a question each, right after that.
 - What is there stays: a file is only started where there is none. `~/.zshrc` gets one section. If it's a link or in a folder that is one, has a second name, is read only, or belongs to the person's own chezmoi, `one` leaves it alone and shows the lines.
-- Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there. 
+- Only what is missing gets installed, with Homebrew. A tool that came in another way counts as there.
+- **Decided by the user: only the defaults at once, all else later.** "Also why is one terminal takes so long to setup? Maybe we install a handful themes and feaults and rest is downloaded on the go or something idk how big this is", and then: "Yeah maybe get defaults first and anything can be downloaded later on".
+  - At once: what the terminal is made of, and what our shell settings use in most commands. Later: gh, lazygit, btop, fastfetch, tmux, tldr, dust, lazydocker and mise, each when someone first types its name, after a yes. Nothing is installed in the background.
+  - **Decided by the user: the command line tools of Omarchy too.** "The terminal should also come 2ith starship basically whatever omarchy has" (2026-12-31). starship was there, and the prompt stays the one of the bash model. tldr, dust, lazydocker and mise joined the later ones, as they cost nothing until someone uses them. Omarchy itself has dropped dust and lazydocker in 2026. Nothing for its desktop, no Docker, no compilers and languages.
+  - What a person picks or has in their own `tools` comes at once. So does gh with Heel, which needs it.
+  - Homebrew's git isn't installed any more: Apple's is there by then, and does all that is needed. It was 25 MB of the downloads. Who has Homebrew's keeps it.
+  - The themes are part of `one`, and of the fonts only the picked one was ever downloaded, so there was nothing to save.
 - **Decided by the user: a new Mac with nothing on it gets there too.** Without Homebrew, `one init` says what it is, that its installer asks for the Mac's password and gets Apple's command line tools, and that this takes minutes. After a yes it runs Homebrew's official installer, which asks its own questions, and goes on in the same run. Never as root, and never without a person at a terminal. (No command that writes runs as root: its files would lock the person out.) After a no it does all that works without it, and says what is missing.
 - git comes with those command line tools. Without it, `one init` offers them on their own too, and no command runs the `git` of a new Mac, which only opens a window.
 - Homebrew's installer has stopped taking Intel Macs (seen 2026-12-28). There `one` uses a Homebrew that is there already, and else says so and does the rest.
 - Where herdr's config or `~/.config/nvim` is a link, it asks whether to put a copy in its place, so that it can sync. What the link leads to stays as it is. A git repo of its own is left alone.
 - Heel has its own installer, so `one init` says what that changes.
 - It can be stopped anywhere, and run again.
-- `~/.local/state/one/undo` says what it did, and how to undo each part. `one terminal` adds to it.
+- `~/.local/state/one/undo` says what it did, and how to undo each part. `one terminal` and `one tools` add to it.
 
 ## Parts
 

@@ -14,6 +14,7 @@ sudo mkdir -p "$away/home" "$away/bin" "$away/paths.d" "$away/apps"
 sudo chown -R "$USER" "$away"
 
 sudo mv /opt/homebrew "$away/homebrew"
+rm -rf "$HOME/Library/Caches/Homebrew"
 sudo find /usr/local/bin -mindepth 1 -maxdepth 1 -exec mv {} "$away/bin/" \;
 # 10-cryptex is macOS's own.
 sudo find /etc/paths.d -mindepth 1 ! -name 10-cryptex -exec mv {} "$away/paths.d/" \;

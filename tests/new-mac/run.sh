@@ -2,7 +2,8 @@
 # What someone with a new Mac goes through, for real: Homebrew, Terminal, herdr, Neovim, and all of
 # it taken away again. Only for a machine that is thrown away: .github/workflows/new-mac.yml.
 #
-#   run.sh <one> <folder>    the program, and where the texts and pictures go
+#   run.sh <one> <folder> [init]    the program, and where the texts and pictures go. With init, only
+#                                   up to the end of `one init`: times.txt says what took how long
 #
 # It goes on after something that fails, so that one run says as much as it can. The pictures are
 # worth a look also if all is well: nothing here can tell if something looks odd.
@@ -104,6 +105,13 @@ person() {
   shift 2
   start_window "$name" - "$here/person.exp" "$out/$name.log" "$seconds" "$@"
   wait_window "$name" 1500
+}
+# with_times <log>: each line that Homebrew and `one` begin something with, and the second it came in
+with_times() {
+  : >"$1"
+  tail -f "$1" | perl -MTime::HiRes=time -ne 'BEGIN { $| = 1; $start = time }
+    s/\e\[[0-9;?]*[a-zA-Z]//g; s/.*\r(?!\n)//;
+    printf "%6.1f  %s", time - $start, $_ if /^(==>|\xf0\x9f\x8d\xba|\S.*\?|Done|[a-z]+ {2,})/ || /was successfully installed/'
 }
 # What was on the screen, without the codes for colors and the cursor
 plain() {
@@ -213,9 +221,11 @@ defaults export com.apple.Terminal - >"$out/terminal-before.plist"
 say "macOS $(sw_vers -productVersion), Terminal's profile: $before"
 
 flow "one init, on a Mac without Homebrew"
+with_times "$out/init.log" >"$out/times.txt" &
 start=$SECONDS
 person init 600 answer "$one" init
 say "it took $((SECONDS - start)) seconds"
+pkill -f "tail -f $out/init.log"
 check "one init gets to its end" shows init "Done. Go on in Ghostty, which has it all."
 # The window that asks is the first one.
 check "its window is in front" window_shows init-front 2 "Done. Go on in Ghostty"
@@ -224,11 +234,26 @@ check "the one that Terminal opened has the prompt" window_shows init-opened 4 "
 PATH=${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH
 check "Terminal's settings have the theme" has_profile "One Tokyo Night"
 check "nothing is missing" has_all_tools
+check "the plan says what comes later" shows init "  later      gh, lazygit, btop, fastfetch, tmux, tldr, dust, lazydocker, mise."
 check "Ghostty is there" test -d /Applications/Ghostty.app
 check "Ghostty is the choice" grep -x ghostty "$HOME/.config/one/terminal-app"
 check "Heel is there" test -x "$HOME/.local/bin/heel"
 defaults export com.apple.Terminal - >"$out/terminal-after.plist"
 cp "$HOME/.local/state/one/undo" "$out/undo.txt"
+
+finish() {
+  local log name
+  for log in "$out"/*.log; do
+    name=$(basename "$log" .log)
+    plain "$name" >"$out/$name.txt"
+  done
+  say "" "$failed failed"
+  ((failed == 0))
+}
+if [[ ${3-} == init ]]; then
+  finish
+  exit
+fi
 
 flow "a new window"
 # All up to the flow with Ghostty is for whoever stays with Apple's Terminal.
@@ -251,6 +276,21 @@ check "no command is missing" shows_no day "command not found"
 check "z finds the folder" shows day "$HOME/code/hello"
 check "new windows have nord" window_has "One Nord"
 check "nobody is told again to go back to a profile of their own" shows_no day "a profile of your own"
+
+flow "the first btop, and then all that comes later"
+check "btop isn't here yet" bash -c '! command -v btop'
+# It runs until someone quits it.
+{
+  until_true 120 pgrep -x btop >/dev/null
+  sleep 4
+  picture later-btop
+  pkill -x btop
+} &
+person later 120 type 'btop' 'one status #picture' 'one tools' 'lazygit --version' 'one status #picture'
+check "btop asks first" shows later "btop isn't here yet: about 1 MB, with Homebrew. Install it now?"
+check "the others are still to come" shows later "later    lazygit, fastfetch, tmux, tldr, dust, lazydocker, mise: once you type their name"
+check "one tools gets them all" bash -c "'$one' status --json | grep -F '\"later_tools\":[]'"
+check "no command is missing" shows_no later "command not found"
 
 flow "Neovim"
 start=$SECONDS
@@ -486,9 +526,4 @@ listing >"$out/home-after.txt"
 diff "$out/home-before.txt" "$out/home-after.txt" | grep '^[<>]' >"$out/home-left.txt"
 say "still in the home folder: see home-left.txt, $(grep -c '' "$out/home-left.txt") lines"
 
-for log in "$out"/*.log; do
-  name=$(basename "$log" .log)
-  plain "$name" >"$out/$name.txt"
-done
-say "" "$failed failed"
-((failed == 0))
+finish

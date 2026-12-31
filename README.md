@@ -27,7 +27,8 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 
 ## What you get
 
-- **The tools**: Ghostty for the windows, herdr, Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd, lazygit, btop, tmux and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
+- **The tools**: Ghostty for the windows, herdr, Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
+- **More when you want it**: lazygit, btop, tmux, fastfetch, gh, tldr, dust, lazydocker and mise come when you first type their name. It asks, installs the tool, and runs it. So a new Mac is ready sooner.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
 - **One theme for everything**, switched with one command. The font, the text size, the prompt, the editor and the terminal app too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
@@ -76,6 +77,7 @@ It does nothing that the commands below don't do, and says which one it is.
 | `one prompt` | lists the looks of the prompt. `one prompt blocks` switches to one |
 | `one editor` | lists the editors. `one editor helix` switches to one |
 | `one terminal` | lists the terminal apps. `one terminal ghostty` switches to Ghostty |
+| `one tools` | gets all the tools at once that else come when you first type their name, such as before you go offline |
 | `one diff` | shows what you changed here |
 | `one push` | shows that, asks, and sends it to your other Macs |
 | `one pull` | shows what is new from them, asks, and gets it |
@@ -176,7 +178,7 @@ Without a repo, nothing leaves it. With one, only what you changed or added goes
 
 - `one back` undoes the last change to your settings, and again the one before it.
 - What `one` replaces, it first copies to `~/.local/state/one/kept/`.
-- `~/.local/state/one/undo` lists what `one init`, `one editor` and `one terminal` did on this Mac, and how to undo each part.
+- `~/.local/state/one/undo` lists what `one init`, `one tools`, `one editor` and `one terminal` did on this Mac, and how to undo each part.
 
 ## Good to know
 
