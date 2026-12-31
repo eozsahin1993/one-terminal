@@ -47,6 +47,8 @@ one editor shared   goes back to the editor of all your machines
 one terminal        lists the apps that your windows can be in: Apple's Terminal or Ghostty
 one terminal <terminal>  switches to it, on this machine only. Installs it first if it isn't here
 one terminal shared  goes back to the one of all your machines
+one tools           gets the tools that else come when you first type their name. It asks first
+one tools <tool>    only this one: gh, lazygit, btop, fastfetch or tmux
 one status --json   the same as one status, for scripts and agents
 one theme --json    the same as one theme, for scripts and agents
 one font --json     the same as one font, with the size
@@ -138,6 +140,9 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
         ["terminal", "--json"] => print(&parts_json(&[&TERMINAL], &setup()?)?)?,
         ["terminal", name] => return swap(&TERMINAL, name),
 
+        ["tools"] => return tools(None),
+        ["tools", name] if !name.starts_with('-') => return tools(Some(name)),
+
         [] => open_menu()?,
         ["help" | "-h" | "--help"] => print(HELP)?,
         ["-V" | "--version"] => print(concat!("one ", env!("CARGO_PKG_VERSION"), "\n"))?,
@@ -175,6 +180,16 @@ fn swap(part: &Part, name: &str) -> io::Result<ExitCode> {
     let switched = sync(|syncing| syncing.swap(part, &mut Typing, name))?;
     print(&switched.to_string())?;
     Ok(if switched.all_well() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// The shell goes by the code: it runs the tool after that.
+fn tools(name: Option<&str>) -> io::Result<ExitCode> {
+    let are_here = sync(|syncing| syncing.get_tools(&mut Typing, name))?;
+    Ok(if are_here {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

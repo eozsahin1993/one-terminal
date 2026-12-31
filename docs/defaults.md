@@ -76,6 +76,21 @@ Which of them sync, and which stay on each machine: "What syncs by itself" in [d
 
 The font is JetBrains Mono, as in the bash model, with the icons of Nerd Fonts, and its size is the one that Terminal has already. `one font` has 19 more. Only the one that is picked gets installed.
 
+## What comes later
+
+`gh`, `lazygit`, `btop`, `fastfetch` and `tmux` aren't installed by `one init`. Their settings are there from the start, and each tool comes when someone first types its name, or a short command for it such as `lg` or `t`:
+
+```
+~ ❯ btop
+btop isn't here yet: about 1 MB, with Homebrew. Install it now? [y/n]
+```
+
+- After a yes it gets installed, and then runs as it was typed. After a no, nothing happens, and the next time asks again.
+- Only in a terminal where someone can answer. In a script, a pipe or `$(…)`, zsh says `command not found`, as always.
+- Whoever has a `command_not_found_handler` of their own keeps it. Then `one tools btop` does the same.
+- `one tools` gets all of them at once.
+- A tool that is in `~/.config/one/tools` isn't one of these: it comes with `one init` or `one pull`. `gh` comes with Heel, whose skills run it by themselves.
+
 ## What is left out
 
 | | Why |

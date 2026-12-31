@@ -244,7 +244,7 @@ fn json_without_a_setup() {
          \"editor\":\"lazyvim\",\"own_editor\":null,\"shared_editor\":null,\
          \"terminal\":\"apple\",\"own_terminal\":null,\"shared_terminal\":null,\
          \"missing_tools\":[\"fzf\"],\
-         \"old_defaults\":false,\"syncs\":false,\"changed\":null,\"server\":null,\"version\":null,\
+         \"later_tools\":[],\"old_defaults\":false,\"syncs\":false,\"changed\":null,\"server\":null,\"version\":null,\
          \"to_get\":null,\"to_send\":null}\n"
     );
 }

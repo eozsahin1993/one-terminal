@@ -6,6 +6,7 @@
 #
 # The log gets all that is on the screen. Before each answer, and after each line that ends in
 # " #picture", it waits for run.sh to take a picture. <seconds> is how long nothing may happen.
+# What a line asks gets a yes too.
 set log [lindex $argv 0]
 set timeout [lindex $argv 1]
 set mode [lindex $argv 2]
@@ -49,6 +50,7 @@ spawn -noecho /bin/zsh -l
 foreach line $rest {
   expect {
     -re $ready {}
+    -re {\[y/n\] $} { picture; send "y\r"; exp_continue }
     timeout { picture; gone "no prompt for $timeout seconds" }
     eof { gone "the shell ended" }
   }
@@ -59,6 +61,7 @@ foreach line $rest {
 }
 expect {
   -re $ready {}
+  -re {\[y/n\] $} { picture; send "y\r"; exp_continue }
   timeout { picture; gone "no prompt for $timeout seconds" }
   eof { exit 0 }
 }

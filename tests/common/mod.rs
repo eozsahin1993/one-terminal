@@ -13,7 +13,6 @@ use one_terminal::core::{Editor, Setup};
 
 /// The tools that come with `one`, as Homebrew has them.
 const HOMEBREW: &[&str] = &[
-    "opt/git",
     "opt/chezmoi",
     "opt/gh",
     "opt/herdr",
@@ -574,6 +573,21 @@ impl Machine {
         let mut script = Command::new("/usr/bin/script");
         script
             .args(["-q", "/dev/null", "/bin/sh", "-c", &line])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        self.clean(&mut script)
+            .env("TERM", "xterm-256color")
+            .spawn()
+            .unwrap()
+    }
+
+    /// Runs a line in an interactive zsh in a terminal, with `one` on its PATH. Still running.
+    pub fn zsh_in_terminal(&self, line: &str) -> Child {
+        let link = self.root.join("bin/one");
+        let _ = symlink(env!("CARGO_BIN_EXE_one"), link);
+        let mut script = Command::new("/usr/bin/script");
+        script
+            .args(["-q", "/dev/null", "zsh", "-i", "-c", line])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
         self.clean(&mut script)

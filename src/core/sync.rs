@@ -28,7 +28,7 @@ use super::list::{self, List, Who};
 use super::look::{Look, everyones, show};
 use super::merge::{Merged, merge};
 use super::part::{EDITOR, PARTS, Part, TERMINAL, THEME};
-use super::setup::{HEEL, entries, is_base};
+use super::setup::{HEEL, entries, is_base, is_known};
 use super::{App, Editor, Setup, System, chezmoi, defaults, first_version, keys, place, plain};
 
 pub const BASE: &str = "refs/one/base";
@@ -680,7 +680,7 @@ impl Syncing<'_> {
             Some(files) => Ok(part.chosen_in(files)),
             None => Ok(self.setup.choice(part)?.shared),
         };
-        for tool in self.setup.tools_with(shared, own)? {
+        for tool in self.setup.tools_with(self.system, shared, own)? {
             if self.system.has(&tool) {
                 continue;
             } else if tool == HEEL {
@@ -698,19 +698,31 @@ impl Syncing<'_> {
         person: &mut dyn Person,
         tools: &[String],
     ) -> io::Result<Vec<String>> {
+        let left = |tools: &[String]| -> Vec<String> {
+            let left = tools.iter().filter(|tool| !self.system.has(tool));
+            left.cloned().collect()
+        };
         // The person's own apart: a name that is wrong would stop all others too.
-        let (base, own): (Vec<String>, Vec<String>) =
-            tools.iter().cloned().partition(|tool| is_base(tool));
-        let mut rounds = vec![base];
+        let (known, own): (Vec<String>, Vec<String>) =
+            tools.iter().cloned().partition(|tool| is_known(tool));
+        let (base, picked): (Vec<String>, Vec<String>) =
+            known.iter().cloned().partition(|tool| is_base(tool));
+        // All in one go, as their downloads then run side by side.
+        let mut rounds = vec![known];
+        if !picked.is_empty() {
+            // Again without the picked editor and terminal app, if one of those stopped the rest.
+            rounds.push(base);
+        }
         rounds.extend(own.into_iter().map(|tool| vec![tool]));
-        for round in rounds.iter().filter(|round| !round.is_empty()) {
-            if let Err(error) = self.system.install(round) {
+        for round in rounds {
+            let round = left(&round);
+            if !round.is_empty()
+                && let Err(error) = self.system.install(&round)
+            {
                 person.say(&format!("{error}\n"))?;
             }
         }
-        let mut left = tools.to_vec();
-        left.retain(|tool| !self.system.has(tool));
-        Ok(left)
+        Ok(left(tools))
     }
 
     /// Sends what was changed here, on top of the newest setup.

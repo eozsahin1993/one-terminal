@@ -20,7 +20,7 @@ use super::git::{Git, Public, SERVER};
 use super::look::switch;
 use super::part::{APPLES, Choice, EDITOR, PARTS, Part, SHARED, TERMINAL, THEME};
 use super::plain;
-use super::setup::{HEEL, entries};
+use super::setup::{HEEL, HEEL_NEEDS, entries};
 use super::sync::{Answer, BASE, Incoming, Missing, Person, Syncing, Yes, at, write_whole};
 use super::zshrc::{self, Zshrc};
 use super::{App, Editor, Need, Setup};
@@ -86,6 +86,8 @@ struct Plan {
     missing: Missing,
     /// Missing too, but can't be installed: the person said no to what that needs.
     later: Vec<String>,
+    /// Those that only come once they're used.
+    once_used: Vec<String>,
     ours: bool,
     starts: Vec<&'static Start>,
     /// Ours still, but as an older version had them.
@@ -294,6 +296,9 @@ impl Syncing<'_> {
         // All questions come first, so that nobody has to wait for the next one.
         if plan.missing.co_herdr {
             plan.co_herdr = person.ask(&self.about_co_herdr())?;
+            if plan.co_herdr && self.can_get_heels_need() {
+                plan.missing.tools.push(HEEL_NEEDS.to_string());
+            }
         }
         if self.can_link_skill() {
             plan.skill = person.ask(&format!(
@@ -491,7 +496,7 @@ impl Syncing<'_> {
                 self.short(zshrc)
             )));
         }
-        let (own, comes) = match repo {
+        let (own, comes): (Vec<String>, _) = match repo {
             Repo::Setup(found, _) => (found.tools(), Some(found.files())),
             _ => {
                 let tools = fs::read_to_string(setup.folder.join("tools"));
@@ -500,7 +505,9 @@ impl Syncing<'_> {
                 (tools, None)
             }
         };
+        let mut once_used = setup.later_tools(self.system, &own);
         let mut missing = self.missing(own, comes.as_ref())?;
+        once_used.retain(|tool| !missing.tools.contains(tool));
         let editor = match (setup.choice(&EDITOR)?, &comes) {
             (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
             (choice, _) => choice.now().map(String::from),
@@ -521,6 +528,7 @@ impl Syncing<'_> {
         let mut later = Vec::new();
         if self.system.no_installer().is_some() {
             later = std::mem::take(&mut missing.tools);
+            once_used.clear();
         }
         let needs = self.system.no_git().is_some() || !self.system.has("herdr");
         if missing.co_herdr && needs && (self.system.no_git().is_some() || !later.is_empty()) {
@@ -603,6 +611,7 @@ impl Syncing<'_> {
             first,
             missing,
             later,
+            once_used,
             ours: !defaults::has_ours(setup),
             starts,
             outdated: self.outdated()?.iter().map(|file| file.path).collect(),
@@ -634,6 +643,16 @@ impl Syncing<'_> {
                     "{}, with {}",
                     visible(&plan.missing.tools.join(", ")),
                     self.system.installer()
+                ),
+            );
+        }
+        if !plan.once_used.is_empty() {
+            line(
+                "later",
+                &format!(
+                    "{}. Each comes when you first type its name, and asks before that. To have all of \
+                     them now: one tools",
+                    plan.once_used.join(", ")
                 ),
             );
         }
@@ -1075,6 +1094,11 @@ impl Syncing<'_> {
         ))
     }
 
+    /// Heel is to come, and what it needs isn't here.
+    fn can_get_heels_need(&self) -> bool {
+        self.system.no_installer().is_none() && !self.system.has(HEEL_NEEDS)
+    }
+
     fn about_co_herdr(&self) -> String {
         format!(
             "\nHeel, co-herdr before, has Claude Code sessions work as a team in herdr. {} doesn't have \
@@ -1086,9 +1110,14 @@ impl Syncing<'_> {
              ~/.claude/               links to its skills and colors, and herdr's own skill. What is in the\n                           \
              way is kept, as <name>.before-heel\n  \
              ~/.claude/settings.json  a hook that tells herdr what Claude is doing. A copy is kept\n\
-             Install Heel?",
+             {}Install Heel?",
             self.system.installer(),
-            self.short(&self.heels_folder().0)
+            self.short(&self.heels_folder().0),
+            if self.can_get_heels_need() {
+                format!("It needs {HEEL_NEEDS}, which comes with it then.\n")
+            } else {
+                String::new()
+            }
         )
     }
 
@@ -1486,7 +1515,7 @@ fn no_repo(origin: &str) -> String {
             + "`one` uses the login that git has on this machine, and asks for none itself";
     }
     let login = if origin.starts_with("http") {
-        "gh auth login, and say yes to using it for git. `one init` alone installs gh.\n    \
+        "gh auth login, and say yes to using it for git. If gh isn't here: one tools gh\n    \
          Or with an SSH key that GitHub knows: one init --ssh <name>"
     } else {
         "GitHub has to know this machine's SSH key: https://github.com/settings/keys"

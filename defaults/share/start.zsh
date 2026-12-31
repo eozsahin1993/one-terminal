@@ -165,6 +165,26 @@ if [[ -t 0 && -o zle && $TERM != dumb ]]; then
     done
   fi
 
+  # A tool that comes when it's first used: `one` asks, installs it, and then it runs. Where nobody can
+  # answer, such as in a script or a pipe, it fails as always.
+  if (( ! $+functions[command_not_found_handler] )); then
+    function command_not_found_handler {
+      emulate -L zsh
+      # src/core/setup.rs has the same list
+      if [[ $1 == (gh|lazygit|btop|fastfetch|tmux) && -o interactive && -t 0 && -t 1 && -t 2 ]] &&
+        (( $+commands[one] )); then
+        command one tools $1 || return 127
+        rehash
+        if (( $+commands[$1] )); then
+          command "$@"
+          return
+        fi
+      fi
+      print -ru2 -- "zsh: command not found: $1"
+      return 127
+    }
+  fi
+
   # Only in place of a prompt that nobody chose: zsh's and macOS's
   if [[ $PROMPT$RPROMPT == ('%m%# '|'%n@%m %1~ %# ') ]] && (( ! $+functions[p10k] )); then
     name=$PROMPT2
@@ -208,7 +228,7 @@ _one_short gcam 'git commit -a -m'
 _one_short gcad 'git commit -a --amend'
 _one_short lg lazygit
 _one_short d docker
-_one_short t 'tmux attach || tmux new -s Work'
+_one_short t 'tmux attach || (( $? == 127 )) || tmux new -s Work'  # 127: it isn't here
 _one_short h herdr
 
 # Agents, each as it starts by itself, and herdr tabs with your editor, an agent and a shell

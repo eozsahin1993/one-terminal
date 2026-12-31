@@ -35,9 +35,10 @@ fn status_on_a_pretend_system() {
         &machine.setup.folder.join("tools"),
         "bat\ngit\nhtop\nwget\n",
     );
+    let nothing = Pretend { installed: vec![] };
     // All that comes with `one`, and one of the person's own.
     let system = Pretend {
-        installed: (machine.setup.tools().unwrap().into_iter())
+        installed: (machine.setup.tools(&nothing).unwrap().into_iter())
             .filter(|tool| tool != "htop")
             .map(|tool| format!("pretend-{tool}"))
             .collect(),
@@ -45,7 +46,9 @@ fn status_on_a_pretend_system() {
     let status = status(&machine.setup, &system, &[]).unwrap();
     let (part, theme) = &status.choices[0];
     assert_eq!((*part, theme.now()), (&THEME, Some("nord")));
-    assert_eq!(status.missing_tools, ["htop"]);
+    // Heel is there, and needs gh.
+    assert_eq!(status.missing_tools, ["gh", "htop"]);
+    assert_eq!(status.later_tools, [""; 0], "it isn't set up yet");
     assert_eq!(status.sync, Sync::Off);
 }
 

@@ -154,10 +154,24 @@ fn a_new_machine() {
         "{status}"
     );
     let calls = machine.calls();
-    // Ghostty apart: if that fails, all others are there.
-    let installs = calls.iter().filter(|call| call.starts_with("brew "));
-    let installs: Vec<bool> = installs.map(|call| call.ends_with(" ghostty")).collect();
-    assert_eq!(installs, [false, true], "{calls:?}");
+    // All in one go, and Heel's gh with it. The rest waits.
+    let installs: Vec<&String> = calls.iter().filter(|c| c.starts_with("brew ")).collect();
+    assert_eq!(
+        installs,
+        [
+            "brew install chezmoi herdr starship eza zoxide fzf bat fd ripgrep jq \
+          font-jetbrains-mono-nerd-font neovim tree-sitter-cli ghostty gh"
+        ]
+    );
+    assert!(
+        shown.contains("  later      gh, lazygit, btop, fastfetch, tmux. Each comes when"),
+        "{shown}"
+    );
+    assert!(
+        status.contains("\nlater    lazygit, btop, fastfetch, tmux: once you type their name"),
+        "{status}"
+    );
+    assert!(machine.home(".config/btop/btop.conf").exists());
     assert_eq!(machine.zsh("whence -w ll", true), "ll: function\n");
 
     // What Neovim makes by itself too, but nothing that was there before.
@@ -867,7 +881,7 @@ fn a_no_to_homebrew_and_git() {
         "{shown}"
     );
     assert!(
-        shown.contains("Done, but for what isn't installed: git, chezmoi, "),
+        shown.contains("Done, but for what isn't installed: chezmoi, "),
         "{shown}"
     );
     assert!(shown.contains(", heel"), "{shown}");
@@ -973,7 +987,7 @@ fn git_that_is_gone_is_said_in_plain_words() {
     // No, and then yes in the same way as on a new Mac.
     assert!(stopped(&machine, &[], "n\n").contains("git isn't here"));
     let shown = init(&machine, &[], "y\ny\nn\n");
-    assert!(shown.contains("installs   git, with Homebrew"), "{shown}");
+    assert!(!shown.contains("installs   git"), "{shown}");
     assert!(machine.status().ends_with("version  up to date\n"));
 }
 

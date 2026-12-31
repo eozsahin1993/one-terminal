@@ -3,34 +3,35 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use super::part::{Choice, PARTS, Part};
-use super::{Editor, Font, defaults};
+use super::{Editor, Font, System, defaults};
 
 /// The one tool with an installer of its own.
 pub(super) const HEEL: &str = "heel";
 /// What it was called before. Someone's own `tools` may still say so.
 const HEEL_BEFORE: &str = "co-herdr";
 
-/// The tools that come with `one`, by their plain names, next to those that a choice brings: the
-/// font, the editor and the terminal app. A person's own are in their setup.
+/// The tools that each machine has from the start, by their plain names, next to those that a choice
+/// brings: the font, the editor and the terminal app. A person's own are in their setup.
 const BASE_TOOLS: &[&str] = &[
-    "git",
-    "chezmoi",
-    "gh",
-    "herdr",
-    HEEL,
-    "starship",
-    "eza",
-    "zoxide",
-    "fzf",
-    "bat",
-    "fd",
-    "ripgrep",
-    "jq",
-    "lazygit",
-    "btop",
-    "fastfetch",
-    "tmux",
+    "chezmoi", "herdr", HEEL, "starship", "eza", "zoxide", "fzf", "bat", "fd", "ripgrep", "jq",
 ];
+
+/// Those that come with `one` too, but only once someone types their name, so that a new machine is
+/// ready sooner. With about how many megabytes each is to download, as of December 2026, with what it
+/// needs. start.zsh has the same list.
+pub const LATER_TOOLS: &[(&str, u32)] = &[
+    (HEEL_NEEDS, 14),
+    ("lazygit", 8),
+    ("btop", 1),
+    ("fastfetch", 1),
+    ("tmux", 5),
+];
+
+/// Heel's skills run it by themselves, so where Heel is, it's there from the start.
+pub(super) const HEEL_NEEDS: &str = "gh";
+
+/// Was one of ours. The one of Apple's command line tools does all that `one` and its tools need.
+const GIT: &str = "git";
 
 /// Where the settings are on this machine.
 ///
@@ -121,14 +122,23 @@ impl Setup {
     }
 
     /// The tools that belong on this machine: those of `one`, of what is chosen, then the person's own.
-    pub fn tools(&self) -> io::Result<Vec<String>> {
+    pub fn tools(&self, system: &dyn System) -> io::Result<Vec<String>> {
         let own = lines(&self.folder.join("tools"))?;
-        self.tools_with(|part| Ok(self.choice(part)?.shared), own)
+        self.tools_with(system, |part| Ok(self.choice(part)?.shared), own)
+    }
+
+    /// Those that come once they're used, and aren't here yet. `tools`: what belongs here at once.
+    pub(super) fn later_tools(&self, system: &dyn System, tools: &[String]) -> Vec<String> {
+        let later = LATER_TOOLS.iter().map(|(tool, _)| tool.to_string());
+        later
+            .filter(|tool| !tools.contains(tool) && !system.has(tool))
+            .collect()
     }
 
     /// The same for a setup that isn't here yet: what it has chosen for all machines, and its own.
     pub fn tools_with(
         &self,
+        system: &dyn System,
         shared: impl Fn(&Part) -> io::Result<Option<String>>,
         own: Vec<String>,
     ) -> io::Result<Vec<String>> {
@@ -140,6 +150,9 @@ impl Setup {
             };
             tools.extend(part.tools(name.as_deref()).into_iter().map(String::from));
         }
+        if system.has(HEEL) {
+            tools.push(HEEL_NEEDS.to_string());
+        }
         for tool in own {
             if !tools.contains(&tool) && tool != HEEL_BEFORE {
                 tools.push(tool);
@@ -149,11 +162,20 @@ impl Setup {
     }
 }
 
-/// Does it come with `one`?
+/// Does it come with `one`, or did it?
 pub fn is_base(tool: &str) -> bool {
     BASE_TOOLS.contains(&tool)
+        || LATER_TOOLS.iter().any(|(later, _)| *later == tool)
+        || tool == GIT
         || Font::of(tool).is_some()
         || Editor::chosen(None).tools.contains(&tool)
+}
+
+/// Does `one` name it itself, so that the name is right?
+pub(super) fn is_known(tool: &str) -> bool {
+    let brings = |part: &&Part, name: &String| part.tools(Some(name)).contains(&tool);
+    let brought = |part: &&Part| part.names().iter().any(|name| brings(part, name));
+    is_base(tool) || PARTS.iter().any(brought)
 }
 
 /// The lines of a file, without comments and empty ones. None if there is no such file.

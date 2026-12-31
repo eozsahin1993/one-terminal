@@ -13,6 +13,8 @@ pub struct Status {
     /// What is chosen of each part.
     pub choices: Vec<(&'static Part, Choice)>,
     pub missing_tools: Vec<String>,
+    /// Those that come once someone types their name.
+    pub later_tools: Vec<String>,
     /// The settings that come with `one` are here as another version of it has them.
     pub old_defaults: bool,
     pub sync: Sync,
@@ -52,12 +54,18 @@ pub fn last_known(setup: &Setup, system: &dyn System, apps: &[&dyn App]) -> io::
 }
 
 fn look(setup: &Setup, system: &dyn System, apps: &[&dyn App], ask: bool) -> io::Result<Status> {
-    let mut missing_tools = setup.tools()?;
+    let mut missing_tools = setup.tools(system)?;
+    let mut later_tools = setup.later_tools(system, &missing_tools);
+    if !setup.is_set_up() {
+        // The shell doesn't know of them yet.
+        later_tools.clear();
+    }
     missing_tools.retain(|tool| !system.has(tool));
     let choices = PARTS.map(|part| Ok((part, setup.choice(part)?)));
     Ok(Status {
         choices: choices.into_iter().collect::<io::Result<_>>()?,
         missing_tools,
+        later_tools,
         old_defaults: setup.is_set_up() && !defaults::has_ours(setup),
         sync: sync(setup, system, apps, ask)?,
     })
@@ -130,12 +138,14 @@ impl Status {
             _ => (null(), null()),
         };
         let missing = self.missing_tools.iter().map(String::as_str);
+        let later = self.later_tools.iter().map(String::as_str);
         let choices = self.choices.iter();
         let mut status: Vec<(String, String)> = choices
             .flat_map(|(part, choice)| part.json(choice))
             .collect();
         let rest = [
             ("missing_tools", json::array(missing)),
+            ("later_tools", json::array(later)),
             ("old_defaults", self.old_defaults.to_string()),
             ("syncs", (self.sync != Sync::Off).to_string()),
             ("changed", changed),
@@ -179,6 +189,13 @@ impl fmt::Display for Status {
                 Sync::On { .. } => "one pull",
             };
             writeln!(f, "tools    missing: {missing}  ({hint})")?;
+        }
+        if !self.later_tools.is_empty() {
+            let later = self.later_tools.join(", ");
+            writeln!(
+                f,
+                "later    {later}: once you type their name  (all now: one tools)"
+            )?;
         }
         if self.old_defaults {
             let command = if self.sync == Sync::Off {
