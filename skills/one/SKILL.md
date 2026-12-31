@@ -65,7 +65,7 @@ It is up to date if `server` is `reached`, `version` is `compared`, `to_get` and
 - `server` is `wants-login`, `not-found` or `not-reached`: nobody can tell now, and the numbers are from the last time. Say that, not "up to date".
 - `version` is anything but `compared`: it can't be compared, and the word says why.
 - `missing_tools`: `one pull` installs them, or `one init` if `syncs` is false. `heel`, co-herdr before, always comes with `one init`.
-- `later_tools`: these come with `one` too, but only once the person types their name in a terminal, and says yes. That is no fault. In your shell they are just not found: ask the person before you install one that you need, with `brew install <tool>`.
+- `later_tools`: these come with `one` too, but only once the person types their name in a terminal, and says yes. That is no fault. In your shell they are just not found: ask the person before you install one that you need, with `brew install <tool>`. `tldr` is called `tlrc` there.
 - `old_defaults`: `one` was updated, and the settings that come with it weren't yet. `one pull` does that, or `one init` if `syncs` is false.
 - `changed`: files that were changed here and not sent. `to_send` is how many.
 - `own_theme`, `own_font`, `own_font_size`, `own_prompt`, `own_editor`, `own_terminal`: a choice for this machine only. That is no fault.

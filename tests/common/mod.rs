@@ -30,6 +30,10 @@ const HOMEBREW: &[&str] = &[
     "opt/btop",
     "opt/fastfetch",
     "opt/tmux",
+    "opt/tlrc",
+    "opt/dust",
+    "opt/lazydocker",
+    "opt/mise",
     "Caskroom/font-jetbrains-mono-nerd-font",
 ];
 
@@ -75,7 +79,8 @@ const STAND_INS: &[(&str, &str)] = &[
             touch "$HOME/Library/Fonts/$file"
           fi
           mkdir -p "$ROOT/homebrew/$kind/${tool##*/}" "$ROOT/homebrew/bin"
-          [ ! -e "$ROOT/cellar/$tool" ] || mv "$ROOT/cellar/$tool" "$ROOT/homebrew/bin/$tool"
+          case $tool in tlrc) program=tldr ;; *) program=$tool ;; esac
+          [ ! -e "$ROOT/cellar/$program" ] || mv "$ROOT/cellar/$program" "$ROOT/homebrew/bin/$program"
         done"#,
     ),
     // The real one would read the real settings: it doesn't go by HOME.

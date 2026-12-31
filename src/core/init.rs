@@ -505,9 +505,10 @@ impl Syncing<'_> {
                 (tools, None)
             }
         };
-        let mut once_used = setup.later_tools(self.system, &own);
+        let mut at_once = own.clone();
         let mut missing = self.missing(own, comes.as_ref())?;
-        once_used.retain(|tool| !missing.tools.contains(tool));
+        at_once.extend(missing.tools.iter().cloned());
+        let mut once_used = setup.later_tools(self.system, &at_once);
         let editor = match (setup.choice(&EDITOR)?, &comes) {
             (Choice { own: None, .. }, Some(comes)) => EDITOR.chosen_in(comes),
             (choice, _) => choice.now().map(String::from),

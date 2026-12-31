@@ -4,34 +4,33 @@
 use std::io;
 
 use super::init::TOOLS_BEGUN;
-use super::setup::LATER_TOOLS;
+use super::setup::{LATER_TOOLS, Later};
 use super::{Person, Syncing, visible};
 
 impl Syncing<'_> {
     /// Installs this one, or all of them, after a yes. Are they here now?
-    pub fn get_tools(&self, person: &mut dyn Person, name: Option<&str>) -> io::Result<bool> {
-        let named = LATER_TOOLS
+    pub fn get_tools(&self, person: &mut dyn Person, command: Option<&str>) -> io::Result<bool> {
+        let named: Vec<&Later> = LATER_TOOLS
             .iter()
-            .filter(|(tool, _)| name.is_none_or(|name| name == *tool));
-        let named: Vec<&(&str, u32)> = named.collect();
+            .filter(|later| command.is_none_or(|command| command == later.command))
+            .collect();
         if named.is_empty() {
-            let all: Vec<&str> = LATER_TOOLS.iter().map(|(tool, _)| *tool).collect();
             return Err(io::Error::other(format!(
                 "`one tools` doesn't have \"{}\", only these: {}",
-                visible(name.unwrap_or_default()),
-                all.join(", ")
+                visible(command.unwrap_or_default()),
+                commands(LATER_TOOLS.iter())
             )));
         }
-        let missing = named.iter().filter(|(tool, _)| !self.system.has(tool));
-        let (missing, sizes): (Vec<&str>, Vec<u32>) = missing.copied().copied().unzip();
-        let names = missing.join(", ");
+        let is_missing = |later: &&&Later| !self.system.has(later.tool);
+        let missing: Vec<&Later> = named.iter().filter(is_missing).copied().collect();
         if missing.is_empty() {
-            person.say(&match name {
-                Some(name) => format!("{name} is here already\n"),
+            person.say(&match command {
+                Some(command) => format!("{command} is here already\n"),
                 None => "all tools are here already\n".to_string(),
             })?;
             return Ok(true);
         }
+        let names = commands(missing.iter().copied());
         if let Some(how) = self.system.no_installer() {
             return Err(io::Error::other(format!("{names}: not here yet. {how}")));
         }
@@ -39,7 +38,7 @@ impl Syncing<'_> {
         if !person.ask(&format!(
             "{names} {} here yet: about {} MB, with {}. Install {} now?",
             if one { "isn't" } else { "aren't" },
-            sizes.iter().sum::<u32>(),
+            missing.iter().map(|later| later.megabytes).sum::<u32>(),
             self.system.installer(),
             if one { "it" } else { "them" }
         ))? {
@@ -49,16 +48,25 @@ impl Syncing<'_> {
         let _lock = self.lock()?;
         // Those of an `one init` that was stopped while it installed.
         self.note_tools()?;
-        self.begin(TOOLS_BEGUN, &missing.join("\n"))?;
-        let missing: Vec<String> = missing.into_iter().map(String::from).collect();
-        let left = self.install(person, &missing)?;
+        let tools: Vec<String> = missing.iter().map(|later| later.tool.to_string()).collect();
+        self.begin(TOOLS_BEGUN, &tools.join("\n"))?;
+        let left = self.install(person, &tools)?;
         self.note_tools()?;
         if left.is_empty() {
             return Ok(true);
         }
         Err(io::Error::other(format!(
             "not installed: {}. To try again: one tools",
-            left.join(", ")
+            commands(
+                named
+                    .into_iter()
+                    .filter(|later| left.iter().any(|tool| tool == later.tool))
+            )
         )))
     }
+}
+
+fn commands<'a>(of: impl Iterator<Item = &'a Later>) -> String {
+    let commands: Vec<&str> = of.map(|later| later.command).collect();
+    commands.join(", ")
 }

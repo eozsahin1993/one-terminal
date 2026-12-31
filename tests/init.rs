@@ -164,11 +164,13 @@ fn a_new_machine() {
         ]
     );
     assert!(
-        shown.contains("  later      gh, lazygit, btop, fastfetch, tmux. Each comes when"),
+        shown.contains(
+            "  later      gh, lazygit, btop, fastfetch, tmux, tldr, dust, lazydocker, mise."
+        ),
         "{shown}"
     );
     assert!(
-        status.contains("\nlater    lazygit, btop, fastfetch, tmux: once you type their name"),
+        status.contains("\nlater    lazygit, btop, fastfetch, tmux, tldr, dust, lazydocker, mise: once you type their name"),
         "{status}"
     );
     assert!(machine.home(".config/btop/btop.conf").exists());

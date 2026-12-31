@@ -78,7 +78,21 @@ The font is JetBrains Mono, as in the bash model, with the icons of Nerd Fonts, 
 
 ## What comes later
 
-`gh`, `lazygit`, `btop`, `fastfetch` and `tmux` aren't installed by `one init`. Their settings are there from the start, and each tool comes when someone first types its name, or a short command for it such as `lg` or `t`:
+These aren't installed by `one init`. Their settings are there from the start, and each tool comes when someone first types its name, or a short command for it such as `lg` or `t`:
+
+| | About | From | What |
+|---|---|---|---|
+| `gh` | 14 MB | model | GitHub |
+| `lazygit` | 8 MB | model, Omarchy | git, on the whole screen |
+| `btop` | 1 MB | model, Omarchy | what the Mac is busy with |
+| `fastfetch` | 1 MB | Omarchy | what Mac it is |
+| `tmux` | 5 MB | Omarchy | panes and sessions |
+| `tldr` | 1 MB | Omarchy | a command in a few examples. Homebrew's `tlrc`, by the people who write the pages: it gets them by itself the first time |
+| `dust` | 1 MB | Omarchy, up to June 2026 | what takes the space on the disk. Omarchy has a window for that now |
+| `lazydocker` | 5 MB | Omarchy, up to October 2026 | Docker, on the whole screen. Docker itself doesn't come with it |
+| `mise` | 117 MB | Omarchy | versions of languages and tools, for each project |
+
+So it looks:
 
 ```
 ~ ❯ btop
@@ -90,6 +104,7 @@ btop isn't here yet: about 1 MB, with Homebrew. Install it now? [y/n]
 - Whoever has a `command_not_found_handler` of their own keeps it. Then `one tools btop` does the same.
 - `one tools` gets all of them at once.
 - A tool that is in `~/.config/one/tools` isn't one of these: it comes with `one init` or `one pull`. `gh` comes with Heel, whose skills run it by themselves.
+- mise only does its work once the shell loads it, which ours does where mise is there, unless `~/.zshrc` has done it already. Right after it was installed, that takes a new window.
 
 ## What is left out
 
@@ -103,7 +118,8 @@ btop isn't here yet: about 1 MB, with Homebrew. Install it now? [y/n]
 | `ca` | starts an agent with all its checks off |
 | `iso2sd`, `format-drive` | Linux disks, and they erase |
 | `rsw` `lsw` `dsw` | need Linux's inotify |
-| `a`, `mup`, `try`, `hds`, mise | tools that don't come with `one` |
+| `a`, `try`, `hds` | tools that don't come with `one` |
+| `mup` | has mise take new versions without the wait that is there for safety |
 | `tdl` `tdlm` `tsl` | tmux's version of `hdl` and the others. `ic` `ix` `icx` use herdr's |
 | the hook that names herdr's tabs by folder | asks herdr at each new folder |
 | git's `defaultBranch = master` | git's own setting decides |
@@ -160,4 +176,4 @@ The bash model has none of the three. The sessions that Heel starts have a setti
 
 ## Time
 
-A new shell takes 47 ms with all of it and 18 ms with nothing, on an M4 Pro: 29 ms more. It would be 49 ms more if fzf, starship and zoxide were asked for their shell lines each time: these are kept in `~/.cache/one/`, until the tool changes.
+A new shell takes 47 ms with all of it and 18 ms with nothing, on an M4 Pro: 29 ms more. It would be 49 ms more if fzf, starship and zoxide were asked for their shell lines each time: these are kept in `~/.cache/one/`, until the tool changes. With mise it's 27 ms more: its lines have the `PATH` of the shell that asks in them, so they can't be kept for another one. Omarchy doesn't keep them either.

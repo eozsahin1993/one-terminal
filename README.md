@@ -28,7 +28,7 @@ The same two lines again update it. To remove it: `cargo uninstall --root ~/.loc
 ## What you get
 
 - **The tools**: Ghostty for the windows, herdr, Neovim with [LazyVim](https://www.lazyvim.org), starship, fzf, zoxide, eza, bat, ripgrep, fd and a few more, and the font JetBrains Mono. Only what is missing gets installed, with Homebrew.
-- **More when you want it**: lazygit, btop, tmux, fastfetch and gh come when you first type their name. It asks, installs the tool, and runs it. So a new Mac is ready sooner.
+- **More when you want it**: lazygit, btop, tmux, fastfetch, gh, tldr, dust, lazydocker and mise come when you first type their name. It asks, installs the tool, and runs it. So a new Mac is ready sooner.
 - **Settings for all of them**, ready to use. Files that you have already stay as they are, and what you set yourself wins. [All of it, and why](docs/defaults.md).
 - **One theme for everything**, switched with one command. The font, the text size, the prompt, the editor and the terminal app too: each by itself, and the rest stays.
 - **The same on every Mac**, through a private git repo of your own.
